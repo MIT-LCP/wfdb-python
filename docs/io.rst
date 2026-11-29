@@ -101,15 +101,18 @@ Multi-segment reads
 ``rdrecord`` combines a multi-segment recording into one continuous ``Record``
 by default (``m2s=True``). Its signal arrays contain the selected frames in
 time order. With ``m2s=False``, it returns a ``MultiRecord`` with a
-``segments`` list instead; an empty segment appears as ``None``. In a
+``segments`` list instead. An entry is ``None`` for a ``"~"`` gap or when a
+nonempty segment contains none of the requested channels. Its ``seg_name``
+and ``seg_len`` entries still retain that segment's name and length. In a
 variable-layout record, the zero-length first segment describes the channel
 layout and contains no samples.
 
 The combined ``Record.source_segments`` lists the source name and frame range
-of every segment that contributed to the returned selection, including empty
-``"~"`` gaps. ``start`` is inclusive and ``stop`` is exclusive. These offsets
-start at zero in the *returned* record, even when ``sampfrom`` selected a later
-part of the source. An ordinary single-segment ``Record`` has
+of every segment whose time range overlaps the returned selection, including
+``"~"`` gaps and segments with no selected channel values. ``start`` is
+inclusive and ``stop`` is exclusive. These offsets start at zero in the
+*returned* record, even when ``sampfrom`` selected a later part of the source.
+An ordinary single-segment ``Record`` has
 ``source_segments=None``. Combining changes the in-memory view; it does not
 rewrite or join the source files.
 
@@ -139,6 +142,20 @@ segments have no samples for them.
     )
     assert isinstance(segments, wfdb.MultiRecord)
     assert segments.segments[1] is None
+
+    abp = wfdb.rdrecord(
+        path, sampfrom=25740, sampto=25750,
+        channel_names=["ABP"], force_channels=True,
+    )
+    assert [(s.name, s.start, s.stop) for s in abp.source_segments] == [
+        ("3234460_0001", 0, 10),
+    ]
+    abp_segments = wfdb.rdrecord(
+        path, sampfrom=25740, sampto=25750,
+        channel_names=["ABP"], force_channels=True, m2s=False,
+    )
+    assert abp_segments.seg_name[1] == "3234460_0001"
+    assert abp_segments.segments[1] is None  # No ABP values in this segment.
 
 ``read_header`` returns the multi-segment header's references without loading
 segment samples. Use it when only the source layout is needed.
