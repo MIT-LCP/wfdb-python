@@ -68,6 +68,28 @@ def test_rdheader(memory_fs):
     assert header.sig_name == wfdb.rdheader("sample-data/100").sig_name
 
 
+def test_read_multi_segment_headers_from_memory(memory_fs):
+    """Cloud paths resolve the channel-defining header beside the main one."""
+    source = SAMPLE_DATA / "multi-segment/s25047"
+    name = "s25047-2704-05-04-10-44"
+    directory = "/wfdb-test/multi-segment/s25047"
+    for header in (name, "3234460_layout"):
+        memory_fs.pipe(
+            f"{directory}/{header}.hea", (source / f"{header}.hea").read_bytes()
+        )
+
+    headers = wfdb.read_multi_segment_headers(
+        f"memory://{directory.lstrip('/')}/{name}"
+    )
+
+    assert headers.signal_reference.name == "3234460_layout"
+    assert [signal.name for signal in headers.signal_header.signals] == [
+        "II",
+        "V",
+        "ABP",
+    ]
+
+
 def test_rdann(memory_fs):
     upload(memory_fs, "100.*")
 

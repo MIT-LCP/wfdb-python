@@ -9,8 +9,9 @@ WFDB Records
 ---------------
 
 .. automodule:: wfdb.io
-    :members: rdrecord, rdheader, read_header, rdsamp, iter_dataframes,
-              wrsamp, sampfreq, signame, wfdbdesc, wfdbtime
+    :members: rdrecord, rdheader, read_header, read_multi_segment_headers,
+              rdsamp, iter_dataframes, wrsamp, sampfreq, signame, wfdbdesc,
+              wfdbtime
 
 ``read_header`` returns a structured, immutable description of one WFDB header.
 Its ``signals`` or ``segments`` entries describe the source file, while
@@ -27,6 +28,26 @@ a gap and has no header to read.
 For recursive loading of segment headers, use ``rdheader(...,
 rd_segments=True)``. ``read_header`` describes one physical header per call;
 it does not replace that recursive API.
+
+``read_multi_segment_headers`` is a metadata-only middle ground. It reads the
+main multi-segment header and one channel-defining header: the zero-length
+layout header for variable layout, or the first non-gap data segment header
+for fixed layout. It returns both source headers and the segment reference in
+an immutable ``MultiSegmentHeaderBundle`` object. It does not load samples or
+the remaining segment headers. The second header's calibration describes that
+segment, not necessarily all segments. ``read_header`` and ``rdheader`` keep
+their existing behavior.
+
+.. code-block:: python
+
+    import wfdb
+
+    headers = wfdb.read_multi_segment_headers(
+        "sample-data/multi-segment/s25047/s25047-2704-05-04-10-44"
+    )
+    assert headers.main_header.layout == "variable"
+    assert headers.signal_reference.name == "3234460_layout"
+    print([signal.name for signal in headers.signal_header.signals])
 
 .. code-block:: python
 
@@ -60,6 +81,9 @@ them from values explicitly stated in the file.
     :no-index:
 
 .. autoclass:: wfdb.io.MultiSegmentHeader
+    :no-index:
+
+.. autoclass:: wfdb.io.MultiSegmentHeaderBundle
     :no-index:
 
 .. autoclass:: wfdb.io.SignalHeader

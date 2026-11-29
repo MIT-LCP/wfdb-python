@@ -21,6 +21,7 @@ from wfdb.io._coreio import CLOUD_PROTOCOLS, _fsspec_open, _join_path, _split_pa
 from wfdb.io.archive import WFDBArchive, archive_for_writing, is_archive_path
 from wfdb.io.headers import (
     MultiSegmentHeader,
+    MultiSegmentHeaderBundle,
     SingleSegmentHeader,
     _from_parsed_header,
 )
@@ -2362,6 +2363,60 @@ def read_header(
     else:
         parsed = _read_header_fields(path, pn_dir)
     return _from_parsed_header(parsed)
+
+
+def read_multi_segment_headers(
+    path: str | os.PathLike[str], *, pn_dir: str | None = None
+) -> MultiSegmentHeaderBundle:
+    """Read a multi-segment header and its channel-defining segment header.
+
+    For variable layout, read the zero-length layout header. For fixed layout,
+    read the first non-gap data segment's header. No signal samples or other
+    segment headers are loaded. The returned headers describe their respective
+    source files; a segment's calibration need not apply to all segments.
+
+    Parameters
+    ----------
+    path : str or os.PathLike
+        Local record path, supported cloud or ``physionet://`` URI, or local
+        ``.wfdb`` archive path, as for ``read_header``.
+    pn_dir : str, optional
+        PhysioNet database directory, as for ``read_header``.
+
+    Returns
+    -------
+    MultiSegmentHeaderBundle
+        The main header, the segment reference used for signal metadata, and
+        that segment's header. The latter two are ``None`` if every segment is
+        a gap.
+
+    Raises
+    ------
+    ValueError
+        If the path names a single-segment record or a referenced segment
+        contains another multi-segment header, or a variable-layout record
+        has no layout header.
+
+    """
+    main = read_header(path, pn_dir=pn_dir)
+    if not isinstance(main, MultiSegmentHeader):
+        raise ValueError(f"{path!s} is not a multi-segment record")
+    if main.layout == "variable" and main.segments[0].name == "~":
+        raise ValueError("Variable-layout record has no layout header")
+
+    references = main.segments[:1] if main.layout == "variable" else main.segments
+    reference = next((ref for ref in references if ref.name != "~"), None)
+    if reference is None:
+        return MultiSegmentHeaderBundle(main, None, None)
+
+    if is_archive_path(path):
+        signal = read_header(path, pn_dir=pn_dir, segment=reference.name)
+    else:
+        directory, _ = _split_path(path)
+        signal = read_header(_join_path(directory, reference.name), pn_dir=pn_dir)
+    if not isinstance(signal, SingleSegmentHeader):
+        raise ValueError(f"{reference.name} is not a single-segment header")
+    return MultiSegmentHeaderBundle(main, reference, signal)
 
 
 def rdheader(record_name, pn_dir=None, rd_segments=False):

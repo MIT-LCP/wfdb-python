@@ -169,6 +169,123 @@ def test_read_layout_header_from_archive(tmp_path):
     assert len(layout.signals) == main.n_signals
 
 
+def test_read_multi_segment_headers_needs_only_two_headers(tmp_path):
+    """Variable layout metadata is available without samples or data headers."""
+    source = Path("sample-data/multi-segment/s25047")
+    name = "s25047-2704-05-04-10-44"
+    for header in (name, "3234460_layout"):
+        (tmp_path / f"{header}.hea").write_bytes(
+            (source / f"{header}.hea").read_bytes()
+        )
+
+    headers = wfdb.read_multi_segment_headers(tmp_path / name)
+
+    assert isinstance(headers, wfdb.MultiSegmentHeaderBundle)
+    assert isinstance(headers.main_header, wfdb.MultiSegmentHeader)
+    assert headers.main_header.layout == "variable"
+    assert headers.signal_reference == headers.main_header.segments[0]
+    assert headers.signal_header.record_name == "3234460_layout"
+    assert headers.signal_header.n_frames == 0
+    assert [signal.name for signal in headers.signal_header.signals] == [
+        "II",
+        "V",
+        "ABP",
+    ]
+    assert sorted(path.name for path in tmp_path.iterdir()) == [
+        "3234460_layout.hea",
+        f"{name}.hea",
+    ]
+    assert pickle.loads(pickle.dumps(headers)) == headers
+
+
+def test_read_multi_segment_headers_skips_fixed_layout_gap(tmp_path):
+    """The first real data segment defines fixed-layout signal metadata."""
+    (tmp_path / "m.hea").write_text("m/2 1 100 4\n~ 2\ns 2\n")
+    (tmp_path / "s.hea").write_text("s 1 100 2\ns.dat 16 200/mV 16 0 0 0 0 I\n")
+
+    headers = wfdb.read_multi_segment_headers(tmp_path / "m")
+
+    assert headers.main_header.layout == "fixed"
+    assert headers.signal_reference == wfdb.SegmentReference("s", 2)
+    assert headers.signal_header.record_name == "s"
+    assert headers.signal_header.signals[0].name == "I"
+
+
+def test_read_multi_segment_headers_with_only_gaps(tmp_path):
+    """No channel-defining header is invented when all segments are gaps."""
+    (tmp_path / "m.hea").write_text("m/1 1 100 2\n~ 2\n")
+
+    headers = wfdb.read_multi_segment_headers(tmp_path / "m")
+
+    assert headers.main_header.segments == (wfdb.SegmentReference("~", 2),)
+    assert headers.signal_reference is None
+    assert headers.signal_header is None
+
+
+def test_read_multi_segment_headers_rejects_missing_layout(tmp_path):
+    """A zero-length gap cannot serve as a variable-layout specification."""
+    (tmp_path / "m.hea").write_text("m/2 1 100 2\n~ 0\ns 2\n")
+
+    with pytest.raises(ValueError, match="has no layout header"):
+        wfdb.read_multi_segment_headers(tmp_path / "m")
+
+
+def test_read_multi_segment_headers_rejects_nested_segment(tmp_path):
+    """A referenced segment cannot itself have a segment list."""
+    (tmp_path / "m.hea").write_text("m/1 1 100 2\ns 2\n")
+    (tmp_path / "s.hea").write_text("s/1 1 100 2\nt 2\n")
+
+    with pytest.raises(ValueError, match="s is not a single-segment header"):
+        wfdb.read_multi_segment_headers(tmp_path / "m")
+
+
+def test_read_multi_segment_headers_from_archive(tmp_path):
+    """The archive form reads its main and layout headers only."""
+    source = Path("sample-data/multi-segment/p000878")
+    name = "p000878-2137-10-26-16-57"
+    path = tmp_path / f"{name}.wfdb"
+    with zipfile.ZipFile(path, "w") as archive:
+        for header in (name, "3269321_layout"):
+            archive.write(source / f"{header}.hea", f"{header}.hea")
+
+    headers = wfdb.read_multi_segment_headers(path)
+
+    assert headers.main_header.layout == "variable"
+    assert headers.signal_reference.name == "3269321_layout"
+    assert headers.signal_header.n_frames == 0
+    assert len(headers.signal_header.signals) == headers.main_header.n_signals
+
+
+def test_read_multi_segment_headers_requires_multi_segment_record(tmp_path):
+    """A single-segment record does not have a separate channel source."""
+    with pytest.raises(ValueError, match="not a multi-segment record"):
+        wfdb.read_multi_segment_headers("sample-data/100")
+
+    source = Path("sample-data/multi-segment/s25047")
+    name = "s25047-2704-05-04-10-44"
+    (tmp_path / f"{name}.hea").write_bytes((source / f"{name}.hea").read_bytes())
+    with pytest.raises(FileNotFoundError, match="3234460_layout.hea"):
+        wfdb.read_multi_segment_headers(tmp_path / name)
+
+
+@pytest.mark.network
+def test_read_multi_segment_headers_from_physionet():
+    """The metadata-only read resolves both headers at a PhysioNet URI."""
+    headers = wfdb.read_multi_segment_headers(
+        "physionet://mimic3wdb/1.0/30/3000003/3000003"
+    )
+
+    assert headers.main_header.layout == "variable"
+    assert headers.signal_reference.name == "3000003_layout"
+    assert [signal.name for signal in headers.signal_header.signals] == [
+        "I",
+        "II",
+        "V",
+        "ABP",
+        "V+",
+    ]
+
+
 def test_rdheader_keeps_legacy_return_type():
     """Existing callers still receive a mutable Record or MultiRecord."""
     single = wfdb.rdheader("sample-data/100")
