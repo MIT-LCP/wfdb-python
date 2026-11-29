@@ -37,6 +37,53 @@ class TestMultiRecordRanges:
         assert record.segments[2].sig_len == 260
         assert record.segments[2].sig_name == ["II"]
 
+    def test_combined_variable_layout_aligns_selected_channels(self):
+        """One selected view preserves gaps and absent channels in both forms."""
+        path = "sample-data/multi-segment/s25047/s25047-2704-05-04-10-44"
+        options = dict(sampfrom=25735, sampto=25750, force_channels=True)
+
+        combined = wfdb.rdrecord(path, **options)
+        segmented = wfdb.rdrecord(path, m2s=False, **options)
+
+        assert isinstance(combined, wfdb.Record)
+        assert combined.sig_name == ["II", "V", "ABP"]
+        assert combined.source_segments == [
+            ("~", 0, 5),
+            ("3234460_0001", 5, 15),
+        ]
+        assert np.isnan(combined.p_signal[:5]).all()
+        assert np.isnan(combined.p_signal[:, 2]).all()
+
+        assert isinstance(segmented, wfdb.MultiRecord)
+        assert segmented.seg_name == ["3234460_layout", "~", "3234460_0001"]
+        assert segmented.seg_len == [0, 5, 10]
+        assert segmented.segments[0].sig_len == 0
+        assert segmented.segments[1] is None
+        assert segmented.segments[2].sig_name == ["II", "V"]
+        np.testing.assert_array_equal(
+            combined.p_signal[5:, :2], segmented.segments[2].p_signal
+        )
+
+    def test_segment_without_selected_channel_keeps_time_provenance(self):
+        """A named segment with no ABP values still occupies selected frames."""
+        path = "sample-data/multi-segment/s25047/s25047-2704-05-04-10-44"
+        options = dict(
+            sampfrom=25740,
+            sampto=25750,
+            channel_names=["ABP"],
+            force_channels=True,
+        )
+
+        combined = wfdb.rdrecord(path, **options)
+        segmented = wfdb.rdrecord(path, m2s=False, **options)
+
+        assert combined.source_segments == [("3234460_0001", 0, 10)]
+        assert combined.sig_name == ["ABP"]
+        assert np.isnan(combined.p_signal).all()
+        assert segmented.seg_name == ["3234460_layout", "3234460_0001"]
+        assert segmented.seg_len == [0, 10]
+        assert segmented.segments[1] is None
+
     def test_source_segments_are_named_tuples(self):
         """Ranges can be used by field name or unpacked as plain tuples."""
         path = "sample-data/multi-segment/s25047/s25047-2704-05-04-10-44"

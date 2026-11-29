@@ -171,7 +171,8 @@ class SourceSegment(typing.NamedTuple):
     """The range of a flattened record's frames that came from one segment.
 
     `Record.source_segments` holds one of these for each segment of a
-    multi-segment record that contributed frames. It unpacks and compares like
+    multi-segment record whose time range overlaps the returned selection,
+    even when it has no selected channel values. It unpacks and compares like
     a ``(name, start, stop)`` tuple.
 
     Attributes
@@ -821,10 +822,11 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
         A list of string comments to be written to the header file.
     source_segments : list of SourceSegment, optional
         For a record flattened from a multi-segment record, the name of each
-        source segment and its range of the returned record's frames, as
+        overlapping source segment and its range of the returned frames, as
         `SourceSegment` tuples of ``(name, start, stop)``. Empty segments have
-        the name ``"~"``. The zero-length layout header is omitted. This
-        metadata is kept in memory and is not written to a WFDB header.
+        the name ``"~"``. A named segment may have no selected channel values.
+        The zero-length layout header is omitted. This metadata is kept in
+        memory and is not written to a WFDB header.
 
     Examples
     --------
@@ -2763,9 +2765,10 @@ def rdrecord(
         eg. For record '100' in 'http://physionet.org/content/mitdb'
         pn_dir='mitdb'.
     m2s : bool, optional
-        Used when reading multi-segment records. Specifies whether to
-        directly return a WFDB MultiRecord object (False), or to convert
-        it into and return a WFDB Record object (True).
+        For multi-segment records, combine the segments into one continuous
+        `Record` (True, the default), or return a `MultiRecord` whose
+        `segments` list preserves them (False). A combined `Record` keeps
+        each overlapping segment's name and range in `source_segments`.
     smooth_frames : bool, optional
         Whether to return an (MxN) uniform numpy array in `d_signal`
         or `p_signal` (True), or a list of 1d arrays containing every
@@ -2811,6 +2814,14 @@ def rdrecord(
     rather than necessarily the entire record. For example, if
     `channels=[0, 1, 2]` is specified when reading a 12 channel record,
     the 'n_sig' attribute will be 3, not 12.
+
+    In a combined multi-segment record, `source_segments` uses offsets into
+    the returned selection, starting at zero. It includes segments that
+    overlap the selected time range even if they have no selected channel
+    values. Variable-layout segments are aligned by channel name; gaps and
+    absent channels contain missing values.
+    Setting `force_channels=True` retains requested channels even when none
+    of the selected segments contains them.
 
     When a digital variable-layout window has no samples for a requested
     channel, its format and calibration fields are unknown. Its samples use

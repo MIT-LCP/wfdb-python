@@ -95,6 +95,71 @@ including flattened multi-segment reads, but not on ``MultiRecord``.
 .. autoclass:: wfdb.io.LogicalSignalMetadata
     :no-index:
 
+Multi-segment reads
+-------------------
+
+``rdrecord`` combines a multi-segment recording into one continuous ``Record``
+by default (``m2s=True``). Its signal arrays contain the selected frames in
+time order. With ``m2s=False``, it returns a ``MultiRecord`` with a
+``segments`` list instead. An entry is ``None`` for a ``"~"`` gap or when a
+nonempty segment contains none of the requested channels. Its ``seg_name``
+and ``seg_len`` entries still retain that segment's name and length. In a
+variable-layout record, the zero-length first segment describes the channel
+layout and contains no samples.
+
+The combined ``Record.source_segments`` lists the source name and frame range
+of every segment whose time range overlaps the returned selection, including
+``"~"`` gaps and segments with no selected channel values. ``start`` is
+inclusive and ``stop`` is exclusive. These offsets start at zero in the
+*returned* record, even when ``sampfrom`` selected a later part of the source.
+An ordinary single-segment ``Record`` has
+``source_segments=None``. Combining changes the in-memory view; it does not
+rewrite or join the source files.
+
+For variable-layout recordings, combining aligns channels by name. It fills
+gaps and intervals where a channel is absent with missing values (``NaN`` in
+physical arrays, a digital missing marker in digital arrays). By default,
+channels absent from every selected segment may be omitted. Set
+``force_channels=True`` to retain requested channels even when the selected
+segments have no samples for them.
+
+.. code-block:: python
+
+    import wfdb
+
+    path = "sample-data/multi-segment/s25047/s25047-2704-05-04-10-44"
+    record = wfdb.rdrecord(
+        path, sampfrom=25735, sampto=25750, force_channels=True
+    )
+    assert record.sig_len == 15
+    assert [(s.name, s.start, s.stop) for s in record.source_segments] == [
+        ("~", 0, 5),
+        ("3234460_0001", 5, 15),
+    ]
+
+    segments = wfdb.rdrecord(
+        path, sampfrom=25735, sampto=25750, force_channels=True, m2s=False
+    )
+    assert isinstance(segments, wfdb.MultiRecord)
+    assert segments.segments[1] is None
+
+    abp = wfdb.rdrecord(
+        path, sampfrom=25740, sampto=25750,
+        channel_names=["ABP"], force_channels=True,
+    )
+    assert [(s.name, s.start, s.stop) for s in abp.source_segments] == [
+        ("3234460_0001", 0, 10),
+    ]
+    abp_segments = wfdb.rdrecord(
+        path, sampfrom=25740, sampto=25750,
+        channel_names=["ABP"], force_channels=True, m2s=False,
+    )
+    assert abp_segments.seg_name[1] == "3234460_0001"
+    assert abp_segments.segments[1] is None  # No ABP values in this segment.
+
+``read_header`` returns the multi-segment header's references without loading
+segment samples. Use it when only the source layout is needed.
+
 Use ``iter_dataframes`` to process long recordings without loading the whole
 signal into memory. Each chunk is a pandas DataFrame with the same columns
 and absolute time index as a full-record DataFrame. Record and segment
