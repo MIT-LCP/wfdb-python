@@ -1,6 +1,7 @@
 """Logical metadata snapshots of mutable records."""
 
 import datetime
+import inspect
 import pickle
 from dataclasses import FrozenInstanceError
 
@@ -22,12 +23,9 @@ def test_selected_record_metadata_is_a_fresh_immutable_snapshot():
         1,
     )
     assert wfdb.read_header("sample-data/100").n_frames == 650000
-    assert (metadata.fs, metadata.value_kind, metadata.value_layout) == (
-        360,
-        "physical",
-        "uniform",
-    )
-    assert metadata.signals == (wfdb.LogicalSignalMetadata("V5", "mV", 1, 200.0, 1024),)
+    assert metadata.fs == 360
+    assert metadata.loaded_forms == ("physical_uniform",)
+    assert metadata.signals == (wfdb.LogicalSignalMetadata("V5", "mV", 200.0, 1024),)
     assert metadata.comments == tuple(record.comments)
     assert not hasattr(metadata.signals[0], "file_name")
     assert isinstance(hash(metadata), int)
@@ -49,18 +47,16 @@ def test_selected_record_metadata_is_a_fresh_immutable_snapshot():
 
 
 @pytest.mark.parametrize(
-    ("physical", "smooth_frames", "value_kind", "layout"),
+    ("physical", "smooth_frames", "form"),
     [
-        (True, True, "physical", "uniform"),
-        (False, True, "digital", "uniform"),
-        (True, False, "physical", "expanded"),
-        (False, False, "digital", "expanded"),
+        (True, True, "physical_uniform"),
+        (False, True, "digital_uniform"),
+        (True, False, "physical_expanded"),
+        (False, False, "digital_expanded"),
     ],
 )
-def test_metadata_reports_loaded_signal_mode(
-    physical, smooth_frames, value_kind, layout
-):
-    """Each supported loaded representation has an explicit mode."""
+def test_metadata_reports_loaded_signal_form(physical, smooth_frames, form):
+    """Each supported loaded representation has an explicit form."""
     record = wfdb.rdrecord(
         "sample-data/100",
         sampto=4,
@@ -68,8 +64,7 @@ def test_metadata_reports_loaded_signal_mode(
         smooth_frames=smooth_frames,
     )
 
-    assert record.metadata.value_kind == value_kind
-    assert record.metadata.value_layout == layout
+    assert record.metadata.loaded_forms == (form,)
 
 
 def test_metadata_of_flattened_variable_layout_record():
@@ -88,25 +83,17 @@ def test_metadata_of_flattened_variable_layout_record():
     assert metadata.signals[0].baseline is None
 
 
-def test_samples_per_frame_describes_returned_layout():
-    """A smoothed array has one value per frame despite a faster source."""
+def test_loaded_forms_distinguish_uniform_and_expanded_arrays():
+    """The form identifies the array layout without conflating frame counts."""
     path = "sample-data/multi-segment/041s/041s01"
     uniform = wfdb.rdrecord(path, sampto=8, smooth_frames=True)
     expanded = wfdb.rdrecord(path, sampto=8, smooth_frames=False)
 
     assert uniform.p_signal.shape == (8, 7)
     assert uniform.samps_per_frame[:3] == [4, 4, 4]
-    assert [signal.samples_per_frame for signal in uniform.metadata.signals[:3]] == [
-        1,
-        1,
-        1,
-    ]
+    assert uniform.metadata.loaded_forms == ("physical_uniform",)
     assert [len(values) for values in expanded.e_p_signal[:3]] == [32, 32, 32]
-    assert [signal.samples_per_frame for signal in expanded.metadata.signals[:3]] == [
-        4,
-        4,
-        4,
-    ]
+    assert expanded.metadata.loaded_forms == ("physical_expanded",)
 
 
 def test_partial_record_metadata_preserves_unknown_fields():
@@ -117,8 +104,7 @@ def test_partial_record_metadata_preserves_unknown_fields():
     assert metadata.n_signals is None
     assert metadata.signals is None
     assert metadata.comments is None
-    assert metadata.value_kind is None
-    assert metadata.value_layout is None
+    assert metadata.loaded_forms == ()
 
     record.n_sig = 2
     record.sig_name = ["I", "II"]
@@ -133,8 +119,7 @@ def test_header_only_record_has_no_loaded_mode():
     assert metadata.n_frames == 650000
     assert metadata.n_signals == 2
     assert [signal.name for signal in metadata.signals] == ["MLII", "V5"]
-    assert metadata.value_kind is None
-    assert metadata.value_layout is None
+    assert metadata.loaded_forms == ()
 
 
 def test_metadata_base_datetime_uses_current_fields():
@@ -153,21 +138,58 @@ def test_metadata_base_datetime_uses_current_fields():
     assert metadata.base_datetime == datetime.datetime(2020, 2, 1, 12, 34)
 
 
-def test_metadata_rejects_misaligned_signal_fields():
-    """A channel snapshot cannot silently drop unmatched list entries."""
+def test_metadata_handles_misaligned_signal_fields_during_edits():
+    """An incomplete channel group does not hide the rest of the snapshot."""
     record = wfdb.Record(n_sig=2, sig_name=["I"])
 
-    with pytest.raises(ValueError, match="sig_name has 1 values; expected 2"):
-        _ = record.metadata
+    assert record.metadata.n_signals == 2
+    assert record.metadata.signals is None
+    assert hasattr(record, "metadata")
+    record.sig_name.append("II")
+    assert [signal.name for signal in record.metadata.signals] == ["I", "II"]
 
 
-def test_metadata_rejects_multiple_loaded_modes():
-    """The snapshot does not guess which signal array is authoritative."""
+@pytest.mark.parametrize("conversion", ["assignment", "set_features"])
+@pytest.mark.parametrize("initial_form", ["physical", "digital"])
+def test_metadata_reports_both_converted_arrays(initial_form, conversion):
+    """Public conversions may leave physical and digital arrays together."""
+    record = wfdb.rdrecord(
+        "sample-data/100", sampto=4, physical=initial_form == "physical"
+    )
+    if initial_form == "physical":
+        if conversion == "assignment":
+            record.d_signal = record.adc()
+        else:
+            record.set_d_features(do_adc=True)
+    elif conversion == "assignment":
+        record.p_signal = record.dac()
+    else:
+        record.set_p_features(do_dac=True)
+
+    assert record.metadata.loaded_forms == ("physical_uniform", "digital_uniform")
+    assert hasattr(record, "metadata")
+    assert getattr(record, "metadata", None) is not None
+    assert dict(inspect.getmembers(record))["metadata"] == record.metadata
+
+
+def test_metadata_counts_follow_record_attributes():
+    """Manual array edits need corresponding updates to legacy count fields."""
+    record = wfdb.Record(n_sig=2, sig_len=10, p_signal=np.zeros((10, 2)))
+    record.p_signal = record.p_signal[:5, :1]
+
+    assert (record.metadata.n_frames, record.metadata.n_signals) == (10, 2)
+
+
+def test_metadata_lists_uniform_and_expanded_forms_together():
+    """Each loaded array is reported without choosing a primary layout."""
     record = wfdb.Record(
         n_sig=1,
+        sig_len=2,
         p_signal=np.zeros((2, 1)),
-        d_signal=np.zeros((2, 1), dtype=np.int16),
+        e_d_signal=[np.zeros(4, dtype=np.int16)],
     )
 
-    with pytest.raises(ValueError, match="multiple loaded signal fields"):
-        _ = record.metadata
+    assert record.metadata.loaded_forms == (
+        "physical_uniform",
+        "digital_expanded",
+    )

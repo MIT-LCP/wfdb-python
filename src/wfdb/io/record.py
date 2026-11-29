@@ -910,8 +910,9 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
         """Return an immutable snapshot of this Record's current logical data.
 
         The snapshot reflects edits to the Record's mutable attributes and
-        describes the returned view after range or channel selection. It does
-        not contain source file layout, encoding fields, or source skew.
+        describes the returned view after range or channel selection. Frame
+        and channel counts come from ``sig_len`` and ``n_sig``. It does not
+        contain source file layout, encoding fields, or source skew.
         """
         return _from_record(self)
 

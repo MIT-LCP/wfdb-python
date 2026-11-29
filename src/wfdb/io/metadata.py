@@ -11,13 +11,12 @@ class LogicalSignalMetadata:
 
     These fields come from the current mutable Record attributes. File names,
     encoding formats, and source skew belong to the source header instead.
-    ``samples_per_frame`` describes the returned values when loaded: one for
-    uniform arrays, or the per-channel count for expanded arrays.
+    A channel may have several loaded signal forms with different numbers of
+    values per frame, so that count belongs to the loaded arrays.
     """
 
     name: str | None
     units: str | None
-    samples_per_frame: int | None
     adc_gain: float | None
     baseline: int | None
 
@@ -27,9 +26,11 @@ class RecordMetadata:
     """Describe the current logical view of a single Record.
 
     This is a snapshot, not a second mutable owner of record state. Selected
-    reads describe the returned frames and channels. ``value_kind`` and
-    ``value_layout`` are ``None`` when no signal values are loaded. ``signals`` is
-    ``None`` when the Record's channel count is unknown.
+    reads describe the returned frames and channels. Counts come from the
+    mutable ``n_sig`` and ``sig_len`` attributes, not array shapes. All loaded
+    signal forms are listed in ``loaded_forms``; it is empty for header-only
+    records. ``signals`` is ``None`` when the channel count is unknown or the
+    channel attribute lists are temporarily inconsistent.
     """
 
     record_name: str | None
@@ -40,8 +41,15 @@ class RecordMetadata:
     base_date: datetime.date | None
     comments: tuple[str, ...] | None
     signals: tuple[LogicalSignalMetadata, ...] | None
-    value_kind: Literal["physical", "digital"] | None
-    value_layout: Literal["uniform", "expanded"] | None
+    loaded_forms: tuple[
+        Literal[
+            "physical_uniform",
+            "digital_uniform",
+            "physical_expanded",
+            "digital_expanded",
+        ],
+        ...,
+    ]
 
     @property
     def base_datetime(self) -> datetime.datetime | None:
@@ -54,54 +62,47 @@ class RecordMetadata:
 _SIGNAL_FIELDS = (
     "sig_name",
     "units",
-    "samps_per_frame",
     "adc_gain",
     "baseline",
 )
 
 _VALUE_FIELDS = {
-    "p_signal": ("physical", "uniform"),
-    "d_signal": ("digital", "uniform"),
-    "e_p_signal": ("physical", "expanded"),
-    "e_d_signal": ("digital", "expanded"),
+    "p_signal": "physical_uniform",
+    "d_signal": "digital_uniform",
+    "e_p_signal": "physical_expanded",
+    "e_d_signal": "digital_expanded",
 }
 
 
 def _from_record(record) -> RecordMetadata:
     """Take a snapshot of the current logical Record attributes."""
-    loaded = [name for name in _VALUE_FIELDS if getattr(record, name) is not None]
-    if len(loaded) > 1:
-        raise ValueError(f"Record has multiple loaded signal fields: {loaded}")
-    value_kind, value_layout = _VALUE_FIELDS[loaded[0]] if loaded else (None, None)
+    loaded_forms = tuple(
+        form
+        for field, form in _VALUE_FIELDS.items()
+        if getattr(record, field) is not None
+    )
 
     n_signals = record.n_sig
     signals = None
     if n_signals is not None:
         fields = {name: getattr(record, name) for name in _SIGNAL_FIELDS}
-        for name, values in fields.items():
-            if values is not None and len(values) != n_signals:
-                raise ValueError(
-                    f"{name} has {len(values)} values; expected {n_signals}"
+        if all(
+            values is None or len(values) == n_signals for values in fields.values()
+        ):
+
+            def channel_value(name, index):
+                values = fields[name]
+                return None if values is None else values[index]
+
+            signals = tuple(
+                LogicalSignalMetadata(
+                    name=channel_value("sig_name", channel),
+                    units=channel_value("units", channel),
+                    adc_gain=channel_value("adc_gain", channel),
+                    baseline=channel_value("baseline", channel),
                 )
-
-        def channel_value(name, index):
-            values = fields[name]
-            return None if values is None else values[index]
-
-        signals = tuple(
-            LogicalSignalMetadata(
-                name=channel_value("sig_name", channel),
-                units=channel_value("units", channel),
-                samples_per_frame=(
-                    1
-                    if value_layout == "uniform"
-                    else channel_value("samps_per_frame", channel)
-                ),
-                adc_gain=channel_value("adc_gain", channel),
-                baseline=channel_value("baseline", channel),
+                for channel in range(n_signals)
             )
-            for channel in range(n_signals)
-        )
 
     return RecordMetadata(
         record_name=record.record_name,
@@ -112,6 +113,5 @@ def _from_record(record) -> RecordMetadata:
         base_date=record.base_date,
         comments=None if record.comments is None else tuple(record.comments),
         signals=signals,
-        value_kind=value_kind,
-        value_layout=value_layout,
+        loaded_forms=loaded_forms,
     )

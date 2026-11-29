@@ -71,15 +71,17 @@ them from values explicitly stated in the file.
 ``Record.metadata`` returns a fresh, immutable snapshot of the current
 logical record view. It reflects selected frames and channels and subsequent
 edits to mutable ``Record`` attributes. Its channel entries contain names,
-units, samples per returned frame, and calibration when those are defined for
-the returned view. A uniform array has one returned sample per frame even if
-its source signal has several. File names, formats, and source skew belong to
-the source header, not this snapshot. ``value_kind`` is ``"physical"`` or
-``"digital"``;
-``value_layout`` is ``"uniform"`` or ``"expanded"``. Both are ``None`` for a
-header-only or manually created record with no loaded signal values. This
-property is currently available on ``Record``, including flattened
-multi-segment reads, but not on ``MultiRecord``.
+units, and calibration when those are defined for the returned view. The
+``n_frames`` and ``n_signals`` counts come from the mutable ``sig_len`` and
+``n_sig`` attributes; if an array is resized manually, update those attributes
+too. ``signals`` is ``None`` while the channel count is unknown or channel
+attribute lists have inconsistent lengths during an edit. File names, formats,
+and source skew belong to the source header, not this snapshot.
+``loaded_forms`` lists every array present, such as ``"physical_uniform"`` and
+``"digital_uniform"`` when both are loaded, and is empty for a header-only
+record. Sample counts per frame can differ across loaded forms, so inspect the
+arrays for those counts. This property is currently available on ``Record``,
+including flattened multi-segment reads, but not on ``MultiRecord``.
 
 .. code-block:: python
 
