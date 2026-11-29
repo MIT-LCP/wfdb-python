@@ -7,6 +7,22 @@ This page lists recent changes in the `wfdb` package (since version 4.0.0) that 
 
 .. towncrier release notes start
 
+Version 5.8.0 (Nov 2026)
+------------------------
+
+This release adds immutable logical metadata snapshots for ``Record`` and a
+metadata-only way to inspect multi-segment channel layouts. Existing read and
+write behavior is unchanged.
+
+**Read multi-segment channel metadata without samples**
+  ``read_multi_segment_headers`` returns the main header and the layout or
+  first data segment header without loading samples or every segment header.
+
+**Add a logical metadata snapshot for Record**
+  ``Record.metadata`` returns an immutable view of the current frames,
+  channels, calibration, and loaded signal forms. It reflects edits to legacy
+  attributes without creating a second mutable copy of their values.
+
 Version 5.7.0 (Nov 2026)
 ------------------------
 
