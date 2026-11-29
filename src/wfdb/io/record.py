@@ -2763,9 +2763,10 @@ def rdrecord(
         eg. For record '100' in 'http://physionet.org/content/mitdb'
         pn_dir='mitdb'.
     m2s : bool, optional
-        Used when reading multi-segment records. Specifies whether to
-        directly return a WFDB MultiRecord object (False), or to convert
-        it into and return a WFDB Record object (True).
+        For multi-segment records, combine the segments into one continuous
+        `Record` (True, the default), or return a `MultiRecord` whose
+        `segments` list preserves them (False). A combined `Record` keeps
+        each contributing segment's name and range in `source_segments`.
     smooth_frames : bool, optional
         Whether to return an (MxN) uniform numpy array in `d_signal`
         or `p_signal` (True), or a list of 1d arrays containing every
@@ -2811,6 +2812,12 @@ def rdrecord(
     rather than necessarily the entire record. For example, if
     `channels=[0, 1, 2]` is specified when reading a 12 channel record,
     the 'n_sig' attribute will be 3, not 12.
+
+    In a combined multi-segment record, `source_segments` uses offsets into
+    the returned selection, starting at zero. Variable-layout segments are
+    aligned by channel name; gaps and absent channels contain missing values.
+    Setting `force_channels=True` retains requested channels even when none
+    of the selected segments contains them.
 
     When a digital variable-layout window has no samples for a requested
     channel, its format and calibration fields are unknown. Its samples use
