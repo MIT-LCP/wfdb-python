@@ -23,6 +23,7 @@ from wfdb.io.download import (
 )
 from wfdb.io.headers import (
     MultiSegmentHeader,
+    MultiSegmentHeaders,
     SegmentReference,
     SignalHeader,
     SingleSegmentHeader,
@@ -37,6 +38,7 @@ from wfdb.io.record import (
     rdrecord,
     rdsamp,
     read_header,
+    read_multi_segment_headers,
     sampfreq,
     signame,
     wfdbdesc,

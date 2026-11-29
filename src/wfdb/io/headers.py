@@ -93,6 +93,23 @@ class MultiSegmentHeader(_HeaderBase):
         return "variable" if self.segments[0].n_frames == 0 else "fixed"
 
 
+@dataclass(frozen=True)
+class MultiSegmentHeaders:
+    """Describe a multi-segment record and its channel-defining header.
+
+    For a variable-layout record, ``signal_header`` is the zero-length layout
+    header. For a fixed-layout record, it is the first non-gap data segment's
+    header. It is ``None`` when there is no non-gap segment. Its calibration
+    describes that source header, not necessarily every data segment.
+    ``signal_reference`` identifies the segment whose header was read.
+    No signal samples or other segment headers are loaded.
+    """
+
+    main_header: MultiSegmentHeader
+    signal_reference: SegmentReference | None
+    signal_header: SingleSegmentHeader | None
+
+
 def _from_parsed_header(
     parsed: _header._ParsedSingleSegmentHeader | _header._ParsedMultiSegmentHeader,
 ) -> SingleSegmentHeader | MultiSegmentHeader:
