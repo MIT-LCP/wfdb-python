@@ -27,6 +27,7 @@ from wfdb.io.headers import (
     SignalHeader,
     SingleSegmentHeader,
 )
+from wfdb.io.metadata import LogicalSignalMetadata, RecordMetadata
 from wfdb.io.record import (
     MultiRecord,
     Record,

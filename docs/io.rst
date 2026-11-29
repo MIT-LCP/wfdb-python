@@ -68,6 +68,29 @@ them from values explicitly stated in the file.
 .. autoclass:: wfdb.io.SegmentReference
     :no-index:
 
+``Record.metadata`` returns a fresh, immutable snapshot of the current
+logical record view. It reflects selected frames and channels and subsequent
+edits to mutable ``Record`` attributes. Its channel entries contain names,
+units, samples per frame, and calibration when those are defined for the
+returned view. File names, formats, and source skew belong to the source
+header, not this snapshot. ``value_kind`` is ``"physical"`` or ``"digital"``;
+``value_layout`` is ``"uniform"`` or ``"expanded"``. Both are ``None`` for a
+header-only or manually created record with no loaded signal values. This
+property is currently available on ``Record``, including flattened
+multi-segment reads, but not on ``MultiRecord``.
+
+.. code-block:: python
+
+    record = wfdb.rdrecord("sample-data/100", sampfrom=100, sampto=200)
+    metadata = record.metadata
+    print(metadata.n_frames, metadata.signals[0].name)
+
+.. autoclass:: wfdb.io.RecordMetadata
+    :no-index:
+
+.. autoclass:: wfdb.io.LogicalSignalMetadata
+    :no-index:
+
 Use ``iter_dataframes`` to process long recordings without loading the whole
 signal into memory. Each chunk is a pandas DataFrame with the same columns
 and absolute time index as a full-record DataFrame. Record and segment
@@ -82,7 +105,7 @@ headers are reused within one iterator, including for remote records:
 
 .. autoclass:: wfdb.io.Record
     :no-index:
-    :members: get_frame_number, get_elapsed_time, get_absolute_time,
+    :members: metadata, get_frame_number, get_elapsed_time, get_absolute_time,
               wrsamp, adc, dac, to_dataframe
 
 .. autoclass:: wfdb.io.MultiRecord
