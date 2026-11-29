@@ -40,6 +40,8 @@ their existing behavior.
 
 .. code-block:: python
 
+    import wfdb
+
     headers = wfdb.read_multi_segment_headers(
         "sample-data/multi-segment/s25047/s25047-2704-05-04-10-44"
     )
