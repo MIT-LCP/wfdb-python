@@ -21,7 +21,7 @@ from wfdb.io._coreio import CLOUD_PROTOCOLS, _fsspec_open, _join_path, _split_pa
 from wfdb.io.archive import WFDBArchive, archive_for_writing, is_archive_path
 from wfdb.io.headers import (
     MultiSegmentHeader,
-    MultiSegmentHeaders,
+    MultiSegmentHeaderBundle,
     SingleSegmentHeader,
     _from_parsed_header,
 )
@@ -2367,7 +2367,7 @@ def read_header(
 
 def read_multi_segment_headers(
     path: str | os.PathLike[str], *, pn_dir: str | None = None
-) -> MultiSegmentHeaders:
+) -> MultiSegmentHeaderBundle:
     """Read a multi-segment header and its channel-defining segment header.
 
     For variable layout, read the zero-length layout header. For fixed layout,
@@ -2385,7 +2385,7 @@ def read_multi_segment_headers(
 
     Returns
     -------
-    MultiSegmentHeaders
+    MultiSegmentHeaderBundle
         The main header, the segment reference used for signal metadata, and
         that segment's header. The latter two are ``None`` if every segment is
         a gap.
@@ -2394,17 +2394,20 @@ def read_multi_segment_headers(
     ------
     ValueError
         If the path names a single-segment record or a referenced segment
-        contains another multi-segment header.
+        contains another multi-segment header, or a variable-layout record
+        has no layout header.
 
     """
     main = read_header(path, pn_dir=pn_dir)
     if not isinstance(main, MultiSegmentHeader):
         raise ValueError(f"{path!s} is not a multi-segment record")
+    if main.layout == "variable" and main.segments[0].name == "~":
+        raise ValueError("Variable-layout record has no layout header")
 
     references = main.segments[:1] if main.layout == "variable" else main.segments
     reference = next((ref for ref in references if ref.name != "~"), None)
     if reference is None:
-        return MultiSegmentHeaders(main, None, None)
+        return MultiSegmentHeaderBundle(main, None, None)
 
     if is_archive_path(path):
         signal = read_header(path, pn_dir=pn_dir, segment=reference.name)
@@ -2413,7 +2416,7 @@ def read_multi_segment_headers(
         signal = read_header(_join_path(directory, reference.name), pn_dir=pn_dir)
     if not isinstance(signal, SingleSegmentHeader):
         raise ValueError(f"{reference.name} is not a single-segment header")
-    return MultiSegmentHeaders(main, reference, signal)
+    return MultiSegmentHeaderBundle(main, reference, signal)
 
 
 def rdheader(record_name, pn_dir=None, rd_segments=False):

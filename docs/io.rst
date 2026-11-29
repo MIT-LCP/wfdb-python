@@ -33,8 +33,8 @@ it does not replace that recursive API.
 main multi-segment header and one channel-defining header: the zero-length
 layout header for variable layout, or the first non-gap data segment header
 for fixed layout. It returns both source headers and the segment reference in
-an immutable ``MultiSegmentHeaders`` object. It does not load samples or the
-remaining segment headers. The second header's calibration describes that
+an immutable ``MultiSegmentHeaderBundle`` object. It does not load samples or
+the remaining segment headers. The second header's calibration describes that
 segment, not necessarily all segments. ``read_header`` and ``rdheader`` keep
 their existing behavior.
 
@@ -83,7 +83,7 @@ them from values explicitly stated in the file.
 .. autoclass:: wfdb.io.MultiSegmentHeader
     :no-index:
 
-.. autoclass:: wfdb.io.MultiSegmentHeaders
+.. autoclass:: wfdb.io.MultiSegmentHeaderBundle
     :no-index:
 
 .. autoclass:: wfdb.io.SignalHeader

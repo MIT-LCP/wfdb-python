@@ -94,7 +94,7 @@ class MultiSegmentHeader(_HeaderBase):
 
 
 @dataclass(frozen=True)
-class MultiSegmentHeaders:
+class MultiSegmentHeaderBundle:
     """Describe a multi-segment record and its channel-defining header.
 
     For a variable-layout record, ``signal_header`` is the zero-length layout

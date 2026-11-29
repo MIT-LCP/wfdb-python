@@ -180,7 +180,7 @@ def test_read_multi_segment_headers_needs_only_two_headers(tmp_path):
 
     headers = wfdb.read_multi_segment_headers(tmp_path / name)
 
-    assert isinstance(headers, wfdb.MultiSegmentHeaders)
+    assert isinstance(headers, wfdb.MultiSegmentHeaderBundle)
     assert isinstance(headers.main_header, wfdb.MultiSegmentHeader)
     assert headers.main_header.layout == "variable"
     assert headers.signal_reference == headers.main_header.segments[0]
@@ -222,6 +222,23 @@ def test_read_multi_segment_headers_with_only_gaps(tmp_path):
     assert headers.signal_header is None
 
 
+def test_read_multi_segment_headers_rejects_missing_layout(tmp_path):
+    """A zero-length gap cannot serve as a variable-layout specification."""
+    (tmp_path / "m.hea").write_text("m/2 1 100 2\n~ 0\ns 2\n")
+
+    with pytest.raises(ValueError, match="has no layout header"):
+        wfdb.read_multi_segment_headers(tmp_path / "m")
+
+
+def test_read_multi_segment_headers_rejects_nested_segment(tmp_path):
+    """A referenced segment cannot itself have a segment list."""
+    (tmp_path / "m.hea").write_text("m/1 1 100 2\ns 2\n")
+    (tmp_path / "s.hea").write_text("s/1 1 100 2\nt 2\n")
+
+    with pytest.raises(ValueError, match="s is not a single-segment header"):
+        wfdb.read_multi_segment_headers(tmp_path / "m")
+
+
 def test_read_multi_segment_headers_from_archive(tmp_path):
     """The archive form reads its main and layout headers only."""
     source = Path("sample-data/multi-segment/p000878")
@@ -249,6 +266,24 @@ def test_read_multi_segment_headers_requires_multi_segment_record(tmp_path):
     (tmp_path / f"{name}.hea").write_bytes((source / f"{name}.hea").read_bytes())
     with pytest.raises(FileNotFoundError, match="3234460_layout.hea"):
         wfdb.read_multi_segment_headers(tmp_path / name)
+
+
+@pytest.mark.network
+def test_read_multi_segment_headers_from_physionet():
+    """The metadata-only read resolves both headers at a PhysioNet URI."""
+    headers = wfdb.read_multi_segment_headers(
+        "physionet://mimic3wdb/1.0/30/3000003/3000003"
+    )
+
+    assert headers.main_header.layout == "variable"
+    assert headers.signal_reference.name == "3000003_layout"
+    assert [signal.name for signal in headers.signal_header.signals] == [
+        "I",
+        "II",
+        "V",
+        "ABP",
+        "V+",
+    ]
 
 
 def test_rdheader_keeps_legacy_return_type():
