@@ -71,9 +71,11 @@ them from values explicitly stated in the file.
 ``Record.metadata`` returns a fresh, immutable snapshot of the current
 logical record view. It reflects selected frames and channels and subsequent
 edits to mutable ``Record`` attributes. Its channel entries contain names,
-units, samples per frame, and calibration when those are defined for the
-returned view. File names, formats, and source skew belong to the source
-header, not this snapshot. ``value_kind`` is ``"physical"`` or ``"digital"``;
+units, samples per returned frame, and calibration when those are defined for
+the returned view. A uniform array has one returned sample per frame even if
+its source signal has several. File names, formats, and source skew belong to
+the source header, not this snapshot. ``value_kind`` is ``"physical"`` or
+``"digital"``;
 ``value_layout`` is ``"uniform"`` or ``"expanded"``. Both are ``None`` for a
 header-only or manually created record with no loaded signal values. This
 property is currently available on ``Record``, including flattened

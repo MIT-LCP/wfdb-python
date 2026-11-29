@@ -11,6 +11,8 @@ class LogicalSignalMetadata:
 
     These fields come from the current mutable Record attributes. File names,
     encoding formats, and source skew belong to the source header instead.
+    ``samples_per_frame`` describes the returned values when loaded: one for
+    uniform arrays, or the per-channel count for expanded arrays.
     """
 
     name: str | None
@@ -67,6 +69,11 @@ _VALUE_FIELDS = {
 
 def _from_record(record) -> RecordMetadata:
     """Take a snapshot of the current logical Record attributes."""
+    loaded = [name for name in _VALUE_FIELDS if getattr(record, name) is not None]
+    if len(loaded) > 1:
+        raise ValueError(f"Record has multiple loaded signal fields: {loaded}")
+    value_kind, value_layout = _VALUE_FIELDS[loaded[0]] if loaded else (None, None)
+
     n_signals = record.n_sig
     signals = None
     if n_signals is not None:
@@ -85,17 +92,16 @@ def _from_record(record) -> RecordMetadata:
             LogicalSignalMetadata(
                 name=channel_value("sig_name", channel),
                 units=channel_value("units", channel),
-                samples_per_frame=channel_value("samps_per_frame", channel),
+                samples_per_frame=(
+                    1
+                    if value_layout == "uniform"
+                    else channel_value("samps_per_frame", channel)
+                ),
                 adc_gain=channel_value("adc_gain", channel),
                 baseline=channel_value("baseline", channel),
             )
             for channel in range(n_signals)
         )
-
-    loaded = [name for name in _VALUE_FIELDS if getattr(record, name) is not None]
-    if len(loaded) > 1:
-        raise ValueError(f"Record has multiple loaded signal fields: {loaded}")
-    value_kind, value_layout = _VALUE_FIELDS[loaded[0]] if loaded else (None, None)
 
     return RecordMetadata(
         record_name=record.record_name,

@@ -88,6 +88,27 @@ def test_metadata_of_flattened_variable_layout_record():
     assert metadata.signals[0].baseline is None
 
 
+def test_samples_per_frame_describes_returned_layout():
+    """A smoothed array has one value per frame despite a faster source."""
+    path = "sample-data/multi-segment/041s/041s01"
+    uniform = wfdb.rdrecord(path, sampto=8, smooth_frames=True)
+    expanded = wfdb.rdrecord(path, sampto=8, smooth_frames=False)
+
+    assert uniform.p_signal.shape == (8, 7)
+    assert uniform.samps_per_frame[:3] == [4, 4, 4]
+    assert [signal.samples_per_frame for signal in uniform.metadata.signals[:3]] == [
+        1,
+        1,
+        1,
+    ]
+    assert [len(values) for values in expanded.e_p_signal[:3]] == [32, 32, 32]
+    assert [signal.samples_per_frame for signal in expanded.metadata.signals[:3]] == [
+        4,
+        4,
+        4,
+    ]
+
+
 def test_partial_record_metadata_preserves_unknown_fields():
     """An incomplete manually created Record has no invented channels."""
     record = wfdb.Record(record_name="manual", fs=250)
