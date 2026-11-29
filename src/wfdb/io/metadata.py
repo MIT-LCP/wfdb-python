@@ -1,0 +1,137 @@
+"""Immutable descriptions of the logical data held by a Record."""
+
+import datetime
+import operator
+from dataclasses import dataclass
+from typing import Literal
+
+
+@dataclass(frozen=True)
+class LogicalSignalMetadata:
+    """Describe one channel in the current Record view.
+
+    These fields come from the current mutable Record attributes. File names,
+    encoding formats, and source skew belong to the source header instead.
+    A channel may have several loaded signal forms with different numbers of
+    values per frame, so that count belongs to the loaded arrays.
+    """
+
+    name: str | None
+    units: str | None
+    adc_gain: float | None
+    baseline: int | None
+
+
+@dataclass(frozen=True)
+class RecordMetadata:
+    """Describe the current logical view of a single Record.
+
+    This is a snapshot, not a second mutable owner of record state. Selected
+    reads describe the returned frames and channels. Counts come from the
+    mutable ``n_sig`` and ``sig_len`` attributes, not array shapes. All loaded
+    signal forms are listed in ``loaded_forms``; it is empty for header-only
+    records. ``signals`` is ``None`` when the channel count is unknown or invalid,
+    or the channel attribute lists are temporarily inconsistent.
+    """
+
+    record_name: str | None
+    n_signals: int | None
+    n_frames: int | None
+    fs: float | int | None
+    base_time: datetime.time | None
+    base_date: datetime.date | None
+    comments: tuple[str, ...] | None
+    signals: tuple[LogicalSignalMetadata, ...] | None
+    loaded_forms: tuple[
+        Literal[
+            "physical_uniform",
+            "digital_uniform",
+            "physical_expanded",
+            "digital_expanded",
+        ],
+        ...,
+    ]
+
+    @property
+    def base_datetime(self) -> datetime.datetime | None:
+        """Return the view's starting date and time when both are present."""
+        if self.base_date is None or self.base_time is None:
+            return None
+        return datetime.datetime.combine(self.base_date, self.base_time)
+
+
+_SIGNAL_FIELDS = (
+    "sig_name",
+    "units",
+    "adc_gain",
+    "baseline",
+)
+
+_VALUE_FIELDS = {
+    "p_signal": "physical_uniform",
+    "d_signal": "digital_uniform",
+    "e_p_signal": "physical_expanded",
+    "e_d_signal": "digital_expanded",
+}
+
+
+def _from_record(record) -> RecordMetadata:
+    """Take a snapshot of the current logical Record attributes."""
+    loaded_forms = tuple(
+        form
+        for field, form in _VALUE_FIELDS.items()
+        if getattr(record, field) is not None
+    )
+
+    try:
+        n_signals = None if record.n_sig is None else operator.index(record.n_sig)
+    except TypeError:
+        n_signals = None
+    if isinstance(record.n_sig, bool) or (n_signals is not None and n_signals < 0):
+        n_signals = None
+
+    signals = None
+    if n_signals is not None:
+        fields = {name: getattr(record, name) for name in _SIGNAL_FIELDS}
+        try:
+            fields_aligned = all(
+                values is None or len(values) == n_signals for values in fields.values()
+            )
+        except TypeError:
+            fields_aligned = False
+        if fields_aligned:
+
+            def channel_value(name, index):
+                values = fields[name]
+                return None if values is None else values[index]
+
+            try:
+                signals = tuple(
+                    LogicalSignalMetadata(
+                        name=channel_value("sig_name", channel),
+                        units=channel_value("units", channel),
+                        adc_gain=channel_value("adc_gain", channel),
+                        baseline=channel_value("baseline", channel),
+                    )
+                    for channel in range(n_signals)
+                )
+            except (IndexError, KeyError, TypeError):
+                signals = None
+
+    comments = record.comments
+    if isinstance(comments, str):
+        comments = (comments,)
+    elif comments is not None:
+        comments = tuple(comments)
+
+    return RecordMetadata(
+        record_name=record.record_name,
+        n_signals=n_signals,
+        n_frames=record.sig_len,
+        fs=record.fs,
+        base_time=record.base_time,
+        base_date=record.base_date,
+        comments=comments,
+        signals=signals,
+        loaded_forms=loaded_forms,
+    )

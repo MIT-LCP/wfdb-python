@@ -24,6 +24,7 @@ from wfdb.io.headers import (
     SingleSegmentHeader,
     _from_parsed_header,
 )
+from wfdb.io.metadata import RecordMetadata, _from_record
 
 # -------------- WFDB Signal Calibration and Classification ---------- #
 
@@ -903,6 +904,17 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
         self.source_segments = source_segments
         # The skew already applied to the signals when they were read, if any
         self._applied_skew = None
+
+    @property
+    def metadata(self) -> RecordMetadata:
+        """Return an immutable snapshot of this Record's current logical data.
+
+        The snapshot reflects edits to the Record's mutable attributes and
+        describes the returned view after range or channel selection. Frame
+        and channel counts come from ``sig_len`` and ``n_sig``. It does not
+        contain source file layout, encoding fields, or source skew.
+        """
+        return _from_record(self)
 
     # Equal comparison operator for objects of this type
     def __eq__(self, other, verbose=False):

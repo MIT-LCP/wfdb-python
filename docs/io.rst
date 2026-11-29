@@ -68,6 +68,33 @@ them from values explicitly stated in the file.
 .. autoclass:: wfdb.io.SegmentReference
     :no-index:
 
+``Record.metadata`` returns a fresh, immutable snapshot of the current
+logical record view. It reflects selected frames and channels and subsequent
+edits to mutable ``Record`` attributes. Its channel entries contain names,
+units, and calibration when those are defined for the returned view. The
+``n_frames`` and ``n_signals`` counts come from the mutable ``sig_len`` and
+``n_sig`` attributes; if an array is resized manually, update those attributes
+too. ``signals`` is ``None`` while the channel count is unknown or invalid, or
+channel attribute lists are inconsistent during an edit. File names, formats,
+and source skew belong to the source header, not this snapshot.
+``loaded_forms`` lists every array present, such as ``"physical_uniform"`` and
+``"digital_uniform"`` when both are loaded, and is empty for a header-only
+record. Sample counts per frame can differ across loaded forms, so inspect the
+arrays for those counts. This property is currently available on ``Record``,
+including flattened multi-segment reads, but not on ``MultiRecord``.
+
+.. code-block:: python
+
+    record = wfdb.rdrecord("sample-data/100", sampfrom=100, sampto=200)
+    metadata = record.metadata
+    print(metadata.n_frames, metadata.signals[0].name)
+
+.. autoclass:: wfdb.io.RecordMetadata
+    :no-index:
+
+.. autoclass:: wfdb.io.LogicalSignalMetadata
+    :no-index:
+
 Use ``iter_dataframes`` to process long recordings without loading the whole
 signal into memory. Each chunk is a pandas DataFrame with the same columns
 and absolute time index as a full-record DataFrame. Record and segment
@@ -82,7 +109,7 @@ headers are reused within one iterator, including for remote records:
 
 .. autoclass:: wfdb.io.Record
     :no-index:
-    :members: get_frame_number, get_elapsed_time, get_absolute_time,
+    :members: metadata, get_frame_number, get_elapsed_time, get_absolute_time,
               wrsamp, adc, dac, to_dataframe
 
 .. autoclass:: wfdb.io.MultiRecord
