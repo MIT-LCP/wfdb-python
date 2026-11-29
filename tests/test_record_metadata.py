@@ -193,3 +193,27 @@ def test_metadata_lists_uniform_and_expanded_forms_together():
         "physical_uniform",
         "digital_expanded",
     )
+
+
+def test_metadata_handles_invalid_channel_count():
+    """A noninteger channel count cannot be expanded into channel entries."""
+    record = wfdb.Record(n_sig=2.0, sig_name=["I", "II"])
+
+    assert record.metadata.n_signals is None
+    assert record.metadata.signals is None
+    assert hasattr(record, "metadata")
+
+
+def test_metadata_handles_scalar_channel_field():
+    """A scalar channel field leaves the channel group incomplete."""
+    record = wfdb.Record(n_sig=1, sig_name=["I"], adc_gain=200.0)
+
+    assert record.metadata.n_signals == 1
+    assert record.metadata.signals is None
+
+
+def test_metadata_preserves_single_string_comment():
+    """A manually supplied comment string remains one comment."""
+    record = wfdb.Record(comments="made by hand")
+
+    assert record.metadata.comments == ("made by hand",)

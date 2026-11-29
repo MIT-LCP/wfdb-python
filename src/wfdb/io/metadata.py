@@ -1,6 +1,7 @@
 """Immutable descriptions of the logical data held by a Record."""
 
 import datetime
+import operator
 from dataclasses import dataclass
 from typing import Literal
 
@@ -29,8 +30,8 @@ class RecordMetadata:
     reads describe the returned frames and channels. Counts come from the
     mutable ``n_sig`` and ``sig_len`` attributes, not array shapes. All loaded
     signal forms are listed in ``loaded_forms``; it is empty for header-only
-    records. ``signals`` is ``None`` when the channel count is unknown or the
-    channel attribute lists are temporarily inconsistent.
+    records. ``signals`` is ``None`` when the channel count is unknown or invalid,
+    or the channel attribute lists are temporarily inconsistent.
     """
 
     record_name: str | None
@@ -82,27 +83,46 @@ def _from_record(record) -> RecordMetadata:
         if getattr(record, field) is not None
     )
 
-    n_signals = record.n_sig
+    try:
+        n_signals = None if record.n_sig is None else operator.index(record.n_sig)
+    except TypeError:
+        n_signals = None
+    if isinstance(record.n_sig, bool) or (n_signals is not None and n_signals < 0):
+        n_signals = None
+
     signals = None
     if n_signals is not None:
         fields = {name: getattr(record, name) for name in _SIGNAL_FIELDS}
-        if all(
-            values is None or len(values) == n_signals for values in fields.values()
-        ):
+        try:
+            fields_aligned = all(
+                values is None or len(values) == n_signals for values in fields.values()
+            )
+        except TypeError:
+            fields_aligned = False
+        if fields_aligned:
 
             def channel_value(name, index):
                 values = fields[name]
                 return None if values is None else values[index]
 
-            signals = tuple(
-                LogicalSignalMetadata(
-                    name=channel_value("sig_name", channel),
-                    units=channel_value("units", channel),
-                    adc_gain=channel_value("adc_gain", channel),
-                    baseline=channel_value("baseline", channel),
+            try:
+                signals = tuple(
+                    LogicalSignalMetadata(
+                        name=channel_value("sig_name", channel),
+                        units=channel_value("units", channel),
+                        adc_gain=channel_value("adc_gain", channel),
+                        baseline=channel_value("baseline", channel),
+                    )
+                    for channel in range(n_signals)
                 )
-                for channel in range(n_signals)
-            )
+            except (IndexError, KeyError, TypeError):
+                signals = None
+
+    comments = record.comments
+    if isinstance(comments, str):
+        comments = (comments,)
+    elif comments is not None:
+        comments = tuple(comments)
 
     return RecordMetadata(
         record_name=record.record_name,
@@ -111,7 +131,7 @@ def _from_record(record) -> RecordMetadata:
         fs=record.fs,
         base_time=record.base_time,
         base_date=record.base_date,
-        comments=None if record.comments is None else tuple(record.comments),
+        comments=comments,
         signals=signals,
         loaded_forms=loaded_forms,
     )

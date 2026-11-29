@@ -74,8 +74,8 @@ edits to mutable ``Record`` attributes. Its channel entries contain names,
 units, and calibration when those are defined for the returned view. The
 ``n_frames`` and ``n_signals`` counts come from the mutable ``sig_len`` and
 ``n_sig`` attributes; if an array is resized manually, update those attributes
-too. ``signals`` is ``None`` while the channel count is unknown or channel
-attribute lists have inconsistent lengths during an edit. File names, formats,
+too. ``signals`` is ``None`` while the channel count is unknown or invalid, or
+channel attribute lists are inconsistent during an edit. File names, formats,
 and source skew belong to the source header, not this snapshot.
 ``loaded_forms`` lists every array present, such as ``"physical_uniform"`` and
 ``"digital_uniform"`` when both are loaded, and is empty for a header-only
