@@ -10,14 +10,20 @@ This page lists recent changes in the `wfdb` package (since version 4.0.0) that 
 Version 5.7.0 (Nov 2026)
 ------------------------
 
-This release adds a metadata-only header reader. Existing ``rdheader`` calls
-continue to work as before.
+This release adds a metadata-only header reader and fixes peak correction for
+unsigned and narrow integer indices. Existing ``rdheader`` calls continue to
+work as before.
 
 **Add an immutable, structured header reader**
   ``read_header`` returns an immutable single- or multi-segment header with
   per-signal fields or segment references. It reads one physical header per
   call, including a named segment inside a local ``.wfdb`` archive.
   ``rdheader`` retains its existing return types and recursive option.
+
+**Handle unsigned and narrow integer guesses in peak correction**
+  ``processing.correct_peaks`` widens integer peak indices before window
+  arithmetic, avoiding wraparound near signal boundaries and keeping corrected
+  ``uint64`` indices usable for NumPy indexing.
 
 Version 5.6.0 (Nov 2026)
 ------------------------
