@@ -1075,9 +1075,14 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
 
         if self.fmt is not None:
             unsupported = sorted(
-                fmt
-                for fmt in set(self.fmt)
-                if fmt is not None and fmt != "0" and fmt not in _signal.WRITABLE_FMTS
+                (
+                    fmt
+                    for fmt in set(self.fmt)
+                    if fmt is not None
+                    and fmt != "0"
+                    and fmt not in _signal.WRITABLE_FMTS
+                ),
+                key=str,
             )
             if unsupported:
                 raise ValueError(
@@ -1085,7 +1090,7 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
                     "following formats: "
                     + ", ".join(_signal.WRITABLE_FMTS)
                     + " (unsupported: "
-                    + ", ".join(unsupported)
+                    + ", ".join(map(str, unsupported))
                     + ")"
                 )
 

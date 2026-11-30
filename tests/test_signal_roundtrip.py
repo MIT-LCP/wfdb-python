@@ -222,3 +222,12 @@ def test_legacy_write_rejects_unsupported_formats_before_conversion(tmp_path, ph
     with pytest.raises(ValueError, match="following formats: .*212.*unsupported:.*310"):
         record.wrsamp(write_dir=str(tmp_path))
     assert not any(tmp_path.iterdir())
+
+
+def test_legacy_write_reports_invalid_numeric_format(tmp_path):
+    """An invalid numeric format gets a useful error rather than a TypeError."""
+    record = wfdb.rdrecord("sample-data/100", physical=False, sampto=10)
+    record.fmt = [16, "212"]
+    with pytest.raises(ValueError, match="following formats: .*212.*unsupported: 16"):
+        record.wrsamp(write_dir=str(tmp_path))
+    assert not any(tmp_path.iterdir())
