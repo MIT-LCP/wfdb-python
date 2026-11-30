@@ -4,6 +4,7 @@ import pathlib
 
 import fsspec
 import numpy as np
+import pandas as pd
 import pytest
 
 import wfdb
@@ -27,6 +28,24 @@ def test_local_round_trip_preserves_source(tmp_path):
     assert source.label_store is None
 
 
+def test_custom_labels_are_not_changed(tmp_path):
+    """Writing from symbols does not replace the caller's custom labels."""
+    source = wfdb.Annotation(
+        record_name="source",
+        extension="atr",
+        sample=np.array([10, 20]),
+        symbol=["X", "X"],
+        custom_labels=[(42, "X", "Custom event")],
+        fs=250,
+    )
+    wfdb.write_annotations(tmp_path / "copy.atr", source)
+    result = wfdb.read_annotations(tmp_path / "copy.atr", label_fields="label_store")
+    np.testing.assert_array_equal(result.label_store, [42, 42])
+    assert source.custom_labels == [(42, "X", "Custom event")]
+    assert source.symbol == ["X", "X"]
+    assert source.label_store is None
+
+
 def test_write_fs_can_be_omitted(tmp_path):
     """The optional flag controls whether fs is stored in the file."""
     source = wfdb.read_annotations("sample-data/100.atr", stop=3600)
@@ -43,6 +62,40 @@ def test_digit_prefixed_annotator_round_trip(tmp_path):
     result = wfdb.read_annotations(path)
     np.testing.assert_array_equal(result.sample, source.sample)
     assert result.extension == "16a"
+
+
+@pytest.mark.parametrize("label_fields", ["symbol", "description", "label_store"])
+def test_unknown_label_code_round_trip(tmp_path, label_fields):
+    """Unknown numeric codes survive a read and write in every label mode."""
+    source = wfdb.read_annotations("sample-data/12726.wabp", label_fields=label_fields)
+    assert np.count_nonzero(source.label_store == 42) == 45
+    if label_fields != "label_store":
+        assert any(pd.isna(value) for value in getattr(source, label_fields))
+
+    output = tmp_path / "copy.wabp"
+    wfdb.write_annotations(output, source)
+    result = wfdb.read_annotations(output, label_fields="label_store")
+    np.testing.assert_array_equal(result.sample, source.sample)
+    np.testing.assert_array_equal(result.label_store, source.label_store)
+    assert result.aux_note == source.aux_note
+
+
+def test_legacy_writer_round_trips_unknown_code(tmp_path):
+    """An Annotation read with an unknown code can use its legacy writer."""
+    source = wfdb.rdann("sample-data/12726", "wabp")
+    assert source.label_store is not None
+    source.wrann(write_fs=True, write_dir=tmp_path)
+    result = wfdb.rdann(
+        str(tmp_path / "12726"), "wabp", return_label_elements=["label_store"]
+    )
+    np.testing.assert_array_equal(result.label_store, source.label_store)
+
+
+def test_unknown_code_appears_in_label_summary():
+    """A summary counts codes without a standard label name."""
+    result = wfdb.read_annotations("sample-data/12726.wabp", summarize_labels=True)
+    assert result.contained_labels.loc[42, "n_occurrences"] == 45
+    assert pd.isna(result.contained_labels.loc[42, "symbol"])
 
 
 def test_legacy_instance_writer_accepts_digit_prefixed_annotator(tmp_path):

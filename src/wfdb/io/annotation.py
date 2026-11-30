@@ -298,6 +298,25 @@ class Annotation:
         N/A
 
         """
+        # A read may contain raw codes without a known symbol or description.
+        # Write those codes from a copy, leaving the public object unchanged.
+        if self.label_store is not None:
+            missing_fields = [
+                field
+                for field in ("symbol", "description")
+                if getattr(self, field) is not None
+                and any(
+                    isinstance(value, (float, np.floating)) and np.isnan(value)
+                    for value in getattr(self, field)
+                )
+            ]
+            if missing_fields:
+                output = copy.copy(self)
+                for field in missing_fields:
+                    setattr(output, field, None)
+                output.wrann(write_fs=write_fs, write_dir=write_dir)
+                return
+
         if is_cloud_path(write_dir):
             check_cloud_write(write_dir)
             with staged_cloud_write(write_dir) as staging:
@@ -337,7 +356,10 @@ class Annotation:
             )
 
         # Calculate the symbol field if necessary
-        if "symbol" not in present_label_fields:
+        if "symbol" not in present_label_fields and (
+            self.label_store is None
+            or set(self.label_store).issubset(self.__label_map__.index)
+        ):
             self.convert_label_attribute(
                 source_field=present_label_fields[0], target_field="symbol"
             )
@@ -695,6 +717,10 @@ class Annotation:
         # because it is possible the user defined (or lack of) custom_labels does not
         # capture all the labels present.
         for field in present_label_fields:
+            if field == "label_store":
+                # The file format permits numeric codes absent from the
+                # standard symbol table. Their range was checked above.
+                continue
             defined_values = self.__label_map__[field].values
 
             if set(getattr(self, field)) - set(defined_values) != set():
@@ -1237,17 +1263,22 @@ class Annotation:
                 [label_table, self.custom_labels], ignore_index=True
             )
 
-        # Generate typecodes from annotation label table
-        typecodes = {
-            label_table.iloc[i]["symbol"]: label_table.iloc[i]["label_store"]
-            for i in range(len(label_table))
-        }
+        # Use raw codes when some codes have no symbol in the label table.
+        if self.symbol is None:
+            typecodes = {int(code): int(code) for code in np.unique(self.label_store)}
+            labels = self.label_store
+        else:
+            typecodes = {
+                label_table.iloc[i]["symbol"]: label_table.iloc[i]["label_store"]
+                for i in range(len(label_table))
+            }
+            labels = self.symbol
 
         # Iterate across all fields one index at a time
         for i in range(len(sampdiff)):
             # Process the samp (difference) and sym items
             data_bytes.append(
-                field2bytes("samptype", [sampdiff[i], self.symbol[i]], typecodes)
+                field2bytes("samptype", [sampdiff[i], labels[i]], typecodes)
             )
 
             # Process the extra optional fields
@@ -1415,7 +1446,9 @@ class Annotation:
         else:
             raise Exception("No annotation labels contained in object")
 
-        contained_labels = label_map.loc[list(index_vals), :].copy()
+        contained_labels = label_map.reindex(list(index_vals)).copy()
+        if self.label_store is not None:
+            contained_labels["label_store"] = contained_labels.index.to_numpy()
 
         # Add the counts. With no annotations, there are none to add.
         contained_labels["n_occurrences"] = 0
@@ -2059,6 +2092,11 @@ def read_annotations(
     Annotation
         The selected, mutable annotations.
 
+    Notes
+    -----
+    If a requested symbol or description has no known mapping, the raw
+    ``label_store`` codes are also retained for lossless writing.
+
     """
     record._check_new_read_range(start, stop)
     path = os.fspath(path)
@@ -2174,11 +2212,10 @@ def rdann(
 
     Notes
     -----
-    For every annotation sample, the annotation file explictly stores the
-    'sample' and 'symbol' fields, but not necessarily the others. When reading
-    annotation files using this function, fields which are not stored in the
-    file will either take their default values of 0 or None, or will be carried
-    over from their previous values if any.
+    For every annotation, the file stores a sample and numeric label code.
+    Other fields may take a default of 0 or None, or carry over their previous
+    value. If a requested symbol or description has no known mapping, the raw
+    ``label_store`` codes are also retained for lossless writing.
 
     Examples
     --------
@@ -2269,7 +2306,17 @@ def rdann(
         annotation.get_contained_labels(inplace=True)
 
     # Set/unset the desired label values
+    raw_label_store = annotation.label_store
     annotation.set_label_elements(return_label_elements)
+    if annotation.label_store is None and any(
+        values is not None
+        and any(
+            isinstance(value, (float, np.floating)) and np.isnan(value)
+            for value in values
+        )
+        for values in (annotation.symbol, annotation.description)
+    ):
+        annotation.label_store = raw_label_store
 
     return annotation
 
