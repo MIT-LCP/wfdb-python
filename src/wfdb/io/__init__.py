@@ -7,6 +7,7 @@ from wfdb.io.annotation import (
     show_ann_classes,
     show_ann_labels,
     wrann,
+    write_annotations,
 )
 from wfdb.io.datasource import (
     DataSource,

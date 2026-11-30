@@ -425,8 +425,11 @@ class Annotation:
                     "record_name must only comprise of letters, digits, hyphens, and underscores."
                 )
         elif field == "extension":
-            if bool(re.search("[^a-zA-Z]", self.extension)):
-                raise ValueError("extension must only comprise of letters.")
+            if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", self.extension) is None:
+                raise ValueError(
+                    "extension must contain only letters, digits, "
+                    "underscores, or hyphens."
+                )
         elif field == "fs":
             if self.fs <= 0:
                 raise ValueError("The fs field must be a non-negative number")
@@ -1760,6 +1763,58 @@ def field2bytes(field, value, typecodes):
     return data_bytes
 
 
+def write_annotations(
+    path: str | os.PathLike[str],
+    annotation: Annotation,
+    *,
+    write_fs: bool = True,
+) -> None:
+    """Write an ``Annotation`` to a WFDB annotation filename.
+
+    The source object is not changed. This writes a local file or a supported
+    cloud URI; ``physionet://`` destinations and ``.wfdb`` archives are not
+    supported. The legacy ``wrann`` function and ``Annotation.wrann`` method
+    keep their existing signatures and behavior.
+
+    Parameters
+    ----------
+    path : str or os.PathLike
+        Complete output filename, including the annotator extension, such as
+        ``"100.atr"`` or ``"memory://records/100.atr"``.
+    annotation : Annotation
+        Annotations to write. Its ``record_name`` and ``extension`` are not
+        used for the destination.
+    write_fs : bool, optional
+        Store the annotation's sampling frequency if it is available.
+
+    Returns
+    -------
+    None
+
+    """
+    if not isinstance(annotation, Annotation):
+        raise TypeError("annotation must be an Annotation")
+
+    path = os.fspath(path)
+    if is_archive_path(path):
+        raise ValueError("Writing annotations to .wfdb archives is unsupported")
+    stem, extension = _split_annotation_filename(path)
+
+    if is_cloud_path(path):
+        protocol, _, rest = stem.partition("://")
+        parent, separator, record_name = rest.rpartition("/")
+        write_dir = f"{protocol}://{parent}" if separator else f"{protocol}://"
+    else:
+        write_dir, record_name = os.path.split(stem)
+
+    check_cloud_write(write_dir)
+    output = copy.copy(annotation)
+    output.custom_labels = copy.deepcopy(annotation.custom_labels)
+    output.record_name = record_name
+    output.extension = extension
+    output.wrann(write_fs=write_fs, write_dir=write_dir)
+
+
 def wrann(
     record_name,
     extension,
@@ -1942,6 +1997,24 @@ def show_ann_classes():
     print(ann_class_table)
 
 
+_NON_ANNOTATION_EXTENSIONS = {".hea", ".dat", ".mat", ".csv", ".edf", ".wav"}
+
+
+def _split_annotation_filename(path: str) -> tuple[str, str]:
+    """Split a WFDB annotation filename into its stem and annotator."""
+    stem, extension = os.path.splitext(path)
+    if not stem or not extension.removeprefix("."):
+        raise ValueError("path must include an annotation extension, such as '100.atr'")
+    if re.fullmatch(r"\.[A-Za-z0-9][A-Za-z0-9_-]*", extension) is None:
+        raise ValueError(f"{path!r} does not have a valid annotation extension")
+    if extension.lower() in _NON_ANNOTATION_EXTENSIONS:
+        raise ValueError(
+            f"{path!r} has a non-annotation extension; "
+            "pass an annotation file such as '100.atr'"
+        )
+    return stem, extension[1:]
+
+
 def read_annotations(
     path: str | os.PathLike[str],
     *,
@@ -2014,19 +2087,7 @@ def read_annotations(
     if annotator is None:
         if is_archive_path(path):
             raise ValueError("annotator is required for a .wfdb archive")
-        stem, extension = os.path.splitext(path)
-        if not stem or not extension.removeprefix("."):
-            raise ValueError(
-                "path must include an annotation extension, or annotator must be given"
-            )
-        if re.fullmatch(r"\.[A-Za-z0-9][A-Za-z0-9_-]*", extension) is None:
-            raise ValueError(f"{path!r} does not have a valid annotation extension")
-        if extension.lower() in {".hea", ".dat", ".mat", ".csv", ".edf", ".wav"}:
-            raise ValueError(
-                f"{path!r} has a non-annotation extension; "
-                "pass an annotation file such as '100.atr'"
-            )
-        path, annotator = stem, extension[1:]
+        path, annotator = _split_annotation_filename(path)
     elif not is_archive_path(path):
         stem, extension = os.path.splitext(path)
         if extension:
