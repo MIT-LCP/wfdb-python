@@ -123,8 +123,10 @@ including flattened multi-segment reads, but not on ``MultiRecord``.
 Explicit signal values
 ----------------------
 
-``read_signal_values`` is an opt-in way to read a single signal form. Its
-``signals`` field is either ``UniformSignals`` (a two-dimensional array with
+``read_signal_values`` is an opt-in way to read a single signal form. This new
+API and its result types are provisional while the broader naming design in
+#672 is being settled. The returned ``signals`` field is either
+``UniformSignals`` (a two-dimensional array with
 one value per channel per base frame) or ``ExpandedSignals`` (one array per
 channel, retaining every sample). Choose ``kind="physical"`` for floating
 values or ``kind="digital"`` for integer values. With expanded data, channel
@@ -133,8 +135,11 @@ of ``metadata.fs * samples_per_frame[i]``. The metadata describes the selected
 view, not necessarily the whole source header.
 
 Conversions return a new result with the same layout and leave the original
-values alone. The signal arrays remain mutable. ``to_legacy_record`` provides
-an independent ``Record`` for the existing writing API. This API does not
+values alone. The signal arrays remain mutable. ``resolution`` selects the
+number of bits in the result, and accepts 8, 16, 32, or 64 for digital data
+and 16, 32, or 64 for physical data. ``to_legacy_record`` provides
+an independent ``Record`` for the existing writing API by copying all signal
+values, which can be expensive for a large record. This API does not
 change how ``rdrecord`` returns its four legacy signal fields, or the WFDB
 files that either reader accepts.
 

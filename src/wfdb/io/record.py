@@ -2930,7 +2930,7 @@ def read_signal_values(
     layout="uniform",
     pn_dir=None,
     ignore_skew=False,
-    dtype=64,
+    resolution=64,
     force_channels=True,
     channel_names=None,
     warn_empty=False,
@@ -2957,7 +2957,7 @@ def read_signal_values(
         PhysioNet database directory, as for ``rdrecord``.
     ignore_skew : bool, optional
         Ignore stored channel skew instead of aligning signal values.
-    dtype : {8, 16, 32, 64}, optional
+    resolution : {8, 16, 32, 64}, optional
         Numeric resolution, as for ``rdrecord``. Physical values cannot use 8.
     force_channels : bool, optional
         Retain requested channels in variable-layout multi-segment records.
@@ -2979,6 +2979,10 @@ def read_signal_values(
         raise ValueError("kind must be 'physical' or 'digital'")
     if layout not in ("uniform", "expanded"):
         raise ValueError("layout must be 'uniform' or 'expanded'")
+    if isinstance(resolution, bool) or resolution not in (8, 16, 32, 64):
+        raise ValueError("resolution must be 8, 16, 32, or 64")
+    if kind == "physical" and resolution == 8:
+        raise ValueError("resolution must be 16, 32, or 64 for physical values")
     record = rdrecord(
         path,
         sampfrom=start,
@@ -2989,7 +2993,7 @@ def read_signal_values(
         m2s=True,
         smooth_frames=layout == "uniform",
         ignore_skew=ignore_skew,
-        return_res=dtype,
+        return_res=resolution,
         force_channels=force_channels,
         channel_names=channel_names,
         warn_empty=warn_empty,

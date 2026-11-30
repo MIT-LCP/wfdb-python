@@ -116,6 +116,44 @@ def test_flattened_multi_segment_source():
     ] == [("041s01", 0, 10)]
 
 
+def test_missing_conversion_calibration_names_channels():
+    """A mixed-layout view explains why physical values cannot be encoded."""
+    read = wfdb.read_signal_values(
+        "sample-data/multi-segment/p000878/p000878-2137-10-26-16-57",
+        stop=7500,
+    )
+    with pytest.raises(ValueError, match=r"2 \(V\): fmt, adc_gain, baseline") as error:
+        read.to_digital()
+    assert "3 (ABP): fmt, adc_gain, baseline" in str(error.value)
+
+
+def test_resolution_and_private_construction():
+    """The bit count has a clear name, and incomplete results cannot be made."""
+    physical = wfdb.read_signal_values("sample-data/100", stop=3, resolution=32)
+    digital = wfdb.read_signal_values(
+        "sample-data/100", stop=3, kind="digital", resolution=16
+    )
+    assert physical.signals.values.dtype == np.float32
+    assert digital.signals.values.dtype == np.int16
+    assert digital.to_physical(resolution=32).signals.values.dtype == np.float32
+    with pytest.raises(ValueError, match="resolution"):
+        wfdb.read_signal_values("sample-data/100", resolution="float32")
+    with pytest.raises(TypeError, match="returned by read_signal_values"):
+        wfdb.SignalRead(physical.signals, physical.metadata)
+
+
+def test_conversion_does_not_share_record_lists():
+    """Changing converted calibration cannot affect the original conversion."""
+    read = wfdb.read_signal_values("sample-data/100", stop=3)
+    converted = read.to_digital()
+    original_gain = read._record.adc_gain[0]
+    converted._record.adc_gain[0] *= 2
+    assert read._record.adc_gain[0] == original_gain
+    np.testing.assert_array_equal(
+        read.to_digital().signals.values, converted.signals.values
+    )
+
+
 def test_invalid_modes():
     """Reject unsupported modes before opening a file."""
     with pytest.raises(ValueError, match="kind"):

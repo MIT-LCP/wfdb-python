@@ -73,7 +73,7 @@ class ExpandedSignals:
                 raise ValueError("Expanded signal length does not match frame count")
 
 
-@dataclass(frozen=True, eq=False)
+@dataclass(frozen=True, eq=False, init=False)
 class SignalRead:
     """A selected record view with exactly one loaded signal representation.
 
@@ -85,28 +85,72 @@ class SignalRead:
 
     signals: UniformSignals | ExpandedSignals
     metadata: RecordMetadata
-    source_segments: tuple = ()
-    _record: object = field(repr=False, compare=False, default=None)
+    source_segments: tuple
+    _record: object = field(repr=False, compare=False)
 
-    def to_physical(self, return_res: int = 64) -> "SignalRead":
-        """Return a physical view using this record's channel calibration."""
+    def __init__(self, *args, **kwargs) -> None:
+        """Reserve construction for the reader, which supplies calibration."""
+        raise TypeError("SignalRead objects are returned by read_signal_values")
+
+    @classmethod
+    def _create(cls, signals, metadata, source_segments, record):
+        """Build a result with the record needed for conversions and writing."""
+        result = object.__new__(cls)
+        object.__setattr__(result, "signals", signals)
+        object.__setattr__(result, "metadata", metadata)
+        object.__setattr__(result, "source_segments", source_segments)
+        object.__setattr__(result, "_record", record)
+        return result
+
+    def to_physical(self, resolution: int = 64) -> "SignalRead":
+        """Return a physical view using this record's channel calibration.
+
+        Parameters
+        ----------
+        resolution : {16, 32, 64}, optional
+            Number of bits in the returned floating values.
+        """
         if self.signals.kind == "physical":
             return self
+        if isinstance(resolution, bool) or resolution not in (16, 32, 64):
+            raise ValueError("resolution must be 16, 32, or 64 for physical values")
+        _require_calibration(self._record)
         expanded = isinstance(self.signals, ExpandedSignals)
-        converted = self._record.dac(expanded=expanded, return_res=return_res)
+        converted = self._record.dac(expanded=expanded, return_res=resolution)
         return _converted_read(self, converted, "physical")
 
     def to_digital(self) -> "SignalRead":
         """Return a digital view using this record's channel calibration."""
         if self.signals.kind == "digital":
             return self
+        _require_calibration(self._record)
         expanded = isinstance(self.signals, ExpandedSignals)
         converted = self._record.adc(expanded=expanded)
         return _converted_read(self, converted, "digital")
 
     def to_legacy_record(self):
-        """Return an independent ``Record`` for existing writing methods."""
+        """Return an independent ``Record`` for writing, copying all signal values."""
         return copy.deepcopy(self._record)
+
+
+def _require_calibration(record) -> None:
+    """Explain which channels cannot be converted with one calibration."""
+    missing = []
+    for channel in range(record.n_sig):
+        fields = [
+            field
+            for field in ("fmt", "adc_gain", "baseline")
+            if getattr(record, field) is None or getattr(record, field)[channel] is None
+        ]
+        if fields:
+            name = record.sig_name[channel] if record.sig_name is not None else None
+            label = f"{channel} ({name})" if name else str(channel)
+            missing.append(f"{label}: {', '.join(fields)}")
+    if missing:
+        raise ValueError(
+            "Cannot convert signal values; missing channel fields: "
+            + "; ".join(missing)
+        )
 
 
 def _converted_read(read: SignalRead, values, kind: SignalKind) -> SignalRead:
@@ -114,6 +158,9 @@ def _converted_read(read: SignalRead, values, kind: SignalKind) -> SignalRead:
     from wfdb.io.record import _LoadedSignalValues
 
     record = copy.copy(read._record)
+    for name, value in vars(record).items():
+        if isinstance(value, list):
+            setattr(record, name, value.copy())
     expanded = isinstance(read.signals, ExpandedSignals)
     _LoadedSignalValues(values, kind == "physical", expanded).set_on_record(record)
     return _from_record(record, kind, expanded)
@@ -138,4 +185,6 @@ def _from_record(record, kind: SignalKind, expanded: bool) -> SignalRead:
     else:
         signals = UniformSignals(values, kind)
     metadata = record.metadata
-    return SignalRead(signals, metadata, tuple(record.source_segments or ()), record)
+    return SignalRead._create(
+        signals, metadata, tuple(record.source_segments or ()), record
+    )
