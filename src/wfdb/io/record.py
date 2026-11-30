@@ -958,8 +958,11 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
         other WFDB formats as specified by:
         https://www.physionet.org/physiotools/wag/signal-5.htm
         but this library will not write (though it will read) those file types.
-    samps_per_frame : int, optional
-        The total number of samples per frame.
+    samps_per_frame : list of int, optional
+        The number of samples in one base frame for each channel.
+    samples_per_frame : list of int, optional
+        Readable alias for ``samps_per_frame``. Both names refer to the same
+        list. The new name accepts a list of positive integers or ``None``.
     skew : float, optional
         The offset used to allign signals.
     byte_offset : int, optional
@@ -1037,10 +1040,13 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
         signal_names=None,
         n_signals=None,
         n_frames=None,
+        samples_per_frame=None,
     ):
         # Note the lack of the 'n_seg' field. Single segment records cannot
         # have this field. Even n_seg = 1 makes the header a multi-segment
         # header.
+        if samples_per_frame is not None and samps_per_frame is not None:
+            raise TypeError("cannot specify both samps_per_frame and samples_per_frame")
         super().__init__(
             record_name=record_name,
             n_sig=n_sig,
@@ -1066,6 +1072,8 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
         self.file_name = file_name
         self.fmt = fmt
         self.samps_per_frame = samps_per_frame
+        if samples_per_frame is not None:
+            self.samples_per_frame = samples_per_frame
         self.skew = skew
         self.byte_offset = byte_offset
         self.adc_gain = adc_gain
@@ -1079,6 +1087,31 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
         self.source_segments = source_segments
         # The skew already applied to the signals when they were read, if any
         self._applied_skew = None
+
+    @property
+    def samples_per_frame(self):
+        """Return the per-channel list, also available as ``samps_per_frame``."""
+        return self.samps_per_frame
+
+    @samples_per_frame.setter
+    def samples_per_frame(self, value):
+        if value is not None:
+            if not isinstance(value, list):
+                raise TypeError("samples_per_frame must be a list of positive integers")
+            for item in value:
+                if isinstance(item, (bool, np.bool_)):
+                    raise TypeError(
+                        "samples_per_frame must be a list of positive integers"
+                    )
+                try:
+                    count = operator.index(item)
+                except TypeError as error:
+                    raise TypeError(
+                        "samples_per_frame must be a list of positive integers"
+                    ) from error
+                if count < 1:
+                    raise ValueError("samples_per_frame values must be positive")
+        self.samps_per_frame = value
 
     @property
     def metadata(self) -> RecordMetadata:
