@@ -990,6 +990,37 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
 
         return True
 
+    def write(
+        self,
+        path: str | os.PathLike[str],
+        *,
+        kind: str | None = None,
+        layout: str | None = None,
+    ) -> None:
+        """Write this record's current signal values to a destination path.
+
+        This uses :func:`write_record` and leaves this object unchanged. A
+        local record stem, supported cloud URI, or local ``.wfdb`` archive
+        path may be used. If several signal forms are loaded, select one with
+        ``kind`` and/or ``layout``. The legacy ``wrsamp`` method retains its
+        existing signature and behavior.
+
+        Parameters
+        ----------
+        path : str or os.PathLike
+            Destination record stem or local ``.wfdb`` archive path.
+        kind : {"physical", "digital"}, optional
+            Signal kind to write when needed to select a loaded form.
+        layout : {"uniform", "expanded"}, optional
+            Signal layout to write when needed to select a loaded form.
+
+        Returns
+        -------
+        None
+
+        """
+        write_record(path, self, kind=kind, layout=layout)
+
     def wrsamp(self, expanded=False, write_dir="", wfdb_archive=None):
         """Write a WFDB header file and any associated dat files from this object.
 

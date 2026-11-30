@@ -288,6 +288,28 @@ class Annotation:
         if self.contained_labels is not None:
             self.get_contained_labels()
 
+    def write(self, path: str | os.PathLike[str], *, write_fs: bool = True) -> None:
+        """Write this annotation to a destination filename.
+
+        This uses :func:`write_annotations` and leaves this object unchanged.
+        The path must include the annotator extension, such as ``"100.atr"``.
+        The legacy ``wrann`` method retains its existing signature and behavior.
+
+        Parameters
+        ----------
+        path : str or os.PathLike
+            Complete local or supported cloud annotation filename.
+        write_fs : bool, optional
+            Store this annotation's sampling frequency if available. Defaults
+            to True, as in ``write_annotations``; ``wrann`` defaults to False.
+
+        Returns
+        -------
+        None
+
+        """
+        write_annotations(path, self, write_fs=write_fs)
+
     def wrann(self, write_fs=False, write_dir=""):
         """Write a WFDB annotation file from this object.
 

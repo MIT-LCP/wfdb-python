@@ -28,6 +28,22 @@ def test_digital_round_trip_renames_files_and_preserves_source(tmp_path):
     np.testing.assert_array_equal(source.d_signal, old_values)
 
 
+def test_record_write_method_selects_loaded_form(tmp_path):
+    """The method accepts a destination and writes the requested signal form."""
+    source = wfdb.read_record("sample-data/100", stop=10, kind="digital")
+    source.p_signal = source.dac()
+    path = tmp_path / "copy"
+
+    with pytest.raises(ValueError, match="Multiple signal forms"):
+        source.write(path)
+    assert source.write(path, kind="digital") is None
+
+    result = wfdb.read_record(path, kind="digital")
+    np.testing.assert_array_equal(result.d_signal, source.d_signal)
+    assert source.record_name == "100"
+    assert source.file_name == ["100.dat", "100.dat"]
+
+
 def test_physical_round_trip(tmp_path):
     """A physical read can be written and read within its quantization."""
     source = wfdb.read_record("sample-data/100", stop=100)

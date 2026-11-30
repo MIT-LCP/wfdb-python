@@ -28,6 +28,21 @@ def test_local_round_trip_preserves_source(tmp_path):
     assert source.label_store is None
 
 
+def test_annotation_write_method_accepts_filename_and_write_fs(tmp_path):
+    """The method writes to a new name without changing the source object."""
+    source = wfdb.read_annotations("sample-data/100.atr", stop=3600)
+    path = tmp_path / "copy.atr"
+
+    assert source.write(path, write_fs=False) is None
+
+    result = wfdb.read_annotations(path)
+    np.testing.assert_array_equal(result.sample, source.sample)
+    assert result.fs is None
+    assert source.fs is not None
+    assert source.record_name == "100"
+    assert source.extension == "atr"
+
+
 def test_custom_labels_are_not_changed(tmp_path):
     """Writing from symbols does not replace the caller's custom labels."""
     source = wfdb.Annotation(
