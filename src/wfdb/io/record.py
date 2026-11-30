@@ -248,8 +248,6 @@ class BaseRecord:
         including restricted databases after `physionet login`.
     n_sig : int, optional
         Total number of signals.
-    n_signals : int, optional
-        Readable alias for ``n_sig``. Both names share one mutable value.
     fs : int, float, optional
         The sampling frequency of the record.
     counter_freq : float, optional
@@ -289,13 +287,8 @@ class BaseRecord:
         comments=None,
         sig_name=None,
         *,
-        n_signals=None,
         signal_names=None,
     ):
-        if n_signals is not None:
-            if n_sig is not None:
-                raise TypeError("cannot specify both n_sig and n_signals")
-            n_sig = n_signals
         if signal_names is not None:
             if sig_name is not None:
                 raise TypeError("cannot specify both sig_name and signal_names")
@@ -318,15 +311,6 @@ class BaseRecord:
             self.base_date = base_date
         self.comments = comments
         self.sig_name = sig_name
-
-    @property
-    def n_signals(self):
-        """Return the mutable signal count, also available as ``n_sig``."""
-        return self.n_sig
-
-    @n_signals.setter
-    def n_signals(self, value):
-        self.n_sig = value
 
     @property
     def signal_names(self):
@@ -893,8 +877,6 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
         including restricted databases after `physionet login`.
     n_sig : int, optional
         Total number of signals.
-    n_signals : int, optional
-        Readable alias for ``n_sig``.
     fs : float, optional
         The sampling frequency of the record.
     counter_freq : float, optional
@@ -996,7 +978,6 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
         comments=None,
         source_segments=None,
         *,
-        n_signals=None,
         signal_names=None,
     ):
         # Note the lack of the 'n_seg' field. Single segment records cannot
@@ -1014,7 +995,6 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
             base_datetime=base_datetime,
             comments=comments,
             sig_name=sig_name,
-            n_signals=n_signals,
             signal_names=signal_names,
         )
 
@@ -1631,8 +1611,6 @@ class MultiRecord(BaseRecord, _header.MultiHeaderMixin):
         including restricted databases after `physionet login`.
     n_sig : int, optional
         Total number of signals.
-    n_signals : int, optional
-        Readable alias for ``n_sig``.
     fs : int, float, optional
         The sampling frequency of the record.
     counter_freq : float, optional
@@ -1689,7 +1667,6 @@ class MultiRecord(BaseRecord, _header.MultiHeaderMixin):
         sig_name=None,
         sig_segments=None,
         *,
-        n_signals=None,
         signal_names=None,
     ):
         super().__init__(
@@ -1704,7 +1681,6 @@ class MultiRecord(BaseRecord, _header.MultiHeaderMixin):
             base_datetime=base_datetime,
             comments=comments,
             sig_name=sig_name,
-            n_signals=n_signals,
             signal_names=signal_names,
         )
 
