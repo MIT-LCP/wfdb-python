@@ -945,7 +945,7 @@ class SignalMixin:
                     # Do not allow changing integer dtype to lower value due to
                     # over/underflow
                     if not np.can_cast(current_dtype, return_dtype, "safe"):
-                        raise Exception(
+                        raise ValueError(
                             "Cannot convert digital samples to lower dtype. Risk of overflow/underflow."
                         )
                     self.d_signal = self.d_signal.astype(return_dtype, copy=False)
@@ -956,7 +956,7 @@ class SignalMixin:
                         # Do not allow changing integer dtype to lower value due to
                         # over/underflow
                         if not np.can_cast(current_dtype, return_dtype, "safe"):
-                            raise Exception(
+                            raise ValueError(
                                 "Cannot convert digital samples to lower dtype. Risk of overflow/underflow."
                             )
                         self.e_d_signal[ch] = self.e_d_signal[ch].astype(

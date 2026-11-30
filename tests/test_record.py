@@ -2001,7 +2001,7 @@ class TestExpandedBigEndian:
 
     def test_lower_dtype_rejected(self):
         """Samples are not converted to a dtype that cannot hold them."""
-        with pytest.raises(Exception, match="lower dtype"):
+        with pytest.raises(ValueError, match="lower dtype"):
             wfdb.rdrecord(
                 "sample-data/p10143",
                 physical=False,
