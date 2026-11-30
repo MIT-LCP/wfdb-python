@@ -48,7 +48,9 @@ Annotation Evaluators
 
 .. automodule:: wfdb.processing
     :no-index:
-    :members: Comparitor, compare_annotations, benchmark_mitdb
+    :members: Comparator, compare_annotations, benchmark_mitdb
+
+``Comparitor`` remains an alias for ``Comparator`` for existing code.
 
 
 Beat-by-beat Comparison
