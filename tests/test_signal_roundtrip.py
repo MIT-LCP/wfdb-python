@@ -1,0 +1,151 @@
+"""Round trips from a selected signal view to a destination record."""
+
+import numpy as np
+import pytest
+
+import wfdb
+
+
+def test_write_selected_digital_view_under_new_name(tmp_path):
+    """Writing preserves selected samples and logical channel metadata."""
+    read = wfdb.read_signal_values(
+        "sample-data/100",
+        layout="uniform",
+        kind="digital",
+        start=10,
+        stop=20,
+        channels=[1],
+    )
+    original_name = read._record.record_name
+    original_files = read._record.file_name.copy()
+    destination = tmp_path / "selected"
+    read.write(destination)
+
+    written = wfdb.read_signal_values(destination, layout="uniform", kind="digital")
+    np.testing.assert_array_equal(written.signals.values, read.signals.values)
+    assert written.metadata.n_frames == 10
+    assert written.metadata.n_signals == 1
+    assert written.metadata.fs == read.metadata.fs
+    assert written.metadata.signals == read.metadata.signals
+    assert written.metadata.comments == read.metadata.comments
+    assert written.metadata.record_name == "selected"
+    assert read._record.record_name == original_name
+    assert read._record.file_name == original_files
+
+
+def test_write_edited_physical_values_with_encoding_precision(tmp_path):
+    """A physical edit is encoded from the current values, within one step."""
+    read = wfdb.read_signal_values(
+        "sample-data/100", layout="uniform", kind="physical", stop=4
+    )
+    read.signals.values[0, 0] = 0.123
+    destination = tmp_path / "edited"
+    read.write(destination)
+
+    written = wfdb.read_signal_values(destination, layout="uniform", kind="physical")
+    tolerance = 0.5 / read.metadata.signals[0].adc_gain + 1e-8
+    np.testing.assert_allclose(
+        written.signals.values[0, 0], read.signals.values[0, 0], atol=tolerance
+    )
+
+
+def test_write_expanded_multifrequency_view(tmp_path):
+    """The destination keeps every sample and each signal file group."""
+    read = wfdb.read_signal_values(
+        "sample-data/mixedsignals", layout="expanded", kind="digital", stop=8
+    )
+    destination = tmp_path / "expanded"
+    read.write(destination)
+
+    written = wfdb.read_signal_values(destination, layout="expanded", kind="digital")
+    assert written.signals.samples_per_frame == read.signals.samples_per_frame
+    for actual, expected in zip(written.signals.values, read.signals.values):
+        np.testing.assert_array_equal(actual, expected)
+    assert all(file.startswith("expanded") for file in written._record.file_name)
+    assert len(set(written._record.file_name)) == 3
+
+
+def test_write_archive_under_new_name(tmp_path):
+    """A local archive contains the selected view under its destination name."""
+    read = wfdb.read_signal_values(
+        "sample-data/100", layout="uniform", kind="digital", stop=12
+    )
+    destination = tmp_path / "copy.wfdb"
+    read.write(destination)
+
+    written = wfdb.read_signal_values(destination, layout="uniform", kind="digital")
+    np.testing.assert_array_equal(written.signals.values, read.signals.values)
+    assert written.metadata.record_name == "copy"
+    assert read.metadata.record_name == "100"
+
+
+@pytest.mark.parametrize("ignore_skew", [False, True])
+def test_write_skew_view_without_changing_alignment(tmp_path, ignore_skew):
+    """The new header reflects whether skew was applied during reading."""
+    read = wfdb.read_signal_values(
+        "sample-data/100skew",
+        layout="expanded",
+        kind="digital",
+        stop=50,
+        ignore_skew=ignore_skew,
+    )
+    destination = tmp_path / "aligned"
+    read.write(destination)
+
+    written = wfdb.read_signal_values(
+        destination,
+        layout="expanded",
+        kind="digital",
+        ignore_skew=ignore_skew,
+    )
+    for actual, expected in zip(written.signals.values, read.signals.values):
+        np.testing.assert_array_equal(actual, expected)
+    header = wfdb.rdheader(str(destination))
+    if ignore_skew:
+        assert header.skew == read._record.skew
+    else:
+        assert not any(header.skew)
+    assert any(read._record.skew)
+
+
+def test_write_flattened_multisegment_view(tmp_path):
+    """The logical values survive writing as one destination record."""
+    read = wfdb.read_signal_values(
+        "sample-data/multi-segment/041s/041s",
+        layout="expanded",
+        kind="physical",
+        stop=200,
+    )
+    destination = tmp_path / "flat"
+    read.write(destination)
+
+    written = wfdb.read_signal_values(destination, layout="expanded", kind="physical")
+    assert written.metadata.n_frames == read.metadata.n_frames
+    assert written.metadata.n_signals == read.metadata.n_signals
+    assert written.metadata.base_datetime == read.metadata.base_datetime
+    assert written.source_segments == ()
+    for actual, expected in zip(written.signals.values, read.signals.values):
+        np.testing.assert_allclose(actual, expected, rtol=0, atol=1e-6)
+    assert read.source_segments
+
+
+def test_write_memory_cloud_view(tmp_path):
+    """A writable fsspec URI works without changing the source result."""
+    read = wfdb.read_signal_values(
+        "sample-data/100", layout="uniform", kind="digital", stop=8
+    )
+    destination = f"memory://wfdb-roundtrip/{tmp_path.name}/cloud"
+    read.write(destination)
+
+    written = wfdb.read_signal_values(destination, layout="uniform", kind="digital")
+    np.testing.assert_array_equal(written.signals.values, read.signals.values)
+
+
+@pytest.mark.parametrize("path", ["", "out.hea", "out.dat", "memory://out.wfdb"])
+def test_write_rejects_ambiguous_or_unsupported_paths(path):
+    """Invalid destinations fail before writing any files."""
+    read = wfdb.read_signal_values(
+        "sample-data/100", layout="uniform", kind="digital", stop=2
+    )
+    with pytest.raises(ValueError, match="path|cloud storage"):
+        read.write(path)

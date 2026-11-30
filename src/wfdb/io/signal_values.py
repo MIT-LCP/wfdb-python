@@ -1,6 +1,7 @@
 """Explicit representations of loaded WFDB signal values."""
 
 import copy
+import os
 from dataclasses import dataclass
 from typing import Literal
 
@@ -136,6 +137,69 @@ class SignalRead:
     def to_legacy_record(self):
         """Return an independent ``Record`` for writing, copying all signal values."""
         return copy.deepcopy(self._record)
+
+    def write(self, path: str | os.PathLike) -> None:
+        """Write this selected view under a new record name.
+
+        ``path`` is a local record stem, a supported writable cloud URI, or
+        a local ``.wfdb`` archive path. The destination directory must exist
+        for a local record stem. This method copies the underlying record,
+        changes its record and signal file names, and calls its existing
+        writer. This copies the signal arrays, which can be expensive for a
+        large record. The read result and its arrays are unchanged.
+
+        The written record preserves the selected frames and channels. Physical
+        values are subject to encoding precision, and a format change can
+        change digital missing-value markers. The source file layout and bytes
+        are not preserved. Flattened multi-segment data is written as one
+        record, and already applied skew is not applied again.
+
+        Parameters
+        ----------
+        path : str or os.PathLike
+            Destination record stem or local ``.wfdb`` archive path.
+        """
+        from wfdb.io._cloud import is_cloud_path
+        from wfdb.io._coreio import _split_path
+        from wfdb.io.archive import is_archive_path
+
+        destination = os.fspath(path)
+        directory, name = _split_path(destination)
+        if not name or name in (".", ".."):
+            raise ValueError("path must name a destination record")
+
+        archive = is_archive_path(destination)
+        if archive:
+            if is_cloud_path(destination):
+                raise ValueError(
+                    "Writing .wfdb archives to cloud storage is unsupported"
+                )
+            name = name[:-5]
+            if not name:
+                raise ValueError("path must name a destination record")
+        elif name.lower().endswith((".hea", ".dat")):
+            raise ValueError("path must be a record stem, not a .hea or .dat file")
+
+        record = self.to_legacy_record()
+        record.record_name = name
+        record.file_name = _destination_file_names(record.file_name, name, record.n_sig)
+        expanded = isinstance(self.signals, ExpandedSignals)
+        if archive:
+            record.wrsamp(expanded=expanded, wfdb_archive=destination)
+        else:
+            record.wrsamp(expanded=expanded, write_dir=directory)
+
+
+def _destination_file_names(file_names, name: str, n_signals: int) -> list[str]:
+    """Keep signal file groups while assigning names at the destination."""
+    if file_names is None:
+        return [f"{name}.dat"] * n_signals
+    groups = list(dict.fromkeys(file for file in file_names if file != "~"))
+    if len(groups) == 1:
+        renamed = {groups[0]: f"{name}.dat"}
+    else:
+        renamed = {file: f"{name}_{index}.dat" for index, file in enumerate(groups)}
+    return ["~" if file == "~" else renamed[file] for file in file_names]
 
 
 def _copy_signal_arrays(signals, dtype=None):
