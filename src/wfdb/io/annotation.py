@@ -27,7 +27,7 @@ class Annotation:
     annotation as specified by:
     https://www.physionet.org/physiotools/wag/annot-5.htm
 
-    Call `show_ann_labels()` to see the list of standard annotation codes. Any
+    Call `show_annotation_labels()` to see the standard annotation codes. Any
     text used to label annotations that are not one of these codes should go in
     the 'aux_note' field rather than the 'sym' field.
 
@@ -2062,7 +2062,7 @@ def wrann(
     annotation.wrann(write_fs=True, write_dir=write_dir)
 
 
-def show_ann_labels():
+def show_annotation_labels():
     """Display the standard WFDB annotation label mapping.
 
     Parameters
@@ -2075,14 +2075,17 @@ def show_ann_labels():
 
     Examples
     --------
-    >>> from wfdb import show_ann_labels
-    >>> show_ann_labels()
+    >>> from wfdb import show_annotation_labels
+    >>> show_annotation_labels()
 
     """
     print(ann_label_table)
 
 
-def show_ann_classes():
+show_ann_labels = show_annotation_labels
+
+
+def show_annotation_classes():
     """Display the standard WFDB annotation classes.
 
     Parameters
@@ -2095,11 +2098,14 @@ def show_ann_classes():
 
     Examples
     --------
-    >>> from wfdb import show_ann_classes
-    >>> show_ann_classes()
+    >>> from wfdb import show_annotation_classes
+    >>> show_annotation_classes()
 
     """
     print(ann_class_table)
+
+
+show_ann_classes = show_annotation_classes
 
 
 _NON_ANNOTATION_EXTENSIONS = {".hea", ".dat", ".mat", ".csv", ".edf", ".wav"}

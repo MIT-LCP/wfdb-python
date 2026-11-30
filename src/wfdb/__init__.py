@@ -5,6 +5,8 @@ from wfdb.io.annotation import (
     read_annotations,
     show_ann_classes,
     show_ann_labels,
+    show_annotation_classes,
+    show_annotation_labels,
     wrann,
     write_annotations,
 )
