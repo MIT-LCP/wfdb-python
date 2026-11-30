@@ -30,7 +30,8 @@ and behavior.
 ``Record`` to a destination stem or local ``.wfdb`` archive. It writes a
 selected or flattened read as one record. When the object holds more than one
 signal form, use ``kind`` and ``layout`` to choose which one to write. The
-original object is unchanged.
+original object is unchanged. ``record.write(path, kind=..., layout=...)``
+uses the same writer with the record as its receiver.
 
 .. code-block:: python
 
@@ -350,7 +351,7 @@ headers are reused within one iterator, including for remote records:
 .. autoclass:: wfdb.io.Record
     :no-index:
     :members: metadata, get_frame_number, get_elapsed_time, get_absolute_time,
-              wrsamp, adc, dac, to_dataframe
+              write, wrsamp, adc, dac, to_dataframe
 
 .. autoclass:: wfdb.io.MultiRecord
     :no-index:
@@ -450,7 +451,7 @@ WFDB Annotations
 
 .. autoclass:: wfdb.io.Annotation
     :no-index:
-    :members: wrann
+    :members: write, wrann
 
 
 Source Locations
@@ -482,8 +483,9 @@ name supplied to the writer. ``write_record(path, record)`` takes a complete
 record stem or local archive path and writes a single-segment ``Record`` as it
 currently exists in memory. ``write_annotations(path, annotation)`` takes a
 complete annotation filename and writes the supplied ``Annotation`` without
-changing it. A ``SignalRead`` can instead call ``write(path)`` with a complete
-destination stem, cloud URI, or local archive path. ``physionet://`` writes
+changing it. ``Record.write`` and ``Annotation.write`` provide method forms
+of these functions. A ``SignalRead`` can instead call ``write(path)`` with a
+complete destination stem, cloud URI, or local archive path. ``physionet://`` writes
 and cloud archives are unsupported.
 
 See :ref:`wfdb-archives`, :ref:`cloud-storage-access`, and
