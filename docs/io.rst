@@ -715,6 +715,7 @@ including PDFs, CSVs, and other files, use
 ``physionet.download``. The existing ``dl_database`` and ``get_record_list``
 names remain available.
 
-``download_records`` selects all records when ``records`` is None or
-``"all"``. It selects all annotation types when ``annotators`` is None or
-``"all"``; pass an empty sequence to skip annotations.
+``download_records`` selects all records and annotation types by default.
+Pass ``records="all"`` or ``annotators="all"`` explicitly for the same
+selection. An empty sequence selects none; ``None`` is not accepted for
+either option.

@@ -4821,8 +4821,8 @@ def download_records(
     destination: str | os.PathLike[str],
     *,
     version: str | None = None,
-    records: Sequence[str] | str | None = None,
-    annotators: Sequence[str] | str | None = None,
+    records: Sequence[str] | str = "all",
+    annotators: Sequence[str] | str = "all",
     keep_subdirs: bool = True,
     overwrite: bool = False,
     verbose: bool = False,
@@ -4844,12 +4844,13 @@ def download_records(
         Local directory in which to save the selected files.
     version : str, optional
         Database version. If None, use the latest version.
-    records : sequence of str, str, or None, optional
-        Record names to download. A string names one record; None or
-        ``"all"`` selects all names in ``RECORDS``.
-    annotators : sequence of str, str, or None, optional
-        Annotation extensions to download. None or ``"all"`` selects all
-        extensions in ``ANNOTATORS``; an empty sequence skips annotations.
+    records : sequence of str or str, optional
+        Record names to download. A string names one record; ``"all"``
+        selects all names in ``RECORDS``. Defaults to ``"all"``.
+    annotators : sequence of str or str, optional
+        Annotation extensions to download. ``"all"`` selects all extensions
+        in ``ANNOTATORS``; an empty sequence skips annotations. Defaults to
+        ``"all"``.
     keep_subdirs : bool, optional
         Keep the database's subdirectory layout. Defaults to True.
     overwrite : bool, optional
@@ -4863,26 +4864,22 @@ def download_records(
     None
 
     """
-    if records is None:
-        records = "all"
-    elif isinstance(records, str):
+    if isinstance(records, str):
         records = "all" if records == "all" else [records]
     elif isinstance(records, Sequence) and all(
         isinstance(name, str) for name in records
     ):
         records = list(records)
     else:
-        raise TypeError("records must be a string, sequence of strings, or None")
-    if annotators is None:
-        annotators = "all"
-    elif isinstance(annotators, str):
+        raise TypeError("records must be a string or sequence of strings")
+    if isinstance(annotators, str):
         annotators = "all" if annotators == "all" else [annotators]
     elif isinstance(annotators, Sequence) and all(
         isinstance(name, str) for name in annotators
     ):
         annotators = list(annotators) or None
     else:
-        raise TypeError("annotators must be a string, sequence of strings, or None")
+        raise TypeError("annotators must be a string or sequence of strings")
     dl_database(
         database,
         os.fspath(destination),

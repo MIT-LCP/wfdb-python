@@ -427,8 +427,8 @@ def test_download_and_list_records_share_database_path(
 def test_download_records_all_sentinels_and_annotation_selection(
     demo_database, tmp_path
 ):
-    """The new API accepts all for records and None for all annotators."""
-    wfdb.download_records("demo", tmp_path / "out", records="all", annotators=None)
+    """The new API accepts all for records and annotators."""
+    wfdb.download_records("demo", tmp_path / "out", records="all", annotators="all")
 
     [(args, kwargs)] = demo_database
     assert args == ("demo", "1.0")
@@ -441,6 +441,10 @@ def test_download_records_rejects_invalid_record_selection(demo_database, tmp_pa
     """A malformed selection cannot be interpreted as record names."""
     with pytest.raises(TypeError, match="records must be"):
         wfdb.download_records("demo", tmp_path / "out", records=123)
+    with pytest.raises(TypeError, match="records must be"):
+        wfdb.download_records("demo", tmp_path / "out", records=None)
+    with pytest.raises(TypeError, match="annotators must be"):
+        wfdb.download_records("demo", tmp_path / "out", annotators=None)
     assert demo_database == []
 
 
