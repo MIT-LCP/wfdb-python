@@ -52,6 +52,20 @@ def test_digital_expanded_read_matches_rdrecord():
         np.testing.assert_array_equal(values, old_values)
 
 
+@pytest.mark.parametrize("reader", [wfdb.read_record, wfdb.read_signal_values])
+@pytest.mark.parametrize("layout", ["uniform", "expanded"])
+def test_digital_resolution_too_narrow_raises_value_error(reader, layout):
+    """Callers can catch an unsupported digital resolution specifically."""
+    with pytest.raises(ValueError, match="Cannot convert digital samples"):
+        reader(
+            "sample-data/100",
+            kind="digital",
+            layout=layout,
+            resolution=8,
+            stop=10,
+        )
+
+
 @pytest.mark.parametrize("combine_segments", [True, False])
 def test_multi_segment_return_type_and_selection(combine_segments):
     """Combining produces a Record; preserving segments produces a MultiRecord."""
