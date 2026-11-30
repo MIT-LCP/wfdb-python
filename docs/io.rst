@@ -36,6 +36,9 @@ header, the new readers raise an error even in ``"ignore"`` mode.
 Duplicate channel selections and a bare string for ``channel_names`` are
 also rejected with clear errors. ``rdrecord`` keeps its existing behavior
 of skipping unknown names.
+The newer readers' ``warn_empty`` argument is deprecated. Explicit use emits
+``DeprecationWarning``; invalid or empty channel-name selections give clear
+errors instead.
 
 ``write_record(path, record)`` writes the current values of a single-segment
 ``Record`` to a destination stem or local ``.wfdb`` archive. It writes a

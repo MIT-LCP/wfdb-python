@@ -8,3 +8,5 @@ absent from the selected segments. Legacy ``rdrecord`` is unchanged.
 The new readers also reject duplicate channel selections and a bare string
 for ``channel_names`` with clear errors, and suggest a record stem or header
 file when given a ``.dat`` filename.
+``warn_empty`` is deprecated on the new readers; explicitly passing it emits
+``DeprecationWarning``. It remains available on legacy ``rdrecord``.

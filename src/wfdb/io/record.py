@@ -3060,7 +3060,7 @@ def read_record(
     resolution: int = 64,
     force_channels: bool = True,
     channel_names: list[str] | None = None,
-    warn_empty: bool = False,
+    warn_empty: bool | None = None,
     missing_channels: str = "error",
 ):
     """Read a WFDB record with explicit source, signal, and segment options.
@@ -3102,7 +3102,8 @@ def read_record(
     channel_names : list of str, optional
         Channel names to read. Cannot be combined with ``channels``.
     warn_empty : bool, optional
-        Warn when no requested channel is present.
+        Deprecated. Empty or unknown channel-name selections now raise an
+        error in this reader. Explicit use emits ``DeprecationWarning``.
     missing_channels : {"error", "ignore"}, optional
         What to do when a requested channel name is absent from the source
         header. By default, raise ``ValueError`` and list missing names.
@@ -3124,6 +3125,13 @@ def read_record(
         raise ValueError("channels and channel_names cannot be combined")
     if missing_channels not in ("error", "ignore"):
         raise ValueError("missing_channels must be 'error' or 'ignore'")
+    if warn_empty is not None:
+        warnings.warn(
+            "warn_empty is deprecated for read_record and read_signal_values; "
+            "empty or unknown channel-name selections raise an error",
+            DeprecationWarning,
+            stacklevel=2,
+        )
     if channel_names is not None and (
         not isinstance(channel_names, (list, tuple))
         or not channel_names
@@ -3157,7 +3165,7 @@ def read_record(
             return_res=resolution,
             force_channels=force_channels,
             channel_names=channel_names,
-            warn_empty=warn_empty,
+            warn_empty=False if warn_empty is None else warn_empty,
             missing_channels=missing_channels,
         )
     except (TypeError, ValueError) as error:
@@ -3209,7 +3217,7 @@ def read_signal_values(
     resolution=64,
     force_channels=True,
     channel_names=None,
-    warn_empty=False,
+    warn_empty=None,
     missing_channels="error",
 ):
     """Read one explicit signal representation and its logical metadata.
@@ -3243,7 +3251,8 @@ def read_signal_values(
     channel_names : list of str, optional
         Channel names to read. Cannot be combined with ``channels``.
     warn_empty : bool, optional
-        Warn when no requested channel is present.
+        Deprecated. Explicit use emits ``DeprecationWarning``; empty or
+        unknown channel-name selections now raise an error.
     missing_channels : {"error", "ignore"}, optional
         Raise for unknown channel names by default. Use ``"ignore"`` to skip
         them, as ``rdrecord`` does.

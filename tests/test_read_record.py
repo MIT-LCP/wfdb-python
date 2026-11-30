@@ -237,6 +237,14 @@ def test_legacy_reader_still_skips_unknown_names():
     assert record.sig_name == ["MLII"]
 
 
+@pytest.mark.parametrize("reader", [wfdb.read_record, wfdb.read_signal_values])
+def test_explicit_warn_empty_is_deprecated(reader):
+    """Older calls keep working while pointing callers to clear errors."""
+    extra = {"layout": "uniform"} if reader is wfdb.read_signal_values else {}
+    with pytest.warns(DeprecationWarning, match="warn_empty"):
+        reader("sample-data/100", stop=2, warn_empty=False, **extra)
+
+
 def test_memory_uri_source(tmp_path):
     """A cloud URI in path reads a record without pn_dir."""
     directory = f"memory://read-record-{tmp_path.name}"
@@ -303,22 +311,23 @@ def test_all_arguments_forward_to_reader(monkeypatch):
         return result
 
     monkeypatch.setattr(record_module, "_read_record_with_channel_policy", fake_reader)
-    actual = wfdb.read_record(
-        "100",
-        start=1,
-        stop=3,
-        channels=None,
-        kind="digital",
-        layout="expanded",
-        pn_dir="demo/1.0",
-        combine_segments=False,
-        ignore_skew=True,
-        resolution=32,
-        force_channels=False,
-        channel_names=["ECG"],
-        warn_empty=True,
-        missing_channels="ignore",
-    )
+    with pytest.warns(DeprecationWarning, match="warn_empty"):
+        actual = wfdb.read_record(
+            "100",
+            start=1,
+            stop=3,
+            channels=None,
+            kind="digital",
+            layout="expanded",
+            pn_dir="demo/1.0",
+            combine_segments=False,
+            ignore_skew=True,
+            resolution=32,
+            force_channels=False,
+            channel_names=["ECG"],
+            warn_empty=True,
+            missing_channels="ignore",
+        )
 
     assert actual is result
     assert calls == [
