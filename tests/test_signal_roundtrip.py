@@ -16,8 +16,8 @@ def test_write_selected_digital_view_under_new_name(tmp_path):
         stop=20,
         channels=[1],
     )
-    original_name = read._record.record_name
-    original_files = read._record.file_name.copy()
+    original_name = read.metadata.record_name
+    original_files = read.to_legacy_record().file_name
     destination = tmp_path / "selected"
     read.write(destination)
 
@@ -29,8 +29,8 @@ def test_write_selected_digital_view_under_new_name(tmp_path):
     assert written.metadata.signals == read.metadata.signals
     assert written.metadata.comments == read.metadata.comments
     assert written.metadata.record_name == "selected"
-    assert read._record.record_name == original_name
-    assert read._record.file_name == original_files
+    assert read.metadata.record_name == original_name
+    assert read.to_legacy_record().file_name == original_files
 
 
 def test_write_edited_physical_values_with_encoding_precision(tmp_path):
@@ -61,8 +61,9 @@ def test_write_expanded_multifrequency_view(tmp_path):
     assert written.signals.samples_per_frame == read.signals.samples_per_frame
     for actual, expected in zip(written.signals.values, read.signals.values):
         np.testing.assert_array_equal(actual, expected)
-    assert all(file.startswith("expanded") for file in written._record.file_name)
-    assert len(set(written._record.file_name)) == 3
+    file_names = wfdb.rdheader(str(destination)).file_name
+    assert all(file.startswith("expanded") for file in file_names)
+    assert len(set(file_names)) == 3
 
 
 def test_write_archive_under_new_name(tmp_path):
@@ -102,10 +103,10 @@ def test_write_skew_view_without_changing_alignment(tmp_path, ignore_skew):
         np.testing.assert_array_equal(actual, expected)
     header = wfdb.rdheader(str(destination))
     if ignore_skew:
-        assert header.skew == read._record.skew
+        assert header.skew == read.to_legacy_record().skew
     else:
         assert not any(header.skew)
-    assert any(read._record.skew)
+    assert any(read.to_legacy_record().skew)
 
 
 def test_write_flattened_multisegment_view(tmp_path):
@@ -141,6 +142,25 @@ def test_write_memory_cloud_view(tmp_path):
     np.testing.assert_array_equal(written.signals.values, read.signals.values)
 
 
+def test_write_drops_source_file_byte_offset(tmp_path):
+    """A renamed record does not retain padding from a source .mat file."""
+    read = wfdb.read_signal_values(
+        "sample-data/a103l",
+        layout="uniform",
+        kind="digital",
+        start=5,
+        stop=405,
+    )
+    assert read.to_legacy_record().byte_offset == [24] * 3
+    destination = tmp_path / "without_offset"
+    read.write(destination)
+
+    written = wfdb.read_signal_values(destination, layout="uniform", kind="digital")
+    np.testing.assert_array_equal(written.signals.values, read.signals.values)
+    assert wfdb.rdheader(str(destination)).byte_offset == [None] * 3
+    assert read.to_legacy_record().byte_offset == [24] * 3
+
+
 @pytest.mark.parametrize("path", ["", "out.hea", "out.dat", "memory://out.wfdb"])
 def test_write_rejects_ambiguous_or_unsupported_paths(path):
     """Invalid destinations fail before writing any files."""
@@ -149,3 +169,38 @@ def test_write_rejects_ambiguous_or_unsupported_paths(path):
     )
     with pytest.raises(ValueError, match="path|cloud storage"):
         read.write(path)
+
+
+@pytest.mark.parametrize("name", ["x.v1", "my rec"])
+def test_write_rejects_record_names_that_cannot_be_read_back(tmp_path, name):
+    """The destination name must satisfy the WFDB header grammar."""
+    read = wfdb.read_signal_values(
+        "sample-data/100", layout="uniform", kind="digital", stop=2
+    )
+    with pytest.raises(ValueError, match="record_name must only comprise"):
+        read.write(tmp_path / name)
+
+
+@pytest.mark.parametrize(
+    ("record_name", "file_name", "message"),
+    [
+        ("bad.name", "valid.dat", "record_name must only comprise"),
+        ("valid", "bad name.dat", "File names should only contain"),
+    ],
+)
+def test_legacy_writer_rejects_invalid_names(tmp_path, record_name, file_name, message):
+    """Record.wrsamp validates the entire record and signal file names."""
+    record = wfdb.rdrecord("sample-data/100", physical=False, sampto=2)
+    record.record_name = record_name
+    record.file_name = [file_name] * record.n_sig
+    with pytest.raises(ValueError, match=message):
+        record.wrsamp(write_dir=str(tmp_path))
+
+
+def test_write_reports_unsupported_signal_format(tmp_path):
+    """An encoding the legacy writer cannot produce fails clearly."""
+    read = wfdb.read_signal_values(
+        "sample-data/310derive", layout="uniform", kind="digital", stop=10
+    )
+    with pytest.raises(ValueError, match="only supports writing"):
+        read.write(tmp_path / "unsupported")

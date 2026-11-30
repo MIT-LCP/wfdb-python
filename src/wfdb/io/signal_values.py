@@ -157,7 +157,9 @@ class SignalRead:
         Parameters
         ----------
         path : str or os.PathLike
-            Destination record stem or local ``.wfdb`` archive path.
+            Destination record stem or local ``.wfdb`` archive path. The
+            basename must contain only letters, digits, hyphens, or
+            underscores.
         """
         from wfdb.io._cloud import is_cloud_path
         from wfdb.io._coreio import _split_path
@@ -183,6 +185,7 @@ class SignalRead:
         record = self.to_legacy_record()
         record.record_name = name
         record.file_name = _destination_file_names(record.file_name, name, record.n_sig)
+        record.byte_offset = None
         expanded = isinstance(self.signals, ExpandedSignals)
         if archive:
             record.wrsamp(expanded=expanded, wfdb_archive=destination)

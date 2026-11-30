@@ -212,7 +212,8 @@ same writable cloud destinations as ``Record.wrsamp`` for separate WFDB files;
 cloud ``.wfdb`` archives and ``physionet://`` writes are unsupported. The
 local parent directory must already exist. The destination basename becomes
 the new record name, and the signal files are renamed while keeping their
-channel grouping. The source ``SignalRead`` is unchanged.
+channel grouping. Source byte offsets are dropped because the new files do
+not need the original padding. The source ``SignalRead`` is unchanged.
 
 The round-trip promise is about the logical data. A digital read written in
 the same format retains its sample values. Physical values are subject to

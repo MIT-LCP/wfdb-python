@@ -479,8 +479,7 @@ class BaseRecord:
         # Record specification fields
         elif field == "record_name":
             # Allow letters, digits, hyphens, and underscores.
-            accepted_string = re.match(r"[-\w]+", self.record_name)
-            if not accepted_string or accepted_string.string != self.record_name:
+            if re.fullmatch(r"[-\w]+", self.record_name) is None:
                 raise ValueError(
                     "record_name must only comprise of letters, digits, hyphens, and underscores."
                 )
@@ -518,10 +517,9 @@ class BaseRecord:
                     # Check for file_name characters. A null signal (format
                     # 0), as in the layout header of a variable layout
                     # multi-segment record, has no file and uses '~'.
-                    accepted_string = re.match(r"[-\w]+\.?[\w]+", item[ch])
                     if item[ch] == "~" and self.fmt[ch] == "0":
                         pass
-                    elif not accepted_string or accepted_string.string != item[ch]:
+                    elif re.fullmatch(r"[-\w]+\.?[\w]+", item[ch]) is None:
                         raise ValueError(
                             "File names should only contain alphanumerics, hyphens, and an extension. eg. record-100.dat"
                         )
