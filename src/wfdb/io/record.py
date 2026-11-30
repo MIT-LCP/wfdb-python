@@ -2389,6 +2389,8 @@ def _normalize_header_filename(path: str | os.PathLike[str]) -> str:
     path = os.fspath(path)
     if path.endswith(".hea"):
         return path[:-4]
+    if path.endswith(".dat"):
+        raise ValueError("path must be a record stem or .hea file, not a .dat file")
     return path
 
 
@@ -2983,6 +2985,41 @@ def rdrecord(
     ...                        sampto=900, channels=[0, 1])
 
     """
+    return _read_record_with_channel_policy(
+        record_name=record_name,
+        sampfrom=sampfrom,
+        sampto=sampto,
+        channels=channels,
+        physical=physical,
+        pn_dir=pn_dir,
+        m2s=m2s,
+        smooth_frames=smooth_frames,
+        ignore_skew=ignore_skew,
+        return_res=return_res,
+        force_channels=force_channels,
+        channel_names=channel_names,
+        warn_empty=warn_empty,
+        missing_channels="legacy",
+    )
+
+
+def _read_record_with_channel_policy(
+    record_name,
+    sampfrom,
+    sampto,
+    channels,
+    physical,
+    pn_dir,
+    m2s,
+    smooth_frames,
+    ignore_skew,
+    return_res,
+    force_channels,
+    channel_names,
+    warn_empty,
+    missing_channels,
+):
+    """Read a record with the requested unknown-channel-name policy."""
     if is_archive_path(record_name):
         _check_archive_read_args(record_name, pn_dir)
         archive = WFDBArchive(record_name, mode="r")
@@ -3005,6 +3042,7 @@ def rdrecord(
             channel_names=channel_names,
             warn_empty=warn_empty,
             wfdb_archive=wfdb_archive,
+            missing_channels=missing_channels,
         )
 
 
@@ -3023,6 +3061,7 @@ def read_record(
     force_channels: bool = True,
     channel_names: list[str] | None = None,
     warn_empty: bool = False,
+    missing_channels: str = "error",
 ):
     """Read a WFDB record with explicit source, signal, and segment options.
 
@@ -3064,6 +3103,13 @@ def read_record(
         Channel names to read. Cannot be combined with ``channels``.
     warn_empty : bool, optional
         Warn when no requested channel is present.
+    missing_channels : {"error", "ignore"}, optional
+        What to do when a requested channel name is absent from the source
+        header. By default, raise ``ValueError`` and list missing names.
+        Set to ``"ignore"`` to skip them, as ``rdrecord`` does. A channel
+        listed in a variable-layout header is valid even if it is absent
+        from the selected segments. If no requested names remain, both modes
+        raise an error.
 
     Returns
     -------
@@ -3076,10 +3122,30 @@ def read_record(
     _check_new_read_options(kind, layout, resolution, start, stop)
     if channels is not None and channel_names is not None:
         raise ValueError("channels and channel_names cannot be combined")
+    if missing_channels not in ("error", "ignore"):
+        raise ValueError("missing_channels must be 'error' or 'ignore'")
+    if channel_names is not None and (
+        not isinstance(channel_names, (list, tuple))
+        or not channel_names
+        or any(not isinstance(name, str) for name in channel_names)
+    ):
+        raise TypeError("channel_names must be a non-empty list of strings")
+    if channel_names is not None and len(set(channel_names)) != len(channel_names):
+        raise ValueError("channel_names must not contain duplicates")
+    if channels is not None:
+        if not isinstance(channels, (list, tuple)) or any(
+            isinstance(channel, bool) or not hasattr(channel, "__index__")
+            for channel in channels
+        ):
+            raise TypeError("channels must be a list of integer indices")
+        if not channels:
+            raise ValueError("channels must not be empty")
+        if len(set(operator.index(channel) for channel in channels)) != len(channels):
+            raise ValueError("channels must not contain duplicates")
     path = _normalize_header_filename(path)
     try:
-        return rdrecord(
-            path,
+        return _read_record_with_channel_policy(
+            record_name=path,
             sampfrom=start,
             sampto=stop,
             channels=channels,
@@ -3092,6 +3158,7 @@ def read_record(
             force_channels=force_channels,
             channel_names=channel_names,
             warn_empty=warn_empty,
+            missing_channels=missing_channels,
         )
     except (TypeError, ValueError) as error:
         message = str(error)
@@ -3143,6 +3210,7 @@ def read_signal_values(
     force_channels=True,
     channel_names=None,
     warn_empty=False,
+    missing_channels="error",
 ):
     """Read one explicit signal representation and its logical metadata.
 
@@ -3176,6 +3244,9 @@ def read_signal_values(
         Channel names to read. Cannot be combined with ``channels``.
     warn_empty : bool, optional
         Warn when no requested channel is present.
+    missing_channels : {"error", "ignore"}, optional
+        Raise for unknown channel names by default. Use ``"ignore"`` to skip
+        them, as ``rdrecord`` does.
 
     Returns
     -------
@@ -3199,6 +3270,7 @@ def read_signal_values(
         force_channels=force_channels,
         channel_names=channel_names,
         warn_empty=warn_empty,
+        missing_channels=missing_channels,
     )
     return _from_record(record, kind, layout == "expanded")
 
@@ -3219,6 +3291,7 @@ def _rdrecord(
     warn_empty,
     wfdb_archive,
     header_cache=None,
+    missing_channels="legacy",
 ):
     """Read a WFDB record.
 
@@ -3288,10 +3361,22 @@ def _rdrecord(
                     header_cache,
                 )
 
+        if missing_channels == "error":
+            available = reference_record.sig_name or []
+            missing = list(
+                dict.fromkeys(name for name in channel_names if name not in available)
+            )
+            if missing:
+                raise ValueError(
+                    f"Unknown channel name(s): {missing!r}; "
+                    f"available channel names: {available!r}"
+                )
         channels = _get_wanted_channels(
             wanted_sig_names=channel_names,
             record_sig_names=reference_record.sig_name,
         )
+        if missing_channels == "ignore" and not channels:
+            raise ValueError("None of the requested channel names are present")
 
     elif channels is None:
         channels = list(range(record.n_sig))

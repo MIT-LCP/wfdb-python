@@ -18,13 +18,24 @@ WFDB Records
 ``read_record(path)`` returns the same mutable ``Record`` or ``MultiRecord``
 as ``rdrecord``. It names the selected frame range ``start`` and ``stop``
 (exclusive), uses ``kind`` and ``layout`` for the loaded signal values, and
-spells out ``combine_segments`` and ``resolution``. Its defaults match
+spells out ``combine_segments`` and ``resolution``. Its signal defaults match
 ``rdrecord``: physical values, uniform layout, and combined segments.
 The uniform default is intentional: ``read_record(path)`` has the same
 values as ``rdrecord(path)``. Use ``layout="expanded"`` to keep every sample
 of a multi-frequency signal. ``read_signal_values`` instead requires an
 explicit layout. ``rdrecord`` remains available with its existing arguments
 and behavior.
+
+When selecting channels by name, ``read_record`` and ``read_signal_values``
+raise an error if any requested name is absent from the source header. Use
+``missing_channels="ignore"`` to select only matching names. For a
+variable-layout record, a name in the layout header is valid even if no
+selected segment contains it; ``force_channels`` controls whether that
+channel remains in the returned record. If no requested names match the
+header, the new readers raise an error even in ``"ignore"`` mode.
+Duplicate channel selections and a bare string for ``channel_names`` are
+also rejected with clear errors. ``rdrecord`` keeps its existing behavior
+of skipping unknown names.
 
 ``write_record(path, record)`` writes the current values of a single-segment
 ``Record`` to a destination stem or local ``.wfdb`` archive. It writes a

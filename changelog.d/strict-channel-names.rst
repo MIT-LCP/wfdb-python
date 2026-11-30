@@ -1,0 +1,10 @@
+**Report unknown channel names in modern record readers**
+
+``read_record`` and ``read_signal_values`` now raise ``ValueError`` when a
+requested ``channel_names`` entry is absent from the source header. Pass
+``missing_channels="ignore"`` to retain the previous skip behavior. A name
+defined in a variable-layout header is accepted even when absent from the
+selected segments. Legacy ``rdrecord`` is unchanged.
+The new readers also reject duplicate channel selections and a bare string
+for ``channel_names`` with clear errors, and suggest a record stem or header
+file when given a ``.dat`` filename.
