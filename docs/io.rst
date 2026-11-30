@@ -120,6 +120,44 @@ including flattened multi-segment reads, but not on ``MultiRecord``.
 .. autoclass:: wfdb.io.LogicalSignalMetadata
     :no-index:
 
+Legacy records with multiple signal arrays
+------------------------------------------
+
+A mutable ``Record`` can hold physical and digital arrays at the same time.
+The arrays are independent: editing one does not update the other.
+``to_dataframe()`` uses the first available array in this order:
+``p_signal``, ``d_signal``, ``e_p_signal``, ``e_d_signal``. Expanded arrays
+must have equal lengths to form a DataFrame. A record with different samples
+per frame across channels, such as ``mixedsignals``, cannot form a DataFrame
+from its expanded arrays.
+
+``wrsamp(expanded=False)`` writes ``d_signal`` when present, otherwise it
+converts ``p_signal`` for writing. ``wrsamp(expanded=True)`` similarly uses
+``e_d_signal`` before ``e_p_signal``. The ``expanded`` argument selects which
+pair of arrays to use; it does not synchronize them. If you edit physical
+values after loading a digital array, refresh the digital array before
+writing:
+
+.. code-block:: python
+
+    from pathlib import Path
+
+    Path("output").mkdir(exist_ok=True)
+    record = wfdb.rdrecord("sample-data/100", sampto=10)
+    record.d_signal = record.adc()
+    record.p_signal[0, 0] = 0.0
+    record.set_d_features(do_adc=True)
+    record.wrsamp(write_dir="output")
+
+For expanded data, call ``set_d_features(do_adc=True, expanded=True)`` and
+``wrsamp(expanded=True)``. ``read_signal_values`` returns one form at a time
+and its conversions return independent arrays.
+
+For a flattened multi-segment record, writing may change incompatible signal
+file formats to format 32. An existing digital array is recoded to that format
+while keeping its calibration, so the same digital values remain the source
+of the written data.
+
 Explicit signal values
 ----------------------
 

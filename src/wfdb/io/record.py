@@ -989,6 +989,13 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
     def wrsamp(self, expanded=False, write_dir="", wfdb_archive=None):
         """Write a WFDB header file and any associated dat files from this object.
 
+        With ``expanded=False``, an existing ``d_signal`` is written. If it is
+        absent, ``p_signal`` is converted to digital values for writing. With
+        ``expanded=True``, the same rule applies to ``e_d_signal`` and
+        ``e_p_signal``. If both forms are present, changing physical values
+        does not update the digital values that will be written. Call
+        ``set_d_features(do_adc=True, expanded=expanded)`` to refresh them.
+
         If the signals were read with their skew applied, they are already
         aligned, so the header is written without skew. Read the record with
         `ignore_skew=True` to write the signals and their skew as stored. The
@@ -1005,10 +1012,12 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
         Records flattened from multi-segment records are prepared for writing
         on a copy, leaving this object unchanged. Channels without a known
         format, or with incompatible formats sharing a file, use format 32.
-        This can increase the output file size. Missing samples use that
-        format's digital missing marker; channels with no samples have
-        placeholder gain and baseline values. If the source segments have
-        conflicting units, set `units` explicitly first.
+        Existing digital values remain authoritative when this changes the
+        format; physical values are used to calculate calibration only when
+        digital values are absent. This can increase the output file size.
+        Missing samples use that format's digital missing marker; channels
+        with no samples have placeholder gain and baseline values. If the
+        source segments have conflicting units, set `units` explicitly first.
 
         Parameters
         ----------
@@ -1157,7 +1166,11 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
             value is not None for value in self.baseline
         )
 
-        if self.p_signal is not None or self.e_p_signal is not None:
+        digital = self.e_d_signal if expanded else self.d_signal
+        physical = self.e_p_signal if expanded else self.p_signal
+        if digital is None:
+            if physical is None:
+                raise ValueError("No signal values are available for this layout")
             if not (
                 formats_complete
                 and not formats_share_files
@@ -1307,6 +1320,10 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
 
     def to_dataframe(self) -> pd.DataFrame:
         """Create a dataframe containing the data from this record.
+
+        When several arrays are present, the first available of ``p_signal``,
+        ``d_signal``, ``e_p_signal``, and ``e_d_signal`` is used. Expanded
+        arrays can form a DataFrame only when all channels have equal lengths.
 
         Returns
         -------
