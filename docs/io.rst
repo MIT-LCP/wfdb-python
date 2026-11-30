@@ -164,10 +164,12 @@ Explicit signal values
 ``read_signal_values`` is an opt-in way to read a single signal form. This new
 API and its result types are provisional while the broader naming design in
 #672 is being settled. The returned ``signals`` field is either
-``UniformSignals`` (a two-dimensional array with
-one value per channel per base frame) or ``ExpandedSignals`` (one array per
-channel, retaining every sample). Choose ``kind="physical"`` for floating
-values or ``kind="digital"`` for integer values. With expanded data, channel
+``UniformSignals`` (a two-dimensional array with one value per channel per
+base frame) or ``ExpandedSignals`` (one array per channel, retaining every
+sample). The ``layout`` argument is required: choose ``"uniform"`` to average
+multi-frequency channels to one value per frame, or ``"expanded"`` to retain
+every sample. Choose ``kind="physical"`` for floating values or
+``kind="digital"`` for integer values. With expanded data, channel
 ``i`` has ``n_frames * samples_per_frame[i]`` values and a sample frequency
 of ``metadata.fs * samples_per_frame[i]``. The metadata describes the selected
 view, not necessarily the whole source header.
