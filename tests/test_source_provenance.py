@@ -1,11 +1,15 @@
 """Public source-header and source-selection views for loaded records."""
 
+import copy
 import pickle
+import shutil
 from dataclasses import FrozenInstanceError
+from pathlib import Path
 
 import pytest
 
 import wfdb
+from wfdb.io.archive import create_archive
 
 
 def test_selected_record_exposes_original_header_and_source_coordinates():
@@ -14,6 +18,7 @@ def test_selected_record_exposes_original_header_and_source_coordinates():
     loaded = wfdb.read_record(path, start=2, stop=6, channels=[1])
 
     assert loaded.source_header == wfdb.read_header(path)
+    assert loaded.source_signal_header == loaded.source_header
     assert isinstance(loaded.source_header, wfdb.SingleSegmentHeader)
     assert loaded.source_selection == wfdb.SourceSelection(2, 6, (1,))
     assert loaded.source_header.n_frames == 650000
@@ -57,6 +62,9 @@ def test_multi_segment_source_coordinates(combine_segments):
     assert loaded.source_header == wfdb.read_header(path)
     assert isinstance(loaded.source_header, wfdb.MultiSegmentHeader)
     assert loaded.source_selection == wfdb.SourceSelection(500, 1500, (1,))
+    bundle = wfdb.read_multi_segment_headers(path)
+    assert loaded.source_signal_header == bundle.signal_header
+    assert loaded.source_signal_header.signals[1].name == "I"
     if combine_segments:
         assert isinstance(loaded, wfdb.Record)
         assert loaded.source_segments[0].start == 0
@@ -64,7 +72,41 @@ def test_multi_segment_source_coordinates(combine_segments):
         assert isinstance(loaded, wfdb.MultiRecord)
         segment = next(part for part in loaded.segments if part is not None)
         assert isinstance(segment.source_header, wfdb.SingleSegmentHeader)
+        assert segment.source_signal_header == segment.source_header
         assert segment.source_selection is not None
+
+
+def test_variable_layout_source_signal_header():
+    """A variable-layout selection refers to the original layout header."""
+    path = "sample-data/multi-segment/p000878/p000878-2137-10-26-16-57"
+    loaded = wfdb.read_record(path, stop=2, channels=[0])
+    bundle = wfdb.read_multi_segment_headers(path)
+    assert loaded.source_signal_header == bundle.signal_header
+    assert loaded.source_signal_header.signals[0].name == "PLETH"
+
+
+def test_multi_segment_archive_source_signal_header(tmp_path):
+    """The channel-defining header is retained when reading an archive."""
+    directory = Path("sample-data/multi-segment/041s")
+    archive = tmp_path / "041s.wfdb"
+    create_archive(list(directory.glob("*")), archive)
+    loaded = wfdb.read_record(archive, stop=2, channels=[1])
+    assert (
+        loaded.source_signal_header
+        == wfdb.read_multi_segment_headers(archive).signal_header
+    )
+    assert loaded.source_signal_header.signals[1].name == "I"
+
+
+def test_missing_reference_segment_does_not_break_later_selection(tmp_path):
+    """Reading later fixed-layout frames need not read a missing first header."""
+    source = Path("sample-data/multi-segment/041s")
+    for name in ("041s.hea", "041s02.hea", "041s02.dat"):
+        shutil.copy(source / name, tmp_path / name)
+    loaded = wfdb.read_record(tmp_path / "041s", start=1000, stop=1002)
+    assert loaded.source_header is not None
+    assert loaded.source_signal_header is None
+    assert loaded.source_selection == wfdb.SourceSelection(1000, 1002, tuple(range(7)))
 
 
 @pytest.mark.parametrize("record_type", [wfdb.Record, wfdb.MultiRecord])
@@ -72,6 +114,7 @@ def test_in_memory_records_have_no_source(record_type):
     """Constructed records have no file provenance."""
     loaded = record_type()
     assert loaded.source_header is None
+    assert loaded.source_signal_header is None
     assert loaded.source_selection is None
 
 
@@ -79,6 +122,7 @@ def test_header_only_record_has_no_read_selection():
     """A metadata-only legacy read is not a signal read."""
     loaded = wfdb.rdheader("sample-data/100")
     assert loaded.source_header is None
+    assert loaded.source_signal_header is None
     assert loaded.source_selection is None
 
 
@@ -87,5 +131,30 @@ def test_pickle_discards_read_time_provenance():
     loaded = wfdb.read_record("sample-data/100", stop=3)
     restored = pickle.loads(pickle.dumps(loaded))
     assert restored.source_header is None
+    assert restored.source_signal_header is None
     assert restored.source_selection is None
     assert restored.metadata == loaded.metadata
+
+
+@pytest.mark.parametrize("copy_function", [copy.copy, copy.deepcopy])
+@pytest.mark.parametrize("combine_segments", [True, False])
+def test_copy_retains_read_provenance(copy_function, combine_segments):
+    """Copying a record keeps its immutable source views."""
+    path = "sample-data/multi-segment/041s/041s"
+    loaded = wfdb.read_record(path, stop=2, combine_segments=combine_segments)
+    copied = copy_function(loaded)
+    assert copied is not loaded
+    assert copied.source_header == loaded.source_header
+    assert copied.source_signal_header == loaded.source_signal_header
+    assert copied.source_selection == loaded.source_selection
+
+
+def test_signal_read_exposes_source_views_after_conversion():
+    """The modern signal reader carries the same source coordinates."""
+    loaded = wfdb.read_signals("sample-data/100", layout="uniform", stop=3)
+    assert loaded.source_header == wfdb.read_header("sample-data/100")
+    assert loaded.source_signal_header == loaded.source_header
+    assert loaded.source_selection == wfdb.SourceSelection(0, 3, (0, 1))
+    converted = loaded.to_digital()
+    assert converted.source_header == loaded.source_header
+    assert converted.source_selection == loaded.source_selection

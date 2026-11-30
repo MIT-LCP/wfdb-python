@@ -207,9 +207,9 @@ class SourceSelection:
 
     ``start`` is inclusive and ``stop`` is exclusive, in base sample frames
     from the beginning of the source record. ``channels`` contains requested
-    indices into the source header's channel layout, in requested order. A
+    indices into ``source_signal_header.signals``, in requested order. A
     variable-layout read with ``force_channels=False`` may omit some of them
-    from the returned view. For a multi-segment source, these coordinates
+    from the returned view. For a multi-segment source, the frame coordinates
     refer to its main header, even when the returned record is combined.
     """
 
@@ -317,6 +317,27 @@ class BaseRecord:
             state.pop("_read_source", None)
         return state
 
+    def __copy__(self):
+        """Copy a record while retaining its immutable read provenance."""
+        result = object.__new__(type(self))
+        result.__dict__.update(self.__dict__)
+        state = object.__getstate__(self)
+        if isinstance(state, tuple) and state[1] is not None:
+            for name, value in state[1].items():
+                setattr(result, name, value)
+        return result
+
+    def __deepcopy__(self, memo):
+        """Deep-copy a record while retaining its read provenance."""
+        result = object.__new__(type(self))
+        memo[id(self)] = result
+        result.__dict__.update(copy.deepcopy(self.__dict__, memo))
+        state = object.__getstate__(self)
+        if isinstance(state, tuple) and state[1] is not None:
+            for name, value in state[1].items():
+                setattr(result, name, copy.deepcopy(value, memo))
+        return result
+
     @property
     def source_header(self) -> SingleSegmentHeader | MultiSegmentHeader | None:
         """Return the original immutable source header, if this object was read.
@@ -330,11 +351,31 @@ class BaseRecord:
         return None if source is None else _from_parsed_header(source.header)
 
     @property
+    def source_signal_header(self) -> SingleSegmentHeader | None:
+        """Return the source header defining selected channel indices.
+
+        For a single-segment source, this is ``source_header``. For a
+        variable-layout source, this is its layout header; for a fixed-layout
+        source, it is the first non-gap segment header. It is ``None`` when
+        there is no retained source, no non-gap segment, or the reference
+        segment's header was unavailable during the read.
+        """
+        source = getattr(self, "_read_source", None)
+        if source is None:
+            return None
+        if isinstance(source.header, _header._ParsedSingleSegmentHeader):
+            return _from_parsed_header(source.header)
+        if source.signal_header is None:
+            return None
+        return _from_parsed_header(source.signal_header)
+
+    @property
     def source_selection(self) -> SourceSelection | None:
         """Return the frame and channel selection from the source, if known.
 
-        The coordinates refer to ``source_header``. They differ from
-        ``source_segments``, whose frame offsets refer to the returned view.
+        Frame coordinates refer to ``source_header``; channel indices refer
+        to ``source_signal_header``. Frame offsets differ from those in
+        ``source_segments``, which refer to the returned view.
         In-memory records and records restored from pickle return ``None``.
         """
         source = getattr(self, "_read_source", None)
@@ -2731,6 +2772,7 @@ class _ReadSource(typing.NamedTuple):
     start: int
     stop: int
     channels: tuple[int, ...]
+    signal_header: _header._ParsedSingleSegmentHeader | None
 
 
 def _record_from_single_segment_read(read: _SingleSegmentReadResult) -> Record:
@@ -3349,6 +3391,9 @@ def _rdrecord(
     archive.
 
     """
+    if header_cache is None:
+        header_cache = {}
+
     dir_name, base_record_name = _split_path(record_name)
     # Update the dir_name using abspath unless it is a cloud path
     if not any(dir_name.startswith(proto) for proto in CLOUD_PROTOCOLS):
@@ -3589,7 +3634,29 @@ def _rdrecord(
     if isinstance(record, Record) and record.n_sig > 0:
         record.convert_dtype(physical, return_res, smooth_frames)
 
-    record._read_source = _ReadSource(source_header, sampfrom, sampto, tuple(channels))
+    signal_header = None
+    if isinstance(source_header, _header._ParsedMultiSegmentHeader):
+        references = (
+            source_header.segments[:1]
+            if source_header.segments and source_header.segments[0].seg_len == 0
+            else source_header.segments
+        )
+        reference = next((ref for ref in references if ref.seg_name != "~"), None)
+        if reference is not None:
+            reference_name = reference.seg_name
+            if wfdb_archive is None and pn_dir is None:
+                reference_name = _join_path(dir_name, reference_name)
+            try:
+                signal_header = _cached_header_fields(
+                    reference_name, pn_dir, wfdb_archive, header_cache
+                ).source
+            except FileNotFoundError:
+                # A fixed-layout selection can succeed without the first
+                # segment when its requested frames lie in a later segment.
+                pass
+    record._read_source = _ReadSource(
+        source_header, sampfrom, sampto, tuple(channels), signal_header
+    )
 
     return record
 
