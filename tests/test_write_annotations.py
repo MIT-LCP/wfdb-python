@@ -368,3 +368,44 @@ def test_whole_number_numeric_fields_are_written(field, values, tmp_path):
         tmp_path / "x.atr", label_fields=["label_store", "symbol"]
     )
     assert getattr(reread, field).tolist() == [1]
+
+
+@WRITERS
+@pytest.mark.parametrize(
+    "sample",
+    [
+        np.array([2**63], dtype=np.uint64),
+        np.array([1e20]),
+        np.array([2.0**53]),
+        np.array([2**70], dtype=object),
+    ],
+    ids=["uint64", "float-1e20", "float-2**53", "object-int"],
+)
+def test_sample_numbers_must_be_below_2_53(write, sample, tmp_path):
+    """Huge samples fail clearly instead of wrapping around or stalling."""
+    source = wfdb.Annotation("x", "atr", sample, symbol=["N"])
+    with pytest.raises(ValueError) as error:
+        write(tmp_path / "x.atr", source)
+    assert str(error.value) == "The 'sample' field must only contain values below 2**53"
+    assert not (tmp_path / "x.atr").exists()
+
+
+def test_decreasing_unsigned_samples_are_rejected(tmp_path):
+    """Differences of unsigned samples cannot wrap around to pass the check."""
+    source = wfdb.Annotation(
+        "x", "atr", np.array([5, 3], dtype=np.uint64), symbol=["N", "N"]
+    )
+    with pytest.raises(ValueError, match="monotonically increasing"):
+        wfdb.write_annotations(tmp_path / "x.atr", source)
+
+
+def test_large_sample_gaps_round_trip(tmp_path):
+    """Gaps around the SKIP boundaries are written and read back exactly."""
+    skip = 2**31 - 1
+    gaps = [1023, 1024, skip, skip + 1, skip + 1023, skip + 1024, 2 * skip, 2**40]
+    sample = np.cumsum(gaps)
+    source = wfdb.Annotation("x", "atr", sample, symbol=["N"] * len(sample))
+    wfdb.write_annotations(tmp_path / "x.atr", source)
+    np.testing.assert_array_equal(
+        wfdb.read_annotations(tmp_path / "x.atr").sample, sample
+    )

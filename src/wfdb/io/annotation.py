@@ -683,14 +683,20 @@ class Annotation:
         elif field == "sample":
             if len(self.sample) == 0:
                 return
-            if len(self.sample) == 1:
-                sampdiffs = np.array([self.sample[0]])
-            else:
-                sampdiffs = np.concatenate(([self.sample[0]], np.diff(self.sample)))
+            # Larger sample numbers would lose precision as floats, and would
+            # need millions of SKIP elements (one per 2**31 - 1 samples).
+            if max(self.sample) >= MAX_ANNOTATION_SAMPLE:
+                raise ValueError(
+                    "The 'sample' field must only contain values below 2**53"
+                )
             if min(self.sample) < 0:
                 raise ValueError(
                     "The 'sample' field must only contain non-negative integers"
                 )
+            # Signed integers, so that differences of unsigned values cannot
+            # wrap around
+            sample = self.sample.astype(np.int64)
+            sampdiffs = np.diff(sample, prepend=0)
             if min(sampdiffs) < 0:
                 raise ValueError(
                     "The 'sample' field must contain monotonically increasing sample numbers"
@@ -1798,10 +1804,10 @@ def field2bytes(field, value, typecodes):
         #  - Bytes 2-3 contain the high 16 bits of the sample difference
         #  - Bytes 4-5 contain the low 16 bits of the sample difference
         # If the total difference exceeds 2**31 - 1, multiple skips must
-        # be used.
-        while sd > 1023:
-            n = min(sd, 0x7FFFFFFF)
-            data_bytes += [
+        # be used. The full-size skips are identical, so they are repeated
+        # rather than built one at a time.
+        def skip_bytes(n):
+            return [
                 0,
                 59 << 2,
                 (n >> 16) & 255,
@@ -1809,7 +1815,14 @@ def field2bytes(field, value, typecodes):
                 (n >> 0) & 255,
                 (n >> 8) & 255,
             ]
-            sd -= n
+
+        sd = int(sd)
+        if sd > 1023:
+            n_full, sd = divmod(sd, 0x7FFFFFFF)
+            data_bytes += skip_bytes(0x7FFFFFFF) * n_full
+            if sd > 1023:
+                data_bytes += skip_bytes(sd)
+                sd = 0
 
         # Annotation type itself is stored as a single word:
         #  - bits 0 to 9 store the sample difference (0 to 1023)
@@ -3546,24 +3559,32 @@ ALLOWED_TYPES = {
 }
 
 
+# Sample numbers written to annotation files must be below this. Above it,
+# float64 cannot represent every integer, and a file would need millions of
+# SKIP elements, each covering at most 2**31 - 1 samples.
+MAX_ANNOTATION_SAMPLE = 2**53
+
+
 def _check_whole_numbers(values, field):
     """Raise ValueError unless a numeric array holds only whole numbers.
 
     NaN and infinity are rejected before rounding, so that no floating-point
     warning is raised for them. Object arrays may hold any type of number;
-    converting them to integers must not change any value.
+    converting each to a Python integer must not change its value. Range
+    limits are checked separately for each field.
     """
     message = f"The '{field}' field must only contain whole numbers"
     if np.issubdtype(values.dtype, np.floating):
         if not np.all(np.isfinite(values)) or np.any(values != np.round(values)):
             raise ValueError(message)
     elif values.dtype == object:
-        try:
-            int_values = values.astype(np.int64)
-        except (TypeError, ValueError, OverflowError):
-            raise ValueError(message) from None
-        if np.any(int_values != values):
-            raise ValueError(message)
+        for value in values:
+            try:
+                whole = int(value) == value
+            except (TypeError, ValueError, OverflowError):
+                whole = False
+            if not whole:
+                raise ValueError(message)
 
 
 # How each field's allowed types are described in error messages
