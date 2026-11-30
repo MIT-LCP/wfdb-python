@@ -7,6 +7,61 @@ This page lists recent changes in the `wfdb` package (since version 4.0.0) that 
 
 .. towncrier release notes start
 
+Version 5.10.0 (Nov 2026)
+-------------------------
+
+This release adds path-first record and annotation readers and writers with
+clearer argument names. The legacy APIs continue to work. It also fixes
+physical signal calibration and reports unsupported digital read resolutions
+with ``ValueError``.
+
+**Raise ValueError for an unsupported digital read resolution**
+  ``read_record``, ``read_signal_values``, and ``rdrecord`` now raise
+  ``ValueError`` when the requested digital dtype is too narrow for the
+  signal's source dtype.
+
+**Fix automatic calibration of physical signals**
+  ``wrsamp`` and ``write_record`` now ignore missing samples when estimating
+  signal resolution and calculate gain and baseline for expanded physical
+  signals. Records containing either case can be written without supplying
+  calibration values explicitly.
+
+**Add a readable annotation reader**
+  ``read_annotations`` accepts an annotation filename or a record stem or
+  archive with an ``annotator`` argument. It uses ``start``, ``stop``,
+  ``relative_samples``, and ``label_fields`` while returning the same mutable
+  ``Annotation`` as ``rdann``. The legacy ``rdann`` API remains unchanged.
+
+**Add a readable record reader**
+  ``read_record`` returns the same mutable ``Record`` or ``MultiRecord`` as
+  ``rdrecord``, with explicit ``path``, ``start``, ``stop``, ``kind``,
+  ``layout``, ``combine_segments``, and ``resolution`` arguments. The legacy
+  ``rdrecord`` API remains unchanged. Invalid ranges reported by the new
+  readers now use ``start`` and ``stop`` in their error messages.
+
+**Clarify source location arguments**
+  Document how record and annotation readers use local paths, cloud and
+  PhysioNet URIs, and local archives. ``pn_dir`` remains supported for
+  custom index servers while new PhysioNet calls can use an explicit URI.
+  Combining a URI with ``pn_dir`` now raises a clear ``ValueError``.
+
+**Add a readable annotation writer**
+  ``write_annotations(path, annotation)`` writes a mutable ``Annotation`` to
+  an explicit local or cloud filename without changing the source object.
+  Annotation writing now accepts digit-prefixed annotators such as ``16a``.
+  Reads retain raw label codes when a symbol or description is unknown, so
+  annotations with those codes can be written without losing them. Edits to
+  known symbols and descriptions are still written when other labels have no
+  known name.
+  The legacy ``wrann`` interfaces remain available.
+
+**Add a readable record writer**
+  ``write_record(path, record)`` writes the current values and metadata of a
+  single-segment ``Record`` to a local record stem, supported cloud URI, or
+  local ``.wfdb`` archive. It leaves the input object unchanged and requires
+  an explicit ``kind`` or ``layout`` when several signal forms are loaded.
+  The legacy ``wrsamp`` interfaces remain available.
+
 Version 5.9.0 (Nov 2026)
 ------------------------
 
