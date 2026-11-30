@@ -454,6 +454,7 @@ class SignalMixin:
                     # Choose appropriate fmts based on estimated signal resolutions.
                     res = est_res(self.e_p_signal)
                     self.fmt = _wfdb_fmt(res, single_fmt)
+                    self.adc_gain, self.baseline = self.calc_adc_params()
                 # If there is a fmt set
                 else:
                     self.check_field("fmt", "all")
@@ -2204,7 +2205,7 @@ def _digi_nan(fmt):
 def est_res(signals):
     """Estimate the resolution of each signal in a multi-channel signal in bits.
 
-    Maximum of 32 bits.
+    Ignore missing samples when estimating the resolution, up to 32 bits.
 
     Parameters
     ----------
@@ -2241,6 +2242,15 @@ def est_res(signals):
                 sorted_sig = np.sort(np.unique(signals))
             else:
                 sorted_sig = np.sort(np.unique(signals[:, ch]))
+
+        if np.isinf(sorted_sig).any():
+            raise ValueError("Signal contains inf. Cannot perform adc.")
+        # Missing physical samples have a dedicated digital marker and must
+        # not affect the estimated resolution.
+        sorted_sig = sorted_sig[~np.isnan(sorted_sig)]
+        if len(sorted_sig) < 2:
+            res.append(0)
+            continue
 
         min_inc = min(np.diff(sorted_sig))
 
