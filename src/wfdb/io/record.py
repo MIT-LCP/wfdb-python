@@ -356,9 +356,9 @@ class BaseRecord:
 
         For a single-segment source, this is ``source_header``. For a
         variable-layout source, this is its layout header; for a fixed-layout
-        source, it is the first non-gap segment header. It is ``None`` when
-        there is no retained source, no non-gap segment, or the reference
-        segment's header was unavailable during the read.
+        source, it is a non-gap segment header already loaded by the read.
+        It is ``None`` when there is no retained source or no segment header
+        was loaded.
         """
         source = getattr(self, "_read_source", None)
         if source is None:
@@ -3481,6 +3481,7 @@ def _rdrecord(
     # no signal. Recall that `rdsamp` is not called on segments of multi
     # segment records if the channels are not present, so this won't
     # break anything.
+    signal_header = None
     if not len(channels):
         old_record = record
         record = Record()
@@ -3613,6 +3614,20 @@ def _rdrecord(
                     header_cache=header_cache,
                 )
 
+        if record.layout == "variable":
+            layout_name = record.seg_name[0]
+            if wfdb_archive is None and pn_dir is None:
+                layout_name = _join_path(dir_name, layout_name)
+            signal_header = _cached_header_fields(
+                layout_name, pn_dir, wfdb_archive, header_cache
+            ).source
+        else:
+            first_loaded = next(
+                (segment for segment in record.segments if segment is not None), None
+            )
+            if first_loaded is not None:
+                signal_header = first_loaded._read_source.header
+
         # Arrange the fields of the layout specification segment, and
         # the overall object, to reflect user input.
         record._arrange_fields(
@@ -3634,26 +3649,6 @@ def _rdrecord(
     if isinstance(record, Record) and record.n_sig > 0:
         record.convert_dtype(physical, return_res, smooth_frames)
 
-    signal_header = None
-    if isinstance(source_header, _header._ParsedMultiSegmentHeader):
-        references = (
-            source_header.segments[:1]
-            if source_header.segments and source_header.segments[0].seg_len == 0
-            else source_header.segments
-        )
-        reference = next((ref for ref in references if ref.seg_name != "~"), None)
-        if reference is not None:
-            reference_name = reference.seg_name
-            if wfdb_archive is None and pn_dir is None:
-                reference_name = _join_path(dir_name, reference_name)
-            try:
-                signal_header = _cached_header_fields(
-                    reference_name, pn_dir, wfdb_archive, header_cache
-                ).source
-            except FileNotFoundError:
-                # A fixed-layout selection can succeed without the first
-                # segment when its requested frames lie in a later segment.
-                pass
     record._read_source = _ReadSource(
         source_header, sampfrom, sampto, tuple(channels), signal_header
     )

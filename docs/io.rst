@@ -168,10 +168,11 @@ same immutable type as ``read_header`` and describes the original file before
 channel selection, range selection, or skew alignment. An omitted header
 length remains ``None`` even when the loaded record has an inferred length.
 For single-segment data, ``source_signal_header`` is the same header. For
-multi-segment data, it is the channel-defining layout header or first non-gap
-segment header, when available. ``source_selection.start`` and ``stop`` are
-base frame offsets in the source record; ``channels`` are requested indices in
-``source_signal_header.signals``, in requested order. A variable-layout read
+multi-segment data, it is the channel-defining layout header or a non-gap
+segment header already loaded by the read. ``source_selection.start`` and
+``stop`` are base frame offsets in the source record; ``channels`` are
+requested indices in ``source_signal_header.signals``, in requested order.
+A variable-layout read
 with ``force_channels=False`` may omit some requested channels from the
 returned view. For a multi-segment read, frame offsets refer to the main
 source header. A segment within a preserved ``MultiRecord`` has its own source

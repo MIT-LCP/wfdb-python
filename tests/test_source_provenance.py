@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 import wfdb
+from wfdb.io import record as record_module
 from wfdb.io.archive import create_archive
 
 
@@ -98,14 +99,27 @@ def test_multi_segment_archive_source_signal_header(tmp_path):
     assert loaded.source_signal_header.signals[1].name == "I"
 
 
-def test_missing_reference_segment_does_not_break_later_selection(tmp_path):
-    """Reading later fixed-layout frames need not read a missing first header."""
+@pytest.mark.parametrize("combine_segments", [True, False])
+def test_later_fixed_layout_selection_uses_loaded_segment(
+    tmp_path, monkeypatch, combine_segments
+):
+    """A later selection never requests the first segment's header."""
     source = Path("sample-data/multi-segment/041s")
     for name in ("041s.hea", "041s02.hea", "041s02.dat"):
         shutil.copy(source / name, tmp_path / name)
-    loaded = wfdb.read_record(tmp_path / "041s", start=1000, stop=1002)
+    original_read = record_module._read_header_fields
+
+    def read_header_fields(path, *args, **kwargs):
+        if str(path).endswith("041s01"):
+            raise PermissionError("unneeded first segment")
+        return original_read(path, *args, **kwargs)
+
+    monkeypatch.setattr(record_module, "_read_header_fields", read_header_fields)
+    loaded = wfdb.read_record(
+        tmp_path / "041s", start=1000, stop=1002, combine_segments=combine_segments
+    )
     assert loaded.source_header is not None
-    assert loaded.source_signal_header is None
+    assert loaded.source_signal_header == wfdb.read_header(source / "041s02")
     assert loaded.source_selection == wfdb.SourceSelection(1000, 1002, tuple(range(7)))
 
 
