@@ -2384,6 +2384,14 @@ def _resolve_pn_dir(record_name, pn_dir):
     return record_name, pn_dir
 
 
+def _normalize_header_filename(path: str | os.PathLike[str]) -> str:
+    """Accept a WFDB header filename as well as its record stem."""
+    path = os.fspath(path)
+    if path.endswith(".hea"):
+        return path[:-4]
+    return path
+
+
 def read_header(
     path: str | os.PathLike[str],
     *,
@@ -2405,8 +2413,8 @@ def read_header(
     ----------
     path : str or os.PathLike
         Local record path or supported cloud or ``physionet://`` URI, without
-        the ``.hea`` extension. A local ``.wfdb`` archive path is also
-        accepted.
+        the ``.hea`` extension, or a complete ``.hea`` filename. A local
+        ``.wfdb`` archive path is also accepted.
     pn_dir : str, optional
         PhysioNet database directory, as for ``rdheader``. An explicit
         ``physionet://`` URI is preferred for new code.
@@ -2430,6 +2438,7 @@ def read_header(
     'MLII'
 
     """
+    path = _normalize_header_filename(path)
     if segment is not None:
         if not is_archive_path(path):
             raise ValueError("segment requires a local .wfdb archive path")
@@ -2454,8 +2463,9 @@ def read_multi_segment_headers(
     Parameters
     ----------
     path : str or os.PathLike
-        Local record path, supported cloud or ``physionet://`` URI, or local
-        ``.wfdb`` archive path, as for ``read_header``.
+        Local record path or ``.hea`` filename, supported cloud or
+        ``physionet://`` URI, or local ``.wfdb`` archive path, as for
+        ``read_header``.
     pn_dir : str, optional
         PhysioNet database directory, as for ``read_header``.
 
@@ -2474,6 +2484,7 @@ def read_multi_segment_headers(
         has no layout header.
 
     """
+    path = _normalize_header_filename(path)
     main = read_header(path, pn_dir=pn_dir)
     if not isinstance(main, MultiSegmentHeader):
         raise ValueError(f"{path!s} is not a multi-segment record")
@@ -3023,12 +3034,12 @@ def read_record(
     Parameters
     ----------
     path : str or os.PathLike
-        Local record stem, supported cloud or ``physionet://`` URI, or local
-        ``.wfdb`` archive path.
+        Local record stem or ``.hea`` filename, supported cloud or
+        ``physionet://`` URI, or local ``.wfdb`` archive path.
     start, stop : int, optional
         First and exclusive final sample frame to read.
     channels : list of int, optional
-        Channel indices to read. ``channel_names`` takes precedence.
+        Channel indices to read. Cannot be combined with ``channel_names``.
     kind : {"physical", "digital"}, optional
         Load physical values into ``p_signal`` or ``e_p_signal``, or digital
         values into ``d_signal`` or ``e_d_signal``.
@@ -3050,7 +3061,7 @@ def read_record(
         Retain requested channels in variable-layout multi-segment records
         even when no selected segment contains them.
     channel_names : list of str, optional
-        Channel names to read, taking precedence over ``channels``.
+        Channel names to read. Cannot be combined with ``channels``.
     warn_empty : bool, optional
         Warn when no requested channel is present.
 
@@ -3063,6 +3074,9 @@ def read_record(
 
     """
     _check_new_read_options(kind, layout, resolution, start, stop)
+    if channels is not None and channel_names is not None:
+        raise ValueError("channels and channel_names cannot be combined")
+    path = _normalize_header_filename(path)
     try:
         return rdrecord(
             path,
@@ -3139,11 +3153,12 @@ def read_signal_values(
     Parameters
     ----------
     path : str
-        Record path, cloud URI, or local ``.wfdb`` archive path.
+        Record stem or ``.hea`` filename, cloud URI, or local ``.wfdb``
+        archive path.
     start, stop : int, optional
         First and exclusive final base frame to read.
     channels : list of int, optional
-        Channel indices to read. ``channel_names`` takes precedence.
+        Channel indices to read. Cannot be combined with ``channel_names``.
     kind : {"physical", "digital"}, optional
         Return physical floating values or digital integer values.
     layout : {"uniform", "expanded"}
@@ -3158,7 +3173,7 @@ def read_signal_values(
     force_channels : bool, optional
         Retain requested channels in variable-layout multi-segment records.
     channel_names : list of str, optional
-        Channel names to read, taking precedence over ``channels``.
+        Channel names to read. Cannot be combined with ``channels``.
     warn_empty : bool, optional
         Warn when no requested channel is present.
 

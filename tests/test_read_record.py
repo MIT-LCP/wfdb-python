@@ -110,6 +110,25 @@ def test_local_archive_path(tmp_path):
     np.testing.assert_array_equal(actual.p_signal, expected.p_signal)
 
 
+@pytest.mark.parametrize("reader", [wfdb.read_record, wfdb.read_signal_values])
+def test_header_filename_is_accepted(reader):
+    """New readers accept a header filename as well as a record stem."""
+    extra = {"layout": "uniform"} if reader is wfdb.read_signal_values else {}
+    actual = reader("sample-data/100.hea", stop=3, **extra)
+    expected = reader("sample-data/100", stop=3, **extra)
+    values = actual.signals.values if extra else actual.p_signal
+    expected_values = expected.signals.values if extra else expected.p_signal
+    np.testing.assert_array_equal(values, expected_values)
+
+
+@pytest.mark.parametrize("reader", [wfdb.read_record, wfdb.read_signal_values])
+def test_conflicting_channel_selectors_fail(reader):
+    """Named selection must not silently discard index selection."""
+    extra = {"layout": "uniform"} if reader is wfdb.read_signal_values else {}
+    with pytest.raises(ValueError, match="channels and channel_names"):
+        reader("sample-data/100", channels=[0], channel_names=["V5"], **extra)
+
+
 def test_memory_uri_source(tmp_path):
     """A cloud URI in path reads a record without pn_dir."""
     directory = f"memory://read-record-{tmp_path.name}"
@@ -180,7 +199,7 @@ def test_all_arguments_forward_to_legacy_reader(monkeypatch):
         "100",
         start=1,
         stop=3,
-        channels=[0],
+        channels=None,
         kind="digital",
         layout="expanded",
         pn_dir="demo/1.0",
@@ -199,7 +218,7 @@ def test_all_arguments_forward_to_legacy_reader(monkeypatch):
             {
                 "sampfrom": 1,
                 "sampto": 3,
-                "channels": [0],
+                "channels": None,
                 "physical": False,
                 "pn_dir": "demo/1.0",
                 "m2s": False,

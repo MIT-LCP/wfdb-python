@@ -475,13 +475,14 @@ For record and annotation reads, the first argument identifies the source.
 Legacy functions call it ``record_name``; newer readers such as
 ``read_record``, ``read_annotations``, ``read_header``, and
 ``read_signal_values`` call it ``path``.
-Pass a local record stem without ``.hea`` or ``.dat``, a supported cloud or
-``physionet://`` URI, or a local ``.wfdb`` archive path. ``read_annotations``
-takes a full annotation filename (such as ``100.atr``), or a record stem or
-archive with ``annotator="atr"``. Legacy ``rdann`` takes the annotation
-extension separately. ``read_edf``, ``rdedfann``, and
-``read_wav`` instead take a file path or URI *with* its extension; they do
-not read ``.wfdb`` archives.
+Pass a local record stem, a supported cloud or ``physionet://`` URI, or a
+local ``.wfdb`` archive path. ``read_record``, ``read_signal_values``,
+``read_header``, and ``read_multi_segment_headers`` also accept a complete
+``.hea`` filename. ``read_annotations`` takes a full annotation filename
+(such as ``100.atr``), or a record stem or archive with ``annotator="atr"``.
+Legacy ``rdann`` takes the annotation extension separately. ``read_edf``,
+``rdedfann``, and ``read_wav`` instead take a file path or URI *with* its
+extension; they do not read ``.wfdb`` archives.
 
 There is no automatic fallback from a missing local file to PhysioNet. A
 remote read needs a URI or the legacy ``pn_dir`` argument. Passing both a
