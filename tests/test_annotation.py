@@ -12,6 +12,14 @@ import pytest
 import wfdb
 
 
+def test_annotation_table_names_remain_aliases():
+    """Old and readable names resolve to the same public functions."""
+    assert wfdb.show_ann_labels is wfdb.show_annotation_labels
+    assert wfdb.show_ann_classes is wfdb.show_annotation_classes
+    assert wfdb.io.show_ann_labels is wfdb.io.show_annotation_labels
+    assert wfdb.io.show_ann_classes is wfdb.io.show_annotation_classes
+
+
 class TestAnnotation:
     """Testing read and write of WFDB annotations, including Physionet streaming.
 
