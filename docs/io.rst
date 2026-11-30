@@ -573,12 +573,18 @@ WFDB Annotations
     :no-index:
     :members: write, wrann
 
-``Annotation.channels`` is a mutable alias for ``chan``. It contains one
-signal-channel number per annotation, from 0 through 255, and accepts a
-one-dimensional NumPy array or ``None``. Both names refer to the same array,
-including after reading or editing an annotation. The constructor accepts
-either keyword and rejects calls that supply values for both. The existing
-``chan`` field keeps its assignment behavior.
+``Annotation`` has readable aliases for its per-annotation fields:
+``sample_indices`` (``sample``), ``symbols`` (``symbol``), ``subtypes``
+(``subtype``), ``channels`` (``chan``), ``numbers`` (``num``), ``notes``
+(``aux_note``), ``label_codes`` (``label_store``), and ``descriptions``
+(``description``). ``n_annotations`` is a read-only count computed from
+``sample_indices``; the existing ``ann_len`` field retains its behavior.
+``sample_indices`` gives positions in a signal, not signal values. The
+constructor accepts either spelling for each field, but rejects values
+supplied under both spellings. Each pair refers to one stored value, including
+after reading or editing an annotation. Assignments through the new names
+are checked against the annotation field rules; assignments through the
+existing names keep their behavior.
 
 ``show_annotation_labels`` and ``show_annotation_classes`` are the readable
 names for ``show_ann_labels`` and ``show_ann_classes``. Both sets of names
