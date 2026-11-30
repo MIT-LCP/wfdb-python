@@ -3232,7 +3232,7 @@ def read_signal_values(
         archive path.
     start, stop : int, optional
         First and exclusive final base frame to read.
-    channels : list of int, optional
+    channels : sequence of int or 1D ndarray, optional
         Channel indices to read. Cannot be combined with ``channel_names``.
     kind : {"physical", "digital"}, optional
         Return physical floating values or digital integer values.
@@ -3247,7 +3247,7 @@ def read_signal_values(
         Numeric resolution, as for ``rdrecord``. Physical values cannot use 8.
     force_channels : bool, optional
         Retain requested channels in variable-layout multi-segment records.
-    channel_names : list of str, optional
+    channel_names : sequence of str or 1D ndarray, optional
         Channel names to read. Cannot be combined with ``channels``.
     missing_channels : {"error", "ignore"}, optional
         Raise for unknown channel names by default. Use ``"ignore"`` to skip
