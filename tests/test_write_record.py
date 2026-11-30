@@ -238,6 +238,158 @@ def test_missing_or_mismatched_values(tmp_path):
         wfdb.write_record(tmp_path / "copy", source)
 
 
+@pytest.mark.parametrize(
+    ("kind", "layout", "field"),
+    [
+        ("physical", "uniform", "p_signal"),
+        ("digital", "uniform", "d_signal"),
+        ("physical", "expanded", "e_p_signal"),
+        ("digital", "expanded", "e_d_signal"),
+    ],
+)
+def test_write_rejects_stated_count_that_disagrees_with_values(
+    tmp_path, kind, layout, field
+):
+    """A stated n_sig cannot be silently replaced by the signal array count."""
+    source = wfdb.read_record("sample-data/100", stop=4, kind=kind, layout=layout)
+    source.n_sig = 5
+    path = tmp_path / "copy"
+
+    with pytest.raises(ValueError, match=f"{field} channel count 2.*n_sig=5"):
+        wfdb.write_record(path, source)
+
+    assert source.n_sig == 5
+    assert not path.with_suffix(".hea").exists()
+
+
+def test_record_write_reports_sliced_signal_width(tmp_path):
+    """An edited array gets a clear count error before conversion or files."""
+    source = wfdb.read_record("sample-data/100", stop=4)
+    source.p_signal = source.p_signal[:, :1]
+    path = tmp_path / "copy"
+
+    with pytest.raises(ValueError, match="p_signal channel count 1.*n_sig=2"):
+        source.write(path)
+
+    assert source.n_sig == 2
+    assert not path.with_suffix(".hea").exists()
+
+
+@pytest.mark.parametrize("field", ["signal_names", "fmt", "file_name"])
+def test_write_rejects_per_channel_field_length(tmp_path, field):
+    """Header fields must align with the selected signal array."""
+    source = wfdb.read_record("sample-data/100", stop=4)
+    setattr(source, field, getattr(source, field)[:1])
+    path = tmp_path / "copy"
+    header_field = "sig_name" if field == "signal_names" else field
+
+    with pytest.raises(ValueError, match=f"{header_field} length 1"):
+        wfdb.write_record(path, source)
+
+    assert not path.with_suffix(".hea").exists()
+
+
+def test_write_lists_all_retained_field_mismatches(tmp_path):
+    """A subset edit names every field that still needs a matching channel."""
+    source = wfdb.read_record("sample-data/100", stop=4)
+    source.p_signal = source.p_signal[:, :1]
+    source.n_sig = 1
+    for field in ("sig_name", "units", "fmt", "adc_gain", "baseline", "file_name"):
+        setattr(source, field, getattr(source, field)[:1])
+    path = tmp_path / "copy"
+
+    with pytest.raises(ValueError) as error:
+        source.write(path)
+
+    message = str(error.value)
+    for field in ("samps_per_frame", "skew", "adc_res", "adc_zero", "block_size"):
+        assert f"{field} length 2" in message
+    for field in ("byte_offset", "init_value", "checksum"):
+        assert field not in message
+    assert "read_record(..., channels=[...])" in message
+    assert not path.with_suffix(".hea").exists()
+
+
+def test_write_ignores_fields_it_replaces(tmp_path):
+    """Stale generated values do not block writing a valid selected view."""
+    source = wfdb.read_record("sample-data/100", stop=4, kind="digital")
+    source.byte_offset = [0]
+    source.init_value = [0]
+    source.checksum = [0]
+    path = tmp_path / "copy"
+
+    source.write(path)
+
+    header = wfdb.read_header(path)
+    assert len(header.signals) == 2
+    assert [signal.byte_offset for signal in header.signals] == [None, None]
+    assert [signal.init_value for signal in header.signals] == list(source.d_signal[0])
+    assert [signal.checksum for signal in header.signals] == source.calc_checksum()
+    assert source.byte_offset == source.init_value == source.checksum == [0]
+
+
+def test_write_ignores_skew_already_applied_on_read(tmp_path):
+    """Aligned values do not need a source skew list in the output header."""
+    source = wfdb.read_record("sample-data/100skew", stop=4)
+    assert source.skew == source._applied_skew == [None, 3]
+    source.p_signal = source.p_signal[:, :1]
+    source.n_sig = 1
+    for field in (
+        "file_name",
+        "fmt",
+        "samps_per_frame",
+        "adc_gain",
+        "baseline",
+        "units",
+        "adc_res",
+        "adc_zero",
+        "block_size",
+        "sig_name",
+    ):
+        setattr(source, field, getattr(source, field)[:1])
+    path = tmp_path / "copy"
+
+    source.write(path)
+
+    header = wfdb.read_header(path)
+    assert header.n_signals == 1
+    assert header.signals[0].skew is None
+
+
+def test_write_rejects_non_integer_signal_count(tmp_path):
+    """A count with the wrong type raises TypeError before writing."""
+    source = wfdb.read_record("sample-data/100", stop=4)
+    source.n_sig = "2"
+    path = tmp_path / "copy"
+    with pytest.raises(TypeError, match="n_sig must be an integer"):
+        source.write(path)
+    assert not path.with_suffix(".hea").exists()
+
+
+def test_write_validates_only_selected_signal_form(tmp_path):
+    """Other loaded forms need not have the selected form's channel count."""
+    source = wfdb.read_record("sample-data/100", stop=4, kind="digital")
+    source.p_signal = source.dac()[:, :1]
+
+    with pytest.raises(ValueError, match="p_signal channel count 1"):
+        source.write(tmp_path / "physical", kind="physical")
+
+    source.write(tmp_path / "digital", kind="digital")
+    written = wfdb.read_record(tmp_path / "digital", kind="digital")
+    np.testing.assert_array_equal(written.d_signal, source.d_signal)
+
+
+def test_write_can_infer_an_unset_signal_count(tmp_path):
+    """An absent n_sig can still be filled from the selected values."""
+    source = wfdb.read_record("sample-data/100", stop=4, kind="digital")
+    source.n_sig = None
+    source.file_name = None
+    path = tmp_path / "copy"
+    source.write(path)
+    assert wfdb.read_header(path).n_signals == 2
+    assert source.n_sig is None
+
+
 def test_digital_values_require_calibration(tmp_path):
     """Digital samples need a format, gain, and baseline for a valid header."""
     source = wfdb.Record(

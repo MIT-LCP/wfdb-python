@@ -4520,13 +4520,78 @@ def _destination_file_names(file_names, name: str, n_signals: int) -> list[str]:
     return ["~" if file == "~" else renamed[file] for file in file_names]
 
 
-def _prepare_record_for_write(record: Record, name: str) -> Record:
+def _validate_record_write_channels(record: Record, field: str, layout: str) -> int:
+    """Check retained channel metadata against the selected signal array."""
+    values = getattr(record, field)
+    if layout == "uniform":
+        if not isinstance(values, np.ndarray) or values.ndim != 2:
+            raise ValueError(f"{field} must be a two-dimensional array")
+        n_channels = values.shape[1]
+    else:
+        if not isinstance(values, (list, tuple)):
+            raise ValueError(f"{field} must be a sequence of channel arrays")
+        n_channels = len(values)
+
+    mismatches = []
+    if record.n_sig is not None:
+        if isinstance(record.n_sig, (bool, np.bool_)):
+            raise TypeError("n_sig must be an integer")
+        try:
+            declared = operator.index(record.n_sig)
+        except TypeError as error:
+            raise TypeError("n_sig must be an integer") from error
+        if declared < 0:
+            raise ValueError("n_sig must be a non-negative integer")
+        if declared != n_channels:
+            mismatches.append(f"n_sig={declared}")
+
+    for name in _header.SIGNAL_SPECS.index:
+        # The writer regenerates these fields from the selected signal values
+        # or clears them before writing the destination header.
+        if name in ("byte_offset", "init_value", "checksum"):
+            continue
+        item = getattr(record, name)
+        if item is None:
+            continue
+        if name == "skew" and getattr(record, "_applied_skew", None) is not None:
+            try:
+                if list(item) == record._applied_skew:
+                    continue
+            except TypeError:
+                pass
+        if isinstance(item, (str, bytes)):
+            mismatches.append(f"{name} is not a per-channel sequence")
+            continue
+        try:
+            count = len(item)
+        except TypeError:
+            mismatches.append(f"{name} is not a per-channel sequence")
+            continue
+        if count != n_channels:
+            mismatches.append(f"{name} length {count}")
+
+    if mismatches:
+        raise ValueError(
+            f"{field} channel count {n_channels} disagrees with: "
+            + ", ".join(mismatches)
+            + ". For a channel subset, use read_record(..., channels=[...]) "
+            "or update n_sig and per-channel fields together."
+        )
+
+    return n_channels
+
+
+def _prepare_record_for_write(
+    record: Record, name: str, n_channels: int | None = None
+) -> Record:
     """Copy a record's metadata and assign destination file names."""
     writable = copy.copy(record)
     for field, value in vars(record).items():
         if isinstance(value, list):
             setattr(writable, field, value.copy())
     writable.record_name = name
+    if writable.n_sig is None and n_channels is not None:
+        writable.n_sig = n_channels
     writable.file_name = _destination_file_names(
         writable.file_name, name, writable.n_sig
     )
@@ -4572,7 +4637,13 @@ def write_record(
     Missing calibration and header defaults are calculated for physical values.
     Digital values require ``fmt``, ``adc_gain``, and ``baseline``. Source
     byte offsets are not copied to the new file. This function does not promise
-    byte-for-byte reproduction of source files.
+    byte-for-byte reproduction of source files. If ``n_sig`` is set, it must
+    match the selected signal array's channel count. Retained per-channel
+    header fields must have that same number of entries. A ``ValueError``
+    lists all mismatches before any files are written. ``byte_offset`` is
+    cleared, and ``init_value`` and ``checksum`` are regenerated, so their
+    input lengths are not checked. If ``n_sig`` is unset, the writer derives
+    it from the selected array on a copy of the record.
 
     """
     if isinstance(record, MultiRecord):
@@ -4613,7 +4684,10 @@ def write_record(
         raise ValueError("path must be a record stem without a file extension")
     check_cloud_write(write_dir, archive_path)
 
-    writable = _prepare_record_for_write(record, record_name)
+    n_channels = _validate_record_write_channels(
+        record, selected_field, selected_layout
+    )
+    writable = _prepare_record_for_write(record, record_name, n_channels)
     for field in forms.values():
         if field != selected_field:
             setattr(writable, field, None)
