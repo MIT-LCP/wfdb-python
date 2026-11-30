@@ -43,6 +43,62 @@ def test_physical_round_trip(tmp_path):
     assert source.d_signal is None
 
 
+def test_physical_record_built_in_code(tmp_path):
+    """The new writer fills calibration and header defaults when needed."""
+    source = wfdb.Record(
+        record_name="x",
+        fs=100,
+        n_sig=1,
+        sig_len=3,
+        sig_name=["I"],
+        units=["mV"],
+        p_signal=np.array([[0.0], [0.1], [0.2]]),
+    )
+    path = tmp_path / "x"
+    wfdb.write_record(path, source)
+    result = wfdb.read_record(path)
+    np.testing.assert_allclose(result.p_signal, source.p_signal, atol=0.01, rtol=0)
+    assert source.fmt is None
+    assert source.adc_gain is None
+    assert source.baseline is None
+    assert source.file_name is None
+
+
+def test_physical_record_with_calibration_gets_header_defaults(tmp_path):
+    """A manually calibrated record does not need every header field filled."""
+    source = wfdb.Record(
+        record_name="x",
+        fs=100,
+        n_sig=1,
+        sig_len=3,
+        sig_name=["I"],
+        units=["mV"],
+        fmt=["16"],
+        adc_gain=[200.0],
+        baseline=[0],
+        p_signal=np.array([[0.0], [0.1], [0.2]]),
+    )
+    path = tmp_path / "x"
+    wfdb.write_record(path, source)
+    result = wfdb.read_record(path)
+    np.testing.assert_array_equal(result.p_signal, source.p_signal)
+    assert source.block_size is None
+
+
+def test_source_byte_offset_is_not_written_to_new_file(tmp_path):
+    """A copied signal file starts at byte zero regardless of its source offset."""
+    source = wfdb.read_record("sample-data/a103l", kind="digital", stop=100)
+    assert source.byte_offset is not None
+    path = tmp_path / "copy"
+    wfdb.write_record(path, source)
+    result = wfdb.read_record(path, kind="digital")
+    np.testing.assert_array_equal(result.d_signal, source.d_signal)
+    assert result.byte_offset is None or all(
+        offset in (None, 0) for offset in result.byte_offset
+    )
+    assert source.byte_offset is not None
+
+
 def test_expanded_digital_round_trip_preserves_file_groups(tmp_path):
     """Expanded samples and multiple source signal files retain their grouping."""
     source = wfdb.read_record(
@@ -164,3 +220,19 @@ def test_missing_or_mismatched_values(tmp_path):
     source.d_signal = None
     with pytest.raises(ValueError, match="No loaded signal values"):
         wfdb.write_record(tmp_path / "copy", source)
+
+
+def test_digital_values_require_calibration(tmp_path):
+    """Digital samples need a format, gain, and baseline for a valid header."""
+    source = wfdb.Record(
+        fs=100,
+        n_sig=1,
+        sig_len=3,
+        sig_name=["I"],
+        units=["mV"],
+        d_signal=np.array([[0], [1], [2]], dtype=np.int16),
+    )
+    with pytest.raises(
+        ValueError, match="Digital values require fmt, adc_gain, baseline"
+    ):
+        wfdb.write_record(tmp_path / "x", source)

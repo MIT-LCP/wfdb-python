@@ -4239,6 +4239,32 @@ def _get_wanted_channels(wanted_sig_names, record_sig_names, pad=False):
 # ------------------- /Reading Records -------------------#
 
 
+def _destination_file_names(file_names, name: str, n_signals: int) -> list[str]:
+    """Keep signal file groups while assigning names at the destination."""
+    if file_names is None:
+        return [f"{name}.dat"] * n_signals
+    groups = list(dict.fromkeys(file for file in file_names if file != "~"))
+    if len(groups) == 1:
+        renamed = {groups[0]: f"{name}.dat"}
+    else:
+        renamed = {file: f"{name}_{index}.dat" for index, file in enumerate(groups)}
+    return ["~" if file == "~" else renamed[file] for file in file_names]
+
+
+def _prepare_record_for_write(record: Record, name: str) -> Record:
+    """Copy a record's metadata and assign destination file names."""
+    writable = copy.copy(record)
+    for field, value in vars(record).items():
+        if isinstance(value, list):
+            setattr(writable, field, value.copy())
+    writable.record_name = name
+    writable.file_name = _destination_file_names(
+        writable.file_name, name, writable.n_sig
+    )
+    writable.byte_offset = None
+    return writable
+
+
 def write_record(
     path: str | os.PathLike[str],
     record: Record,
@@ -4274,7 +4300,10 @@ def write_record(
     -----
     Digital values are written directly. Physical values are converted to
     digital samples and may differ after reading because of quantization.
-    This function does not promise byte-for-byte reproduction of source files.
+    Missing calibration and header defaults are calculated for physical values.
+    Digital values require ``fmt``, ``adc_gain``, and ``baseline``. Source
+    byte offsets are not copied to the new file. This function does not promise
+    byte-for-byte reproduction of source files.
 
     """
     if isinstance(record, MultiRecord):
@@ -4303,7 +4332,7 @@ def write_record(
         raise ValueError("No loaded signal values match kind and layout")
     if len(available) > 1:
         raise ValueError("Multiple signal forms are loaded; specify kind and/or layout")
-    (_, selected_layout), selected_field = available[0]
+    (selected_kind, selected_layout), selected_field = available[0]
 
     path = os.fspath(path)
     archive_path = path if is_archive_path(path) else None
@@ -4315,32 +4344,34 @@ def write_record(
         raise ValueError("path must be a record stem without a file extension")
     check_cloud_write(write_dir, archive_path)
 
-    writable = copy.copy(record)
-    for field, value in vars(record).items():
-        if isinstance(value, list):
-            setattr(writable, field, value.copy())
-    writable.record_name = record_name
+    writable = _prepare_record_for_write(record, record_name)
     for field in forms.values():
         if field != selected_field:
             setattr(writable, field, None)
 
-    if writable.file_name is None:
-        writable.file_name = [f"{record_name}.dat"] * writable.n_sig
-    else:
-        source_files = list(
-            dict.fromkeys(name for name in writable.file_name if name != "~")
-        )
-        destinations = {
-            name: (
-                f"{record_name}.dat"
-                if len(source_files) == 1
-                else f"{record_name}_{i}.dat"
-            )
-            for i, name in enumerate(source_files)
-        }
-        writable.file_name = [
-            destinations.get(name, name) for name in writable.file_name
+    if selected_kind == "physical":
+        if writable.fmt is None and (
+            writable.adc_gain is not None or writable.baseline is not None
+        ):
+            raise ValueError("fmt is required when adc_gain or baseline is set")
+        if (writable.adc_gain is None) != (writable.baseline is None):
+            raise ValueError("adc_gain and baseline must be provided together")
+    elif selected_kind == "digital":
+        missing = [
+            field
+            for field in ("fmt", "adc_gain", "baseline")
+            if getattr(writable, field) is None
         ]
+        if missing:
+            raise ValueError(
+                "Digital values require " + ", ".join(missing) + " to write"
+            )
+    if getattr(writable, "source_segments", None) is None:
+        writable.set_d_features(
+            do_adc=selected_kind == "physical",
+            expanded=selected_layout == "expanded",
+        )
+    writable.set_defaults()
 
     writable.wrsamp(
         expanded=selected_layout == "expanded",

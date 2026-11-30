@@ -182,27 +182,14 @@ class SignalRead:
         elif name.lower().endswith((".hea", ".dat")):
             raise ValueError("path must be a record stem, not a .hea or .dat file")
 
-        record = self.to_legacy_record()
-        record.record_name = name
-        record.file_name = _destination_file_names(record.file_name, name, record.n_sig)
-        record.byte_offset = None
+        from wfdb.io.record import _prepare_record_for_write
+
+        record = _prepare_record_for_write(self.to_legacy_record(), name)
         expanded = isinstance(self.signals, ExpandedSignals)
         if archive:
             record.wrsamp(expanded=expanded, wfdb_archive=destination)
         else:
             record.wrsamp(expanded=expanded, write_dir=directory)
-
-
-def _destination_file_names(file_names, name: str, n_signals: int) -> list[str]:
-    """Keep signal file groups while assigning names at the destination."""
-    if file_names is None:
-        return [f"{name}.dat"] * n_signals
-    groups = list(dict.fromkeys(file for file in file_names if file != "~"))
-    if len(groups) == 1:
-        renamed = {groups[0]: f"{name}.dat"}
-    else:
-        renamed = {file: f"{name}_{index}.dat" for index, file in enumerate(groups)}
-    return ["~" if file == "~" else renamed[file] for file in file_names]
 
 
 def _copy_signal_arrays(signals, dtype=None):
