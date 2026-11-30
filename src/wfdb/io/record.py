@@ -4521,7 +4521,7 @@ def _destination_file_names(file_names, name: str, n_signals: int) -> list[str]:
 
 
 def _validate_record_write_channels(record: Record, field: str, layout: str) -> int:
-    """Check and return the selected signal array's channel count."""
+    """Check retained channel metadata against the selected signal array."""
     values = getattr(record, field)
     if layout == "uniform":
         if not isinstance(values, np.ndarray) or values.ndim != 2:
@@ -4532,35 +4532,51 @@ def _validate_record_write_channels(record: Record, field: str, layout: str) -> 
             raise ValueError(f"{field} must be a sequence of channel arrays")
         n_channels = len(values)
 
+    mismatches = []
     if record.n_sig is not None:
         if isinstance(record.n_sig, (bool, np.bool_)):
-            raise ValueError("n_sig must be a non-negative integer")
+            raise TypeError("n_sig must be an integer")
         try:
             declared = operator.index(record.n_sig)
         except TypeError as error:
-            raise ValueError("n_sig must be a non-negative integer") from error
+            raise TypeError("n_sig must be an integer") from error
         if declared < 0:
             raise ValueError("n_sig must be a non-negative integer")
         if declared != n_channels:
-            raise ValueError(
-                f"n_sig={declared} does not match {field} channel count {n_channels}"
-            )
+            mismatches.append(f"n_sig={declared}")
 
     for name in _header.SIGNAL_SPECS.index:
+        # The writer regenerates these fields from the selected signal values
+        # or clears them before writing the destination header.
+        if name in ("byte_offset", "init_value", "checksum"):
+            continue
         item = getattr(record, name)
         if item is None:
             continue
+        if name == "skew" and getattr(record, "_applied_skew", None) is not None:
+            try:
+                if list(item) == record._applied_skew:
+                    continue
+            except TypeError:
+                pass
+        if isinstance(item, (str, bytes)):
+            mismatches.append(f"{name} is not a per-channel sequence")
+            continue
         try:
             count = len(item)
-        except TypeError as error:
-            raise ValueError(f"{name} must have one value per channel") from error
-        if isinstance(item, (str, bytes)):
-            raise ValueError(f"{name} must have one value per channel")
+        except TypeError:
+            mismatches.append(f"{name} is not a per-channel sequence")
+            continue
         if count != n_channels:
-            raise ValueError(
-                f"{name} length {count} does not match {field} "
-                f"channel count {n_channels}"
-            )
+            mismatches.append(f"{name} length {count}")
+
+    if mismatches:
+        raise ValueError(
+            f"{field} channel count {n_channels} disagrees with: "
+            + ", ".join(mismatches)
+            + ". For a channel subset, use read_record(..., channels=[...]) "
+            "or update n_sig and per-channel fields together."
+        )
 
     return n_channels
 
@@ -4622,10 +4638,12 @@ def write_record(
     Digital values require ``fmt``, ``adc_gain``, and ``baseline``. Source
     byte offsets are not copied to the new file. This function does not promise
     byte-for-byte reproduction of source files. If ``n_sig`` is set, it must
-    match the selected signal array's channel count. Supplied per-channel
-    header fields must have that same number of entries. Mismatches raise
-    ``ValueError`` before any files are written. If ``n_sig`` is unset, the
-    writer derives it from the selected array on a copy of the record.
+    match the selected signal array's channel count. Retained per-channel
+    header fields must have that same number of entries. A ``ValueError``
+    lists all mismatches before any files are written. ``byte_offset`` is
+    cleared, and ``init_value`` and ``checksum`` are regenerated, so their
+    input lengths are not checked. If ``n_sig`` is unset, the writer derives
+    it from the selected array on a copy of the record.
 
     """
     if isinstance(record, MultiRecord):
