@@ -247,7 +247,11 @@ class BaseRecord:
         `s3fs`, `gcsfs`, `adlfs`). `physionet://` URIs read from PhysioNet,
         including restricted databases after `physionet login`.
     n_sig : int, optional
-        Total number of signals.
+        Declared number of signal channels. Editing it does not resize loaded
+        arrays or per-channel fields; record writers check the relevant counts.
+    n_signals : int, optional
+        Readable alias for ``n_sig``. Both names use the same stored value. The
+        new name requires a non-negative integer or ``None`` on assignment.
     fs : int, float, optional
         The sampling frequency of the record.
     counter_freq : float, optional
@@ -288,14 +292,20 @@ class BaseRecord:
         sig_name=None,
         *,
         signal_names=None,
+        n_signals=None,
     ):
         if signal_names is not None:
             if sig_name is not None:
                 raise TypeError("cannot specify both sig_name and signal_names")
             sig_name = signal_names
+        if n_signals is not None:
+            if n_sig is not None:
+                raise TypeError("cannot specify both n_sig and n_signals")
 
         self.record_name = record_name
         self.n_sig = n_sig
+        if n_signals is not None:
+            self.n_signals = n_signals
         self.fs = fs
         self.counter_freq = counter_freq
         self.base_counter = base_counter
@@ -320,6 +330,26 @@ class BaseRecord:
     @signal_names.setter
     def signal_names(self, value):
         self.sig_name = value
+
+    @property
+    def n_signals(self):
+        """Return the declared channel count, also available as ``n_sig``."""
+        return self.n_sig
+
+    @n_signals.setter
+    def n_signals(self, value):
+        if value is None:
+            self.n_sig = None
+            return
+        if isinstance(value, (bool, np.bool_)):
+            raise TypeError("n_signals must be a non-negative integer")
+        try:
+            count = operator.index(value)
+        except TypeError as error:
+            raise TypeError("n_signals must be a non-negative integer") from error
+        if count < 0:
+            raise ValueError("n_signals must be a non-negative integer")
+        self.n_sig = count
 
     def __getstate__(self):
         """Serialize records without private read provenance."""
@@ -876,7 +906,9 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
         `s3fs`, `gcsfs`, `adlfs`). `physionet://` URIs read from PhysioNet,
         including restricted databases after `physionet login`.
     n_sig : int, optional
-        Total number of signals.
+        Declared number of signal channels.
+    n_signals : int, optional
+        Readable alias for ``n_sig``.
     fs : float, optional
         The sampling frequency of the record.
     counter_freq : float, optional
@@ -979,6 +1011,7 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
         source_segments=None,
         *,
         signal_names=None,
+        n_signals=None,
     ):
         # Note the lack of the 'n_seg' field. Single segment records cannot
         # have this field. Even n_seg = 1 makes the header a multi-segment
@@ -996,6 +1029,7 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
             comments=comments,
             sig_name=sig_name,
             signal_names=signal_names,
+            n_signals=n_signals,
         )
 
         self.p_signal = p_signal
@@ -1628,7 +1662,9 @@ class MultiRecord(BaseRecord, _header.MultiHeaderMixin):
         `s3fs`, `gcsfs`, `adlfs`). `physionet://` URIs read from PhysioNet,
         including restricted databases after `physionet login`.
     n_sig : int, optional
-        Total number of signals.
+        Declared number of signal channels.
+    n_signals : int, optional
+        Readable alias for ``n_sig``.
     fs : int, float, optional
         The sampling frequency of the record.
     counter_freq : float, optional
@@ -1686,6 +1722,7 @@ class MultiRecord(BaseRecord, _header.MultiHeaderMixin):
         sig_segments=None,
         *,
         signal_names=None,
+        n_signals=None,
     ):
         super().__init__(
             record_name=record_name,
@@ -1700,6 +1737,7 @@ class MultiRecord(BaseRecord, _header.MultiHeaderMixin):
             comments=comments,
             sig_name=sig_name,
             signal_names=signal_names,
+            n_signals=n_signals,
         )
 
         self.layout = layout
@@ -1851,6 +1889,23 @@ class MultiRecord(BaseRecord, _header.MultiHeaderMixin):
 
         if len(self.seg_len) != self.n_seg:
             raise ValueError("Length of seg_len must match the 'n_seg' field")
+
+        if self.layout == "variable":
+            # The zero-length layout header defines the master channel set.
+            layout_segment = self.segments[0] if self.segments else None
+            if layout_segment is not None and layout_segment.n_sig != self.n_sig:
+                raise ValueError(
+                    "n_sig (n_signals) must match the layout segment's channel count "
+                    f"({layout_segment.n_sig})"
+                )
+        else:
+            # Fixed-layout segments all use the master header's channels.
+            for seg_num, segment in enumerate(self.segments):
+                if segment is not None and segment.n_sig != self.n_sig:
+                    raise ValueError(
+                        "n_sig (n_signals) must match the channel count of fixed-layout "
+                        f"segment {seg_num} ({segment.n_sig})"
+                    )
 
         for seg_num, segment in enumerate(self.segments):
             # Empty segments ('~') have no Record to check
