@@ -1012,10 +1012,12 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
         Records flattened from multi-segment records are prepared for writing
         on a copy, leaving this object unchanged. Channels without a known
         format, or with incompatible formats sharing a file, use format 32.
-        This can increase the output file size. Missing samples use that
-        format's digital missing marker; channels with no samples have
-        placeholder gain and baseline values. If the source segments have
-        conflicting units, set `units` explicitly first.
+        Existing digital values remain authoritative when this changes the
+        format; physical values are used to calculate calibration only when
+        digital values are absent. This can increase the output file size.
+        Missing samples use that format's digital missing marker; channels
+        with no samples have placeholder gain and baseline values. If the
+        source segments have conflicting units, set `units` explicitly first.
 
         Parameters
         ----------
@@ -1164,7 +1166,11 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
             value is not None for value in self.baseline
         )
 
-        if self.p_signal is not None or self.e_p_signal is not None:
+        digital = self.e_d_signal if expanded else self.d_signal
+        physical = self.e_p_signal if expanded else self.p_signal
+        if digital is None:
+            if physical is None:
+                raise ValueError("No signal values are available for this layout")
             if not (
                 formats_complete
                 and not formats_share_files
