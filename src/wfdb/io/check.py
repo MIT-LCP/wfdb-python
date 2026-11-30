@@ -119,7 +119,8 @@ def check_record(record_name):
     """Check one local WFDB record and return its problems.
 
     The header is parsed with the normal WFDB reader. The check verifies
-    record and segment names, fixed-layout signals, referenced files, the
+    record and segment names, multi-segment channel counts, fixed-layout
+    signals, referenced files, the
     minimum size of uncompressed signal files, and the first signal frame.
     It does not scan all samples or annotations. Both ordinary records and
     ``.wfdb`` archives use the same checks.
@@ -402,13 +403,38 @@ def _check_segments(source, name, header, issues, checked, active):
         )
 
     reference_signals = None
-    for segment, segment_len in zip(header.seg_name, header.seg_len):
+    reported_master_count = False
+    for index, (segment, segment_len) in enumerate(
+        zip(header.seg_name, header.seg_len)
+    ):
         if segment == "~":
             continue
         child = _check_record(
             source, segment, issues, checked, active, segment_len, is_segment=True
         )
-        if child is None or isinstance(child, MultiRecord) or header.layout != "fixed":
+        if child is None or isinstance(child, MultiRecord):
+            continue
+
+        defines_master_channels = header.layout == "fixed" or (
+            header.layout == "variable" and index == 0
+        )
+        if (
+            defines_master_channels
+            and child.n_sig != header.n_sig
+            and not reported_master_count
+        ):
+            role = "layout header" if header.layout == "variable" else "segment"
+            issues.append(
+                source.issue(
+                    name,
+                    "segment_channels",
+                    f"Master header declares {header.n_sig} channels; "
+                    f"{role} {segment!r} declares {child.n_sig}",
+                )
+            )
+            reported_master_count = True
+
+        if header.layout != "fixed":
             continue
         signals = (child.n_sig, tuple(child.sig_name or []))
         if reference_signals is None:
