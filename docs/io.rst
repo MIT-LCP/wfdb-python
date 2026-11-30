@@ -718,4 +718,6 @@ names remain available.
 ``download_records`` selects all records and no annotations by default. Pass
 ``annotators="all"`` to include every annotation type, or a list such as
 ``annotators=["atr"]`` to choose one. An empty ``records`` sequence downloads
-nothing.
+nothing. It returns paths to the selected files after the download completes.
+Listing every record in a deeply nested database may require many requests;
+the folder listings run concurrently with at most eight requests at a time.

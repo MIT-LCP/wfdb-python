@@ -3,6 +3,7 @@ import multiprocessing.dummy
 import os
 import posixpath
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import fsspec
 import numpy as np
@@ -403,27 +404,42 @@ def list_records(database: str, *, version: str | None = None) -> list[str]:
     -----
     This lists WFDB records, not all files in a PhysioNet project. Use the
     ``physionet`` package for general project discovery.
+    Nested databases may have many ``RECORDS`` files, so listing all records
+    can take a long time and make many requests. Sibling folders are read
+    concurrently with at most eight requests at a time.
 
     """
     root = _versioned_database_dir(database, version)
     names = []
 
-    def collect(directory, prefix):
-        for name in get_record_list(directory):
-            if name.endswith("/"):
-                folder = name.rstrip("/")
-                if not folder or any(
-                    part in ("", ".", "..") for part in folder.split("/")
-                ):
-                    raise ValueError(f"Invalid RECORDS folder entry: {name!r}")
-                collect(
-                    posixpath.join(directory, folder),
-                    posixpath.join(prefix, folder),
-                )
-            else:
-                names.append(posixpath.join(prefix, name))
+    def collect(directory, prefix, entries):
+        # Keep at most one batch of sibling requests pending at each level.
+        # Iterating in the original order keeps the result deterministic.
+        for offset in range(0, len(entries), 8):
+            batch = entries[offset : offset + 8]
+            folders = {}
+            for index, name in enumerate(batch):
+                if name.endswith("/"):
+                    folder = name.rstrip("/")
+                    if not folder or any(
+                        part in ("", ".", "..") for part in folder.split("/")
+                    ):
+                        raise ValueError(f"Invalid RECORDS folder entry: {name!r}")
+                    child = posixpath.join(directory, folder)
+                    folders[index] = (
+                        folder,
+                        child,
+                        pool.submit(get_record_list, child),
+                    )
+            for index, name in enumerate(batch):
+                if index in folders:
+                    folder, child, future = folders[index]
+                    collect(child, posixpath.join(prefix, folder), future.result())
+                else:
+                    names.append(posixpath.join(prefix, name))
 
-    collect(root, "")
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        collect(root, "", get_record_list(root))
     return names
 
 

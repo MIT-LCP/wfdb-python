@@ -12,6 +12,7 @@ import typing
 import warnings
 from collections.abc import Sequence
 from dataclasses import replace
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -4638,6 +4639,7 @@ def dl_database(
     overwrite=False,
     version=None,
     verbose=True,
+    _return_files=False,
 ):
     """Download WFDB record (and optionally annotation) files from a PhysioNet database.
 
@@ -4788,7 +4790,7 @@ def dl_database(
         )
         if verbose:
             print("Finished downloading files")
-        return
+        return all_files if _return_files else None
 
     dl_inputs = [
         (
@@ -4814,6 +4816,7 @@ def dl_database(
         pool.map(download.dl_pn_file, dl_inputs)
     if verbose:
         print("Finished downloading files")
+    return all_files if _return_files else None
 
 
 def download_records(
@@ -4826,7 +4829,7 @@ def download_records(
     keep_subdirs: bool = True,
     overwrite: bool = False,
     verbose: bool = False,
-) -> None:
+) -> list[Path]:
     """Download WFDB records and annotations from a PhysioNet database.
 
     This selects record headers, their referenced signal and segment files,
@@ -4846,7 +4849,8 @@ def download_records(
         Database version. If None, use the latest version.
     records : sequence of str or str, optional
         Record names to download. A string names one record; ``"all"``
-        selects all names in ``RECORDS``. Defaults to ``"all"``.
+        selects all names in ``RECORDS``. Folder names ending in ``/`` are
+        expanded recursively. Defaults to ``"all"``.
     annotators : sequence of str, str, or None, optional
         Annotation extensions to download. None (the default) skips
         annotations; ``"all"`` selects every extension in ``ANNOTATORS``.
@@ -4860,7 +4864,10 @@ def download_records(
 
     Returns
     -------
-    None
+    list of pathlib.Path
+        Absolute paths of the selected files, including files that were
+        already present and checked. The list is empty if no records were
+        selected. Files appear once, in selection order.
 
     """
     if isinstance(records, str):
@@ -4886,14 +4893,34 @@ def download_records(
     else:
         raise TypeError("annotators must be a string or sequence of strings")
     if not records:
-        return
-    dl_database(
+        return []
+    expanded_records = []
+    for name in records:
+        if name.endswith("/"):
+            folder = name.rstrip("/")
+            nested = download.list_records(
+                posixpath.join(database, folder), version=version
+            )
+            expanded_records.extend(posixpath.join(folder, item) for item in nested)
+        else:
+            expanded_records.append(name)
+    if not expanded_records:
+        return []
+    selected_files = dl_database(
         database,
         os.fspath(destination),
-        records=records,
+        records=list(dict.fromkeys(expanded_records)),
         annotators=annotators,
         keep_subdirs=keep_subdirs,
         overwrite=overwrite,
         version=version,
         verbose=verbose,
+        _return_files=True,
+    )
+    output_dir = Path(destination).resolve()
+    return list(
+        dict.fromkeys(
+            output_dir / (name if keep_subdirs else posixpath.basename(name))
+            for name in selected_files
+        )
     )
