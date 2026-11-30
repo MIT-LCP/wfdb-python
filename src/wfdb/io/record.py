@@ -227,6 +227,21 @@ class _SegmentReadSelection(typing.NamedTuple):
     channels: tuple[int, ...]
 
 
+def _validated_count(value, name):
+    """Validate a count assigned through a readable record alias."""
+    if value is None:
+        return None
+    if isinstance(value, (bool, np.bool_)):
+        raise TypeError(f"{name} must be a non-negative integer")
+    try:
+        count = operator.index(value)
+    except TypeError as error:
+        raise TypeError(f"{name} must be a non-negative integer") from error
+    if count < 0:
+        raise ValueError(f"{name} must be a non-negative integer")
+    return count
+
+
 class BaseRecord:
     """The base WFDB class extended by the Record and MultiRecord classes.
 
@@ -259,7 +274,11 @@ class BaseRecord:
     base_counter : float, optional
         The counter used at the start of the file.
     sig_len : int, optional
-        The total length of the signal.
+        The number of base sample frames in the current record view.
+    n_frames : int, optional
+        Readable alias for ``sig_len``. Expanded channels may contain more
+        than one sample per frame. The new name requires a non-negative
+        integer or ``None`` on assignment.
     base_time : datetime.time, optional
         The time of day at the beginning of the record.
     base_date : datetime.date, optional
@@ -293,6 +312,7 @@ class BaseRecord:
         *,
         signal_names=None,
         n_signals=None,
+        n_frames=None,
     ):
         if signal_names is not None:
             if sig_name is not None:
@@ -301,6 +321,8 @@ class BaseRecord:
         if n_signals is not None:
             if n_sig is not None:
                 raise TypeError("cannot specify both n_sig and n_signals")
+        if n_frames is not None and sig_len is not None:
+            raise TypeError("cannot specify both sig_len and n_frames")
 
         self.record_name = record_name
         self.n_sig = n_sig
@@ -310,6 +332,8 @@ class BaseRecord:
         self.counter_freq = counter_freq
         self.base_counter = base_counter
         self.sig_len = sig_len
+        if n_frames is not None:
+            self.n_frames = n_frames
         if base_datetime is not None:
             if base_time is not None:
                 raise TypeError("cannot specify both base_time and base_datetime")
@@ -338,18 +362,16 @@ class BaseRecord:
 
     @n_signals.setter
     def n_signals(self, value):
-        if value is None:
-            self.n_sig = None
-            return
-        if isinstance(value, (bool, np.bool_)):
-            raise TypeError("n_signals must be a non-negative integer")
-        try:
-            count = operator.index(value)
-        except TypeError as error:
-            raise TypeError("n_signals must be a non-negative integer") from error
-        if count < 0:
-            raise ValueError("n_signals must be a non-negative integer")
-        self.n_sig = count
+        self.n_sig = _validated_count(value, "n_signals")
+
+    @property
+    def n_frames(self):
+        """Return the base frame count, also available as ``sig_len``."""
+        return self.sig_len
+
+    @n_frames.setter
+    def n_frames(self, value):
+        self.sig_len = _validated_count(value, "n_frames")
 
     def __getstate__(self):
         """Serialize records without private read provenance."""
@@ -916,7 +938,9 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
     base_counter : float, optional
         The counter used at the start of the file.
     sig_len : int, optional
-        The total length of the signal.
+        The number of base sample frames in the current record view.
+    n_frames : int, optional
+        Readable alias for ``sig_len``.
     base_time : datetime.time, optional
         The time of day at the beginning of the record.
     base_date : datetime.date, optional
@@ -1012,6 +1036,7 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
         *,
         signal_names=None,
         n_signals=None,
+        n_frames=None,
     ):
         # Note the lack of the 'n_seg' field. Single segment records cannot
         # have this field. Even n_seg = 1 makes the header a multi-segment
@@ -1030,6 +1055,7 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
             sig_name=sig_name,
             signal_names=signal_names,
             n_signals=n_signals,
+            n_frames=n_frames,
         )
 
         self.p_signal = p_signal
@@ -1672,7 +1698,9 @@ class MultiRecord(BaseRecord, _header.MultiHeaderMixin):
     base_counter : float, optional
         The counter used at the start of the file.
     sig_len : int, optional
-        The total length of the signal.
+        The total number of base sample frames across the segments.
+    n_frames : int, optional
+        Readable alias for ``sig_len``.
     base_time : datetime.time, optional
         The time of day at the beginning of the record.
     base_date : datetime.date, optional
@@ -1723,6 +1751,7 @@ class MultiRecord(BaseRecord, _header.MultiHeaderMixin):
         *,
         signal_names=None,
         n_signals=None,
+        n_frames=None,
     ):
         super().__init__(
             record_name=record_name,
@@ -1738,6 +1767,7 @@ class MultiRecord(BaseRecord, _header.MultiHeaderMixin):
             sig_name=sig_name,
             signal_names=signal_names,
             n_signals=n_signals,
+            n_frames=n_frames,
         )
 
         self.layout = layout
@@ -4659,6 +4689,42 @@ def _validate_record_write_channels(
     return n_channels
 
 
+def _validate_record_write_frames(record: Record, field: str, layout: str) -> None:
+    """Check a declared frame count before the writer recalculates it."""
+    if record.sig_len is None:
+        return
+    if isinstance(record.sig_len, (bool, np.bool_)):
+        raise TypeError("sig_len (n_frames) must be an integer")
+    try:
+        declared = operator.index(record.sig_len)
+    except TypeError as error:
+        raise TypeError("sig_len (n_frames) must be an integer") from error
+    if declared < 0:
+        raise ValueError("sig_len (n_frames) must be a non-negative integer")
+
+    values = getattr(record, field)
+    if layout == "uniform":
+        observed = values.shape[0]
+        if observed != declared:
+            raise ValueError(
+                f"sig_len (n_frames) is {declared}, but {field} has {observed} frames"
+            )
+        return
+
+    if record.samps_per_frame is None:
+        return  # Existing expanded-signal validation reports the missing field.
+    for channel, (array, samples_per_frame) in enumerate(
+        zip(values, record.samps_per_frame)
+    ):
+        expected = declared * (1 if samples_per_frame is None else samples_per_frame)
+        if len(array) != expected:
+            raise ValueError(
+                f"sig_len (n_frames) is {declared}, but {field}[{channel}] has "
+                f"{len(array)} samples; expected {expected} for "
+                f"samps_per_frame={samples_per_frame}"
+            )
+
+
 def _prepare_record_for_write(
     record: Record, name: str, n_channels: int | None = None
 ) -> Record:
@@ -4721,7 +4787,9 @@ def write_record(
     lists all mismatches before any files are written. ``byte_offset`` is
     cleared, and ``init_value`` and ``checksum`` are regenerated, so their
     input lengths are not checked. If ``n_sig`` is unset, the writer derives
-    it from the selected array on a copy of the record.
+    it from the selected array on a copy of the record. If ``sig_len`` is set,
+    it must match the selected values' frame count; otherwise, the writer
+    derives it from those values.
 
     """
     if isinstance(record, MultiRecord):
@@ -4765,6 +4833,7 @@ def write_record(
     n_channels = _validate_record_write_channels(
         record, selected_field, selected_layout
     )
+    _validate_record_write_frames(record, selected_field, selected_layout)
     writable = _prepare_record_for_write(record, record_name, n_channels)
     for field in forms.values():
         if field != selected_field:
