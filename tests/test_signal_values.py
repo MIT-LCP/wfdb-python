@@ -228,7 +228,7 @@ def test_invalid_modes():
         wfdb.read_signal_values("missing", layout="uniform", kind="other")
     with pytest.raises(ValueError, match="layout"):
         wfdb.read_signal_values("missing", layout="other")
-    with pytest.raises(ValueError, match="No signal values"):
+    with pytest.raises(ValueError, match="channels must not be empty"):
         wfdb.read_signal_values("sample-data/100", layout="uniform", channels=[])
     with pytest.raises(TypeError, match="required keyword-only argument: 'layout'"):
         wfdb.read_signal_values("sample-data/100")

@@ -51,6 +51,17 @@ def test_signal_header_keeps_source_skew():
     assert [signal.skew for signal in header.signals] == [None, 3]
 
 
+def test_header_filename_is_accepted():
+    """Header readers accept complete filenames without loading data files."""
+    assert wfdb.read_header("sample-data/100.hea") == wfdb.read_header(
+        "sample-data/100"
+    )
+    path = "sample-data/multi-segment/041s/041s"
+    assert wfdb.read_multi_segment_headers(path + ".hea") == (
+        wfdb.read_multi_segment_headers(path)
+    )
+
+
 def test_read_header_needs_no_signal_file(tmp_path):
     """Reading metadata does not open the data file named in the header."""
     path = Path(tmp_path) / "100"

@@ -2384,6 +2384,16 @@ def _resolve_pn_dir(record_name, pn_dir):
     return record_name, pn_dir
 
 
+def _normalize_header_filename(path: str | os.PathLike[str]) -> str:
+    """Accept a WFDB header filename as well as its record stem."""
+    path = os.fspath(path)
+    if path.endswith(".hea"):
+        return path[:-4]
+    if path.endswith(".dat"):
+        raise ValueError("path must be a record stem or .hea file, not a .dat file")
+    return path
+
+
 def read_header(
     path: str | os.PathLike[str],
     *,
@@ -2405,8 +2415,8 @@ def read_header(
     ----------
     path : str or os.PathLike
         Local record path or supported cloud or ``physionet://`` URI, without
-        the ``.hea`` extension. A local ``.wfdb`` archive path is also
-        accepted.
+        the ``.hea`` extension, or a complete ``.hea`` filename. A local
+        ``.wfdb`` archive path is also accepted.
     pn_dir : str, optional
         PhysioNet database directory, as for ``rdheader``. An explicit
         ``physionet://`` URI is preferred for new code.
@@ -2430,6 +2440,7 @@ def read_header(
     'MLII'
 
     """
+    path = _normalize_header_filename(path)
     if segment is not None:
         if not is_archive_path(path):
             raise ValueError("segment requires a local .wfdb archive path")
@@ -2454,8 +2465,9 @@ def read_multi_segment_headers(
     Parameters
     ----------
     path : str or os.PathLike
-        Local record path, supported cloud or ``physionet://`` URI, or local
-        ``.wfdb`` archive path, as for ``read_header``.
+        Local record path or ``.hea`` filename, supported cloud or
+        ``physionet://`` URI, or local ``.wfdb`` archive path, as for
+        ``read_header``.
     pn_dir : str, optional
         PhysioNet database directory, as for ``read_header``.
 
@@ -2474,6 +2486,7 @@ def read_multi_segment_headers(
         has no layout header.
 
     """
+    path = _normalize_header_filename(path)
     main = read_header(path, pn_dir=pn_dir)
     if not isinstance(main, MultiSegmentHeader):
         raise ValueError(f"{path!s} is not a multi-segment record")
@@ -2972,6 +2985,41 @@ def rdrecord(
     ...                        sampto=900, channels=[0, 1])
 
     """
+    return _read_record_with_channel_policy(
+        record_name=record_name,
+        sampfrom=sampfrom,
+        sampto=sampto,
+        channels=channels,
+        physical=physical,
+        pn_dir=pn_dir,
+        m2s=m2s,
+        smooth_frames=smooth_frames,
+        ignore_skew=ignore_skew,
+        return_res=return_res,
+        force_channels=force_channels,
+        channel_names=channel_names,
+        warn_empty=warn_empty,
+        missing_channels="legacy",
+    )
+
+
+def _read_record_with_channel_policy(
+    record_name,
+    sampfrom,
+    sampto,
+    channels,
+    physical,
+    pn_dir,
+    m2s,
+    smooth_frames,
+    ignore_skew,
+    return_res,
+    force_channels,
+    channel_names,
+    warn_empty,
+    missing_channels,
+):
+    """Read a record with the requested unknown-channel-name policy."""
     if is_archive_path(record_name):
         _check_archive_read_args(record_name, pn_dir)
         archive = WFDBArchive(record_name, mode="r")
@@ -2994,6 +3042,7 @@ def rdrecord(
             channel_names=channel_names,
             warn_empty=warn_empty,
             wfdb_archive=wfdb_archive,
+            missing_channels=missing_channels,
         )
 
 
@@ -3002,7 +3051,7 @@ def read_record(
     *,
     start: int = 0,
     stop: int | None = None,
-    channels: list[int] | None = None,
+    channels: "Sequence[int] | np.ndarray | None" = None,
     kind: str = "physical",
     layout: str = "uniform",
     pn_dir: str | None = None,
@@ -3010,8 +3059,8 @@ def read_record(
     ignore_skew: bool = False,
     resolution: int = 64,
     force_channels: bool = True,
-    channel_names: list[str] | None = None,
-    warn_empty: bool = False,
+    channel_names: "Sequence[str] | np.ndarray | None" = None,
+    missing_channels: str = "error",
 ):
     """Read a WFDB record with explicit source, signal, and segment options.
 
@@ -3023,12 +3072,12 @@ def read_record(
     Parameters
     ----------
     path : str or os.PathLike
-        Local record stem, supported cloud or ``physionet://`` URI, or local
-        ``.wfdb`` archive path.
+        Local record stem or ``.hea`` filename, supported cloud or
+        ``physionet://`` URI, or local ``.wfdb`` archive path.
     start, stop : int, optional
         First and exclusive final sample frame to read.
-    channels : list of int, optional
-        Channel indices to read. ``channel_names`` takes precedence.
+    channels : sequence of int or 1D ndarray, optional
+        Channel indices to read. Cannot be combined with ``channel_names``.
     kind : {"physical", "digital"}, optional
         Load physical values into ``p_signal`` or ``e_p_signal``, or digital
         values into ``d_signal`` or ``e_d_signal``.
@@ -3049,10 +3098,15 @@ def read_record(
     force_channels : bool, optional
         Retain requested channels in variable-layout multi-segment records
         even when no selected segment contains them.
-    channel_names : list of str, optional
-        Channel names to read, taking precedence over ``channels``.
-    warn_empty : bool, optional
-        Warn when no requested channel is present.
+    channel_names : sequence of str or 1D ndarray, optional
+        Channel names to read. Cannot be combined with ``channels``.
+    missing_channels : {"error", "ignore"}, optional
+        What to do when a requested channel name is absent from the source
+        header. By default, raise ``ValueError`` and list missing names.
+        Set to ``"ignore"`` to skip them, as ``rdrecord`` does. A channel
+        listed in a variable-layout header is valid even if it is absent
+        from the selected segments. If no requested names remain, both modes
+        raise an error.
 
     Returns
     -------
@@ -3063,9 +3117,43 @@ def read_record(
 
     """
     _check_new_read_options(kind, layout, resolution, start, stop)
+    if channels is not None and channel_names is not None:
+        raise ValueError("channels and channel_names cannot be combined")
+    if missing_channels not in ("error", "ignore"):
+        raise ValueError("missing_channels must be 'error' or 'ignore'")
+    if channel_names is not None:
+        if (
+            not isinstance(channel_names, (Sequence, np.ndarray))
+            or isinstance(channel_names, (str, bytes))
+            or (isinstance(channel_names, np.ndarray) and channel_names.ndim != 1)
+            or any(not isinstance(name, str) for name in channel_names)
+        ):
+            raise TypeError("channel_names must be a sequence of strings")
+        if len(channel_names) == 0:
+            raise ValueError("channel_names must not be empty")
+        if len(set(channel_names)) != len(channel_names):
+            raise ValueError("channel_names must not contain duplicates")
+        channel_names = list(channel_names)
+    if channels is not None:
+        if (
+            not isinstance(channels, (Sequence, np.ndarray))
+            or isinstance(channels, (str, bytes))
+            or (isinstance(channels, np.ndarray) and channels.ndim != 1)
+            or any(
+                isinstance(channel, bool) or not hasattr(channel, "__index__")
+                for channel in channels
+            )
+        ):
+            raise TypeError("channels must be a sequence of integer indices")
+        if len(channels) == 0:
+            raise ValueError("channels must not be empty")
+        if len(set(operator.index(channel) for channel in channels)) != len(channels):
+            raise ValueError("channels must not contain duplicates")
+        channels = [operator.index(channel) for channel in channels]
+    path = _normalize_header_filename(path)
     try:
-        return rdrecord(
-            path,
+        return _read_record_with_channel_policy(
+            record_name=path,
             sampfrom=start,
             sampto=stop,
             channels=channels,
@@ -3077,7 +3165,8 @@ def read_record(
             return_res=resolution,
             force_channels=force_channels,
             channel_names=channel_names,
-            warn_empty=warn_empty,
+            warn_empty=False,
+            missing_channels=missing_channels,
         )
     except (TypeError, ValueError) as error:
         message = str(error)
@@ -3128,7 +3217,7 @@ def read_signal_values(
     resolution=64,
     force_channels=True,
     channel_names=None,
-    warn_empty=False,
+    missing_channels="error",
 ):
     """Read one explicit signal representation and its logical metadata.
 
@@ -3139,11 +3228,12 @@ def read_signal_values(
     Parameters
     ----------
     path : str
-        Record path, cloud URI, or local ``.wfdb`` archive path.
+        Record stem or ``.hea`` filename, cloud URI, or local ``.wfdb``
+        archive path.
     start, stop : int, optional
         First and exclusive final base frame to read.
-    channels : list of int, optional
-        Channel indices to read. ``channel_names`` takes precedence.
+    channels : sequence of int or 1D ndarray, optional
+        Channel indices to read. Cannot be combined with ``channel_names``.
     kind : {"physical", "digital"}, optional
         Return physical floating values or digital integer values.
     layout : {"uniform", "expanded"}
@@ -3157,10 +3247,11 @@ def read_signal_values(
         Numeric resolution, as for ``rdrecord``. Physical values cannot use 8.
     force_channels : bool, optional
         Retain requested channels in variable-layout multi-segment records.
-    channel_names : list of str, optional
-        Channel names to read, taking precedence over ``channels``.
-    warn_empty : bool, optional
-        Warn when no requested channel is present.
+    channel_names : sequence of str or 1D ndarray, optional
+        Channel names to read. Cannot be combined with ``channels``.
+    missing_channels : {"error", "ignore"}, optional
+        Raise for unknown channel names by default. Use ``"ignore"`` to skip
+        them, as ``rdrecord`` does.
 
     Returns
     -------
@@ -3183,7 +3274,7 @@ def read_signal_values(
         resolution=resolution,
         force_channels=force_channels,
         channel_names=channel_names,
-        warn_empty=warn_empty,
+        missing_channels=missing_channels,
     )
     return _from_record(record, kind, layout == "expanded")
 
@@ -3204,6 +3295,7 @@ def _rdrecord(
     warn_empty,
     wfdb_archive,
     header_cache=None,
+    missing_channels="legacy",
 ):
     """Read a WFDB record.
 
@@ -3273,10 +3365,22 @@ def _rdrecord(
                     header_cache,
                 )
 
+        if missing_channels == "error":
+            available = reference_record.sig_name or []
+            missing = list(
+                dict.fromkeys(name for name in channel_names if name not in available)
+            )
+            if missing:
+                raise ValueError(
+                    f"Unknown channel name(s): {missing!r}; "
+                    f"available channel names: {available!r}"
+                )
         channels = _get_wanted_channels(
             wanted_sig_names=channel_names,
             record_sig_names=reference_record.sig_name,
         )
+        if missing_channels == "ignore" and not channels:
+            raise ValueError("None of the requested channel names are present")
 
     elif channels is None:
         channels = list(range(record.n_sig))

@@ -18,13 +18,28 @@ WFDB Records
 ``read_record(path)`` returns the same mutable ``Record`` or ``MultiRecord``
 as ``rdrecord``. It names the selected frame range ``start`` and ``stop``
 (exclusive), uses ``kind`` and ``layout`` for the loaded signal values, and
-spells out ``combine_segments`` and ``resolution``. Its defaults match
+spells out ``combine_segments`` and ``resolution``. Its signal defaults match
 ``rdrecord``: physical values, uniform layout, and combined segments.
 The uniform default is intentional: ``read_record(path)`` has the same
 values as ``rdrecord(path)``. Use ``layout="expanded"`` to keep every sample
 of a multi-frequency signal. ``read_signal_values`` instead requires an
 explicit layout. ``rdrecord`` remains available with its existing arguments
 and behavior.
+
+When selecting channels by name, ``read_record`` and ``read_signal_values``
+raise an error if any requested name is absent from the source header. Use
+``missing_channels="ignore"`` to select only matching names. For a
+variable-layout record, a name in the layout header is valid even if no
+selected segment contains it; ``force_channels`` controls whether that
+channel remains in the returned record. If no requested names match the
+header, the new readers raise an error even in ``"ignore"`` mode.
+Duplicate channel selections and a bare string for ``channel_names`` are
+also rejected with clear errors. ``rdrecord`` keeps its existing behavior
+of skipping unknown names.
+The newer readers no longer accept ``warn_empty`` (which was available in
+5.10.0); invalid or empty channel-name selections give clear errors instead.
+They accept lists, tuples, ranges, and one-dimensional NumPy arrays for
+channel selection.
 
 ``write_record(path, record)`` writes the current values of a single-segment
 ``Record`` to a destination stem or local ``.wfdb`` archive. It writes a
@@ -475,13 +490,14 @@ For record and annotation reads, the first argument identifies the source.
 Legacy functions call it ``record_name``; newer readers such as
 ``read_record``, ``read_annotations``, ``read_header``, and
 ``read_signal_values`` call it ``path``.
-Pass a local record stem without ``.hea`` or ``.dat``, a supported cloud or
-``physionet://`` URI, or a local ``.wfdb`` archive path. ``read_annotations``
-takes a full annotation filename (such as ``100.atr``), or a record stem or
-archive with ``annotator="atr"``. Legacy ``rdann`` takes the annotation
-extension separately. ``read_edf``, ``rdedfann``, and
-``read_wav`` instead take a file path or URI *with* its extension; they do
-not read ``.wfdb`` archives.
+Pass a local record stem, a supported cloud or ``physionet://`` URI, or a
+local ``.wfdb`` archive path. ``read_record``, ``read_signal_values``,
+``read_header``, and ``read_multi_segment_headers`` also accept a complete
+``.hea`` filename. ``read_annotations`` takes a full annotation filename
+(such as ``100.atr``), or a record stem or archive with ``annotator="atr"``.
+Legacy ``rdann`` takes the annotation extension separately. ``read_edf``,
+``rdedfann``, and ``read_wav`` instead take a file path or URI *with* its
+extension; they do not read ``.wfdb`` archives.
 
 There is no automatic fallback from a missing local file to PhysioNet. A
 remote read needs a URI or the legacy ``pn_dir`` argument. Passing both a
