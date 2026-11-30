@@ -17,7 +17,13 @@ import pandas as pd
 
 from wfdb.io import _header, _signal, _url, download, util
 from wfdb.io._cloud import check_cloud_write, is_cloud_path, staged_cloud_write
-from wfdb.io._coreio import CLOUD_PROTOCOLS, _fsspec_open, _join_path, _split_path
+from wfdb.io._coreio import (
+    CLOUD_PROTOCOLS,
+    _check_source_pn_dir,
+    _fsspec_open,
+    _join_path,
+    _split_path,
+)
 from wfdb.io.archive import WFDBArchive, archive_for_writing, is_archive_path
 from wfdb.io.headers import (
     MultiSegmentHeader,
@@ -2329,6 +2335,7 @@ def _resolve_pn_dir(record_name, pn_dir):
         The PhysioNet directory that holds the record.
 
     """
+    _check_source_pn_dir(record_name, pn_dir)
     if any(pn_dir.startswith(proto) for proto in CLOUD_PROTOCOLS):
         raise ValueError(
             "Cloud paths should be passed under record_name, not under pn_dir"
@@ -2532,6 +2539,7 @@ def _read_header_fields(record_name, pn_dir, wfdb_archive=None):
         with WFDBArchive(record_name, mode="r") as archive:
             return _header._parse_header_fields(archive.read_header())
 
+    _check_source_pn_dir(record_name, pn_dir)
     dir_name, base_record_name = _split_path(record_name)
     file_name = f"{base_record_name}.hea"
 
@@ -3588,6 +3596,7 @@ def rdsamp(
     ...                               sampto=900, channels=[0, 1])
 
     """
+    _check_source_pn_dir(record_name, pn_dir)
     if pn_dir is not None:
         # check to make sure a cloud path isn't being passed under pn_dir
         if any(pn_dir.startswith(proto) for proto in CLOUD_PROTOCOLS):
