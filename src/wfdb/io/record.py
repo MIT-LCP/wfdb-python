@@ -989,6 +989,13 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
     def wrsamp(self, expanded=False, write_dir="", wfdb_archive=None):
         """Write a WFDB header file and any associated dat files from this object.
 
+        With ``expanded=False``, an existing ``d_signal`` is written. If it is
+        absent, ``p_signal`` is converted to digital values for writing. With
+        ``expanded=True``, the same rule applies to ``e_d_signal`` and
+        ``e_p_signal``. If both forms are present, changing physical values
+        does not update the digital values that will be written. Call
+        ``set_d_features(do_adc=True, expanded=expanded)`` to refresh them.
+
         If the signals were read with their skew applied, they are already
         aligned, so the header is written without skew. Read the record with
         `ignore_skew=True` to write the signals and their skew as stored. The
@@ -1307,6 +1314,10 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
 
     def to_dataframe(self) -> pd.DataFrame:
         """Create a dataframe containing the data from this record.
+
+        When several arrays are present, the first available of ``p_signal``,
+        ``d_signal``, ``e_p_signal``, and ``e_d_signal`` is used. Expanded
+        arrays can form a DataFrame only when all channels have equal lengths.
 
         Returns
         -------
