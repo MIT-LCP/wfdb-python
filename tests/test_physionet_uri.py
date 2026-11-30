@@ -24,7 +24,7 @@ SAMPLE_DATA = Path("sample-data")
         (wfdb.rdheader, "memory://records/100", {}),
         (wfdb.read_header, "memory://records/100", {}),
         (wfdb.read_multi_segment_headers, "memory://records/100", {}),
-        (wfdb.read_signal_values, "memory://records/100", {"layout": "uniform"}),
+        (wfdb.read_signals, "memory://records/100", {"layout": "uniform"}),
         (wfdb.rdsamp, "memory://records/100", {}),
         (wfdb.rdann, "memory://records/100", {"extension": "atr"}),
         (wfdb.iter_dataframes, "memory://records/100", {"chunk_size": 10}),

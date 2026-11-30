@@ -3204,7 +3204,7 @@ def _check_new_read_range(start, stop):
             raise ValueError("stop must be greater than start")
 
 
-def read_signal_values(
+def read_signals(
     path,
     *,
     layout,
@@ -3221,13 +3221,13 @@ def read_signal_values(
 ):
     """Read one explicit signal representation and its logical metadata.
 
-    This opt-in API uses the same file reader as ``rdrecord``. A multi-segment
-    source is combined into one returned view. The legacy ``Record`` fields
-    and reading and writing APIs remain available.
+    This reader uses the same file reader as ``rdrecord``. A multi-segment
+    source is combined into one returned view. The legacy ``rdsamp`` function
+    continues to return an array and fields dictionary.
 
     Parameters
     ----------
-    path : str
+    path : str or os.PathLike
         Record stem or ``.hea`` filename, cloud URI, or local ``.wfdb``
         archive path.
     start, stop : int, optional
@@ -3279,80 +3279,19 @@ def read_signal_values(
     return _from_record(record, kind, layout == "expanded")
 
 
-def read_signals(
-    path,
-    *,
-    layout,
-    start=0,
-    stop=None,
-    channels=None,
-    kind="physical",
-    pn_dir=None,
-    ignore_skew=False,
-    resolution=64,
-    force_channels=True,
-    channel_names=None,
-    missing_channels="error",
-):
-    """Read selected signals with an explicit layout and structured metadata.
+def read_signal_values(*args, **kwargs):
+    """Read signals using the provisional name from version 5.10.0.
 
-    This is the shorter name for :func:`read_signal_values`. It returns a
-    ``SignalRead`` with ``signals`` and ``metadata`` attributes, rather than
-    the array and fields dictionary returned by legacy ``rdsamp``. A
-    multi-segment source is combined into one view.
-
-    Parameters
-    ----------
-    path : str or os.PathLike
-        Record stem or ``.hea`` filename, cloud URI, or local ``.wfdb``
-        archive path.
-    layout : {"uniform", "expanded"}
-        Required choice between a 2D array with one value per channel per
-        frame and per-channel arrays retaining every sample. Uniform layout
-        averages multi-frequency channels within each frame.
-    start, stop : int, optional
-        First and exclusive final base frame to read.
-    channels : sequence of int or 1D ndarray, optional
-        Channel indices to read. Cannot be combined with ``channel_names``.
-    kind : {"physical", "digital"}, optional
-        Return physical floating values or digital integer values.
-    pn_dir : str, optional
-        Legacy PhysioNet database directory, as for ``rdrecord``.
-    ignore_skew : bool, optional
-        Ignore stored channel skew instead of aligning signal values.
-    resolution : {8, 16, 32, 64}, optional
-        Numeric resolution, as for ``read_signal_values``. Physical values
-        cannot use 8.
-    force_channels : bool, optional
-        Retain requested channels in variable-layout multi-segment records.
-    channel_names : sequence of str or 1D ndarray, optional
-        Channel names to read. Cannot be combined with ``channels``.
-    missing_channels : {"error", "ignore"}, optional
-        Raise for unknown channel names by default, or skip them when at
-        least one name matches.
-
-    Returns
-    -------
-    SignalRead
-        A selected signal representation, its logical metadata, and source
-        segment provenance. ``signals`` is ``UniformSignals`` for uniform
-        layout or ``ExpandedSignals`` for expanded layout.
+    Use :func:`read_signals` instead. This alias will be removed in a future
+    major release.
 
     """
-    return read_signal_values(
-        path,
-        layout=layout,
-        start=start,
-        stop=stop,
-        channels=channels,
-        kind=kind,
-        pn_dir=pn_dir,
-        ignore_skew=ignore_skew,
-        resolution=resolution,
-        force_channels=force_channels,
-        channel_names=channel_names,
-        missing_channels=missing_channels,
+    warnings.warn(
+        "read_signal_values is deprecated; use read_signals instead",
+        DeprecationWarning,
+        stacklevel=2,
     )
+    return read_signals(*args, **kwargs)
 
 
 def _rdrecord(

@@ -1,6 +1,6 @@
 **Report unknown channel names in modern record readers**
 
-``read_record`` and ``read_signal_values`` now raise ``ValueError`` when a
+``read_record`` and ``read_signals`` now raise ``ValueError`` when a
 requested ``channel_names`` entry is absent from the source header. Pass
 ``missing_channels="ignore"`` to skip missing names when at least one name
 matches. A name defined in a variable-layout header is accepted even when

@@ -11,7 +11,7 @@ WFDB Records
 .. automodule:: wfdb.io
     :members: rdrecord, read_record, write_record, rdheader, read_header,
               read_multi_segment_headers,
-              read_signals, read_signal_values,
+              read_signals,
               rdsamp, iter_dataframes, wrsamp, sampfreq, signame, wfdbdesc,
               wfdbtime
 
@@ -22,13 +22,12 @@ spells out ``combine_segments`` and ``resolution``. Its signal defaults match
 ``rdrecord``: physical values, uniform layout, and combined segments.
 The uniform default is intentional: ``read_record(path)`` has the same
 values as ``rdrecord(path)``. Use ``layout="expanded"`` to keep every sample
-of a multi-frequency signal. ``read_signals`` and ``read_signal_values``
-instead require an explicit layout. ``rdrecord`` remains available with its
-existing arguments and behavior.
+of a multi-frequency signal. ``read_signals`` instead requires an explicit
+layout. ``rdrecord`` remains available with its existing arguments and
+behavior.
 
-When selecting channels by name, ``read_record``, ``read_signals``, and
-``read_signal_values`` raise an error if any requested name is absent from the
-source header. Use
+When selecting channels by name, ``read_record`` and ``read_signals`` raise
+an error if any requested name is absent from the source header. Use
 ``missing_channels="ignore"`` to select only matching names. For a
 variable-layout record, a name in the layout header is valid even if no
 selected segment contains it; ``force_channels`` controls whether that
@@ -192,7 +191,7 @@ writing:
     record.wrsamp(write_dir="output")
 
 For expanded data, call ``set_d_features(do_adc=True, expanded=True)`` and
-``wrsamp(expanded=True)``. ``read_signal_values`` returns one form at a time
+``wrsamp(expanded=True)``. ``read_signals`` returns one form at a time
 and its conversions return independent arrays.
 
 For a flattened multi-segment record, writing may change incompatible signal
@@ -203,8 +202,8 @@ of the written data.
 Explicit signal values
 ----------------------
 
-``read_signals`` is the shorter name for ``read_signal_values``. Both return
-a ``SignalRead`` with values, metadata, and source segment provenance.
+``read_signals`` returns a ``SignalRead`` with values, metadata, and source
+segment provenance.
 Legacy ``rdsamp`` continues to return a two-dimensional array and a fields
 dictionary. The new result types are provisional while the broader naming
 design in #672 is being settled. The returned ``signals`` field is either
@@ -278,11 +277,11 @@ so it can use substantial memory for a large record.
     from pathlib import Path
 
     Path("output").mkdir(exist_ok=True)
-    selected = wfdb.read_signal_values(
+    selected = wfdb.read_signals(
         "sample-data/100", layout="uniform", kind="digital", start=100, stop=200
     )
     selected.write("output/selected")
-    restored = wfdb.read_signal_values(
+    restored = wfdb.read_signals(
         "output/selected", layout="uniform", kind="digital"
     )
     assert (restored.signals.values == selected.signals.values).all()
@@ -491,13 +490,12 @@ Source Locations
 
 For record and annotation reads, the first argument identifies the source.
 Legacy functions call it ``record_name``; newer readers such as
-``read_record``, ``read_signals``, ``read_annotations``, ``read_header``, and
-``read_signal_values`` call it ``path``.
+``read_record``, ``read_signals``, ``read_annotations``, and ``read_header``
+call it ``path``.
 Pass a local record stem, a supported cloud or ``physionet://`` URI, or a
 local ``.wfdb`` archive path. ``read_record``, ``read_signals``,
-``read_signal_values``, ``read_header``, and ``read_multi_segment_headers``
-also accept a complete ``.hea`` filename. ``read_annotations`` takes a full
-annotation filename
+``read_header``, and ``read_multi_segment_headers`` also accept a complete
+``.hea`` filename. ``read_annotations`` takes a full annotation filename
 (such as ``100.atr``), or a record stem or archive with ``annotator="atr"``.
 Legacy ``rdann`` takes the annotation extension separately. ``read_edf``,
 ``rdedfann``, and ``read_wav`` instead take a file path or URI *with* its

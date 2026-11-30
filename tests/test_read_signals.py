@@ -8,8 +8,8 @@ import wfdb
 
 @pytest.mark.parametrize("kind", ["physical", "digital"])
 @pytest.mark.parametrize("layout", ["uniform", "expanded"])
-def test_read_signals_matches_explicit_signal_reader(kind, layout):
-    """The new name returns the same selected values and metadata."""
+def test_deprecated_signal_values_alias(kind, layout):
+    """The previous name warns and returns the same selected values."""
     options = dict(
         layout=layout,
         kind=kind,
@@ -18,8 +18,9 @@ def test_read_signals_matches_explicit_signal_reader(kind, layout):
         channel_names=["II", "ABP"],
     )
     path = "sample-data/mixedsignals"
-    actual = wfdb.read_signals(path, **options)
-    expected = wfdb.read_signal_values(path, **options)
+    expected = wfdb.read_signals(path, **options)
+    with pytest.warns(DeprecationWarning, match="use read_signals instead"):
+        actual = wfdb.read_signal_values(path, **options)
 
     assert isinstance(actual, wfdb.SignalRead)
     assert actual.metadata == expected.metadata

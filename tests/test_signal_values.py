@@ -12,9 +12,9 @@ import wfdb
 
 @pytest.mark.parametrize("kind", ["physical", "digital"])
 @pytest.mark.parametrize("layout", ["uniform", "expanded"])
-def test_read_signal_values_matches_legacy(kind, layout):
+def test_read_signals_matches_legacy(kind, layout):
     """The new representation preserves each existing read mode."""
-    read = wfdb.read_signal_values(
+    read = wfdb.read_signals(
         "sample-data/mixedsignals",
         start=10,
         stop=20,
@@ -53,7 +53,7 @@ def test_read_signal_values_matches_legacy(kind, layout):
 @pytest.mark.parametrize("layout", ["uniform", "expanded"])
 def test_conversion_returns_another_view(layout):
     """A converted view has one form and does not alter the source."""
-    digital = wfdb.read_signal_values(
+    digital = wfdb.read_signals(
         "sample-data/mixedsignals",
         stop=8,
         kind="digital",
@@ -85,7 +85,7 @@ def test_conversion_returns_another_view(layout):
 @pytest.mark.parametrize("layout", ["uniform", "expanded"])
 def test_same_kind_conversion_copies_values(kind, layout):
     """Calling a converter twice never aliases the caller's signal arrays."""
-    read = wfdb.read_signal_values("sample-data/100", stop=3, kind=kind, layout=layout)
+    read = wfdb.read_signals("sample-data/100", stop=3, kind=kind, layout=layout)
     converted = read.to_physical() if kind == "physical" else read.to_digital()
     assert converted is not read
     assert converted.signals is not read.signals
@@ -105,9 +105,7 @@ def test_same_kind_conversion_copies_values(kind, layout):
 
 def test_same_kind_physical_resolution():
     """A physical-to-physical call validates and applies its float width."""
-    read = wfdb.read_signal_values(
-        "sample-data/100", layout="uniform", stop=3, resolution=64
-    )
+    read = wfdb.read_signals("sample-data/100", layout="uniform", stop=3, resolution=64)
     converted = read.to_physical(resolution=32)
     assert converted.signals.values.dtype == np.float32
     assert read.signals.values.dtype == np.float64
@@ -118,14 +116,14 @@ def test_same_kind_physical_resolution():
 
 def test_expanded_digital_write_roundtrip(tmp_path):
     """The new view can use the existing writer without dropping samples."""
-    read = wfdb.read_signal_values(
+    read = wfdb.read_signals(
         "sample-data/mixedsignals", stop=8, kind="digital", layout="expanded"
     )
     writable = read.to_legacy_record()
     writable.record_name = "copied"
     writable.file_name = ["copy4.dat"] * 3 + ["copy2.dat"] * 2 + ["copy1.dat"]
     writable.wrsamp(expanded=True, write_dir=str(tmp_path))
-    reread = wfdb.read_signal_values(
+    reread = wfdb.read_signals(
         str(tmp_path / "copied"), kind="digital", layout="expanded"
     )
     assert reread.signals.samples_per_frame == read.signals.samples_per_frame
@@ -135,20 +133,18 @@ def test_expanded_digital_write_roundtrip(tmp_path):
 
 def test_archive_read_and_write_roundtrip(tmp_path):
     """The new view accepts an archive and writes through the legacy bridge."""
-    read = wfdb.read_signal_values(
+    read = wfdb.read_signals(
         "sample-data/100", layout="uniform", stop=20, kind="digital"
     )
     archive_path = tmp_path / "100.wfdb"
     read.to_legacy_record().wrsamp(wfdb_archive=str(archive_path))
-    reread = wfdb.read_signal_values(
-        str(archive_path), layout="uniform", kind="digital"
-    )
+    reread = wfdb.read_signals(str(archive_path), layout="uniform", kind="digital")
     np.testing.assert_array_equal(reread.signals.values, read.signals.values)
 
 
 def test_flattened_multi_segment_source():
     """A combined read keeps the selected view and its segment provenance."""
-    read = wfdb.read_signal_values(
+    read = wfdb.read_signals(
         "sample-data/multi-segment/041s/041s",
         layout="uniform",
         stop=10,
@@ -164,7 +160,7 @@ def test_flattened_multi_segment_source():
 
 def test_missing_conversion_calibration_names_channels():
     """A mixed-layout view explains why physical values cannot be encoded."""
-    read = wfdb.read_signal_values(
+    read = wfdb.read_signals(
         "sample-data/multi-segment/p000878/p000878-2137-10-26-16-57",
         layout="uniform",
         stop=7500,
@@ -176,29 +172,27 @@ def test_missing_conversion_calibration_names_channels():
 
 def test_resolution_and_private_construction():
     """The bit count has a clear name, and incomplete results cannot be made."""
-    physical = wfdb.read_signal_values(
+    physical = wfdb.read_signals(
         "sample-data/100", layout="uniform", stop=3, resolution=32
     )
-    digital = wfdb.read_signal_values(
+    digital = wfdb.read_signals(
         "sample-data/100", layout="uniform", stop=3, kind="digital", resolution=16
     )
     assert physical.signals.values.dtype == np.float32
     assert digital.signals.values.dtype == np.int16
     assert digital.to_physical(resolution=32).signals.values.dtype == np.float32
     with pytest.raises(ValueError, match="resolution"):
-        wfdb.read_signal_values(
-            "sample-data/100", layout="uniform", resolution="float32"
-        )
-    with pytest.raises(TypeError, match="returned by read_signal_values"):
+        wfdb.read_signals("sample-data/100", layout="uniform", resolution="float32")
+    with pytest.raises(TypeError, match="returned by read_signals"):
         wfdb.SignalRead(physical.signals, physical.metadata)
 
 
 def test_hidden_record_is_not_a_dataclass_field():
     """Introspection excludes the conversion record while copies keep it."""
-    read = wfdb.read_signal_values("sample-data/100", layout="uniform", stop=3)
+    read = wfdb.read_signals("sample-data/100", layout="uniform", stop=3)
     assert "_record" not in {field.name for field in dataclasses.fields(read)}
     assert "_record" not in dataclasses.asdict(read)
-    with pytest.raises(TypeError, match="returned by read_signal_values"):
+    with pytest.raises(TypeError, match="returned by read_signals"):
         dataclasses.replace(read, metadata=read.metadata)
     copied = copy.deepcopy(read)
     np.testing.assert_array_equal(
@@ -212,7 +206,7 @@ def test_hidden_record_is_not_a_dataclass_field():
 
 def test_conversion_does_not_share_record_lists():
     """Changing converted calibration cannot affect the original conversion."""
-    read = wfdb.read_signal_values("sample-data/100", layout="uniform", stop=3)
+    read = wfdb.read_signals("sample-data/100", layout="uniform", stop=3)
     converted = read.to_digital()
     original_gain = read._record.adc_gain[0]
     converted._record.adc_gain[0] *= 2
@@ -225,10 +219,10 @@ def test_conversion_does_not_share_record_lists():
 def test_invalid_modes():
     """Reject unsupported modes before opening a file."""
     with pytest.raises(ValueError, match="kind"):
-        wfdb.read_signal_values("missing", layout="uniform", kind="other")
+        wfdb.read_signals("missing", layout="uniform", kind="other")
     with pytest.raises(ValueError, match="layout"):
-        wfdb.read_signal_values("missing", layout="other")
+        wfdb.read_signals("missing", layout="other")
     with pytest.raises(ValueError, match="channels must not be empty"):
-        wfdb.read_signal_values("sample-data/100", layout="uniform", channels=[])
+        wfdb.read_signals("sample-data/100", layout="uniform", channels=[])
     with pytest.raises(TypeError, match="required keyword-only argument: 'layout'"):
-        wfdb.read_signal_values("sample-data/100")
+        wfdb.read_signals("sample-data/100")
