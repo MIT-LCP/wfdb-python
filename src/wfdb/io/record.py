@@ -1196,6 +1196,11 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
 
         """
         check_cloud_write(write_dir, wfdb_archive)
+        if self.n_sig is None:
+            raise ValueError(
+                "n_sig must be set before calling Record.wrsamp(); "
+                "write_record(path, record) can infer it from loaded signals"
+            )
         field = "e_d_signal" if expanded else "d_signal"
         if getattr(self, field) is None:
             field = "e_p_signal" if expanded else "p_signal"

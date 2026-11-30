@@ -60,3 +60,18 @@ def test_wrsamp_checks_retained_channel_fields_but_recalculates_checksum(tmp_pat
     record.byte_offset = [0, 0]
     record.wrsamp(write_dir=str(tmp_path))
     assert (tmp_path / "100.hea").exists()
+
+
+def test_wrsamp_requires_n_sig_before_writing(tmp_path):
+    """A hand-built record without a channel count gets a useful error."""
+    record = wfdb.Record(
+        record_name="x",
+        fs=100,
+        sig_name=["I"],
+        p_signal=np.array([[0.0], [0.1]]),
+    )
+
+    with pytest.raises(ValueError, match="n_sig must be set before calling"):
+        record.wrsamp(write_dir=str(tmp_path))
+
+    assert not (tmp_path / "x.hea").exists()

@@ -233,6 +233,8 @@ The selected array must agree with ``n_sig`` and retained per-channel header
 fields. If you slice its channels, select the same channels while reading or
 update the metadata before calling ``wrsamp``. A mismatch raises ``ValueError``
 before any files are written.
+The legacy ``wrsamp`` method also requires ``n_sig`` to be set; ``write_record``
+can infer it from the selected array.
 
 If you edit physical values after loading a digital array, refresh the digital
 array before writing:
