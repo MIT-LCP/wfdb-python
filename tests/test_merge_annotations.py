@@ -154,6 +154,26 @@ def test_merge_derives_missing_custom_label_code():
     assert first.label_store is None
 
 
+def test_custom_symbol_takes_priority_over_standard_symbol():
+    """An overriding custom symbol produces the code it defines in memory."""
+    labels = [(1, "Q", "Override")]
+    first = wfdb.Annotation(
+        "x", "atr", np.array([1]), symbol=["Q"], custom_labels=labels
+    )
+    second = wfdb.Annotation(
+        "x",
+        "qrs",
+        np.array([2]),
+        symbol=["Q"],
+        label_store=np.array([1]),
+        custom_labels=labels.copy(),
+    )
+
+    result = wfdb.merge_annotations(first, second)
+
+    np.testing.assert_array_equal(result.label_store, [1, 1])
+
+
 @pytest.mark.parametrize(
     ("first_changes", "second_changes", "error"),
     [

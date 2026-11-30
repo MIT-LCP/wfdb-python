@@ -3062,6 +3062,10 @@ def merge_annotations(
             field: dict(zip(label_map[field], label_map["label_store"]))
             for field in ("symbol", "description")
         }
+        if left_custom is not None:
+            for code, symbol, description in left_custom:
+                label_codes["symbol"][symbol] = code
+                label_codes["description"][description] = code
 
     selections = []
     for annotation in (first, second):
