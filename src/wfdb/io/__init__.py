@@ -24,6 +24,7 @@ from wfdb.io.download import (
     dl_files,
     get_dbs,
     get_record_list,
+    list_records,
     set_db_index_url,
 )
 from wfdb.io.headers import (
@@ -40,6 +41,7 @@ from wfdb.io.record import (
     Record,
     SourceSegment,
     dl_database,
+    download_records,
     iter_dataframes,
     rdheader,
     rdrecord,

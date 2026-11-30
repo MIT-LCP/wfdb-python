@@ -703,4 +703,11 @@ Downloading
 
 .. automodule:: wfdb.io
     :no-index:
-    :members: dl_files, dl_database, get_dbs, get_record_list, set_db_index_url
+    :members: download_records, list_records, dl_files, dl_database,
+              get_dbs, get_record_list, set_db_index_url
+
+``download_records`` downloads the files needed for WFDB records listed in a
+database's ``RECORDS`` file. ``list_records`` reads that file. For a whole
+PhysioNet project, including PDFs, CSVs, and other files, use
+``physionet.download``. The existing ``dl_database`` and ``get_record_list``
+names remain available.

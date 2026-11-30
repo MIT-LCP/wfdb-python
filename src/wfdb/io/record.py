@@ -4805,3 +4805,53 @@ def dl_database(
     with multiprocessing.dummy.Pool(processes=2) as pool:
         pool.map(download.dl_pn_file, dl_inputs)
     print("Finished downloading files")
+
+
+def download_records(
+    database: str,
+    destination: str | os.PathLike[str],
+    *,
+    records: list[str] | str = "all",
+    annotators: list[str] | str | None = "all",
+    keep_subdirs: bool = True,
+    overwrite: bool = False,
+) -> None:
+    """Download WFDB records and annotations from a PhysioNet database.
+
+    This selects record headers, their referenced signal and segment files,
+    and requested annotation files. The ``physionet`` package performs the
+    actual downloads and checksum checks. Use ``physionet.download`` to
+    download a whole project, including files unrelated to WFDB records.
+    The legacy ``dl_database`` function remains available.
+
+    Parameters
+    ----------
+    database : str
+        PhysioNet database slug, optionally followed by a subdirectory with
+        a ``RECORDS`` file. The current database version is used.
+    destination : str or os.PathLike
+        Local directory in which to save the selected files.
+    records : list of str or "all", optional
+        Record names to download. By default, use all names in ``RECORDS``.
+    annotators : list of str, "all", or None, optional
+        Annotation extensions to download. By default, use all extensions
+        in ``ANNOTATORS``; use None to skip annotations.
+    keep_subdirs : bool, optional
+        Keep the database's subdirectory layout. Defaults to True.
+    overwrite : bool, optional
+        Download files again even if the saved copy matches its checksum.
+        Defaults to False.
+
+    Returns
+    -------
+    None
+
+    """
+    dl_database(
+        database,
+        os.fspath(destination),
+        records=records,
+        annotators=annotators,
+        keep_subdirs=keep_subdirs,
+        overwrite=overwrite,
+    )

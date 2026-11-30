@@ -380,6 +380,28 @@ def test_dl_database_downloads_with_physionet(demo_database, tmp_path):
     assert files == {name: name for name in expected}
 
 
+def test_download_records_selects_wfdb_files(demo_database, tmp_path):
+    """The readable name keeps WFDB record selection and PhysioNet transfer."""
+    out = tmp_path / "out"
+
+    wfdb.download_records("demo", out, records=["100"], annotators=["atr"])
+
+    [(args, kwargs)] = demo_database
+    assert args == ("demo", "1.0")
+    assert kwargs["output_dir"] == str(out)
+    assert kwargs["files"] == {
+        "100.hea": "100.hea",
+        "100.dat": "100.dat",
+        "100.atr": "100.atr",
+    }
+
+
+def test_list_records_reads_records_file(demo_database):
+    """The readable name returns records from the selected RECORDS file."""
+    assert wfdb.list_records("demo") == ["100", "041s"]
+    assert wfdb.io.list_records("demo/1.0/sub") == ["200"]
+
+
 def test_dl_database_subdirectory_and_flat_layout(demo_database, tmp_path):
     out = tmp_path / "out"
     wfdb.dl_database("demo/sub", str(out), annotators=None)

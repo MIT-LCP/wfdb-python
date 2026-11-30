@@ -366,6 +366,29 @@ def get_record_list(db_dir, records="all"):
     return record_list
 
 
+def list_records(database: str) -> list[str]:
+    """List the WFDB records named by a PhysioNet database's RECORDS file.
+
+    Parameters
+    ----------
+    database : str
+        PhysioNet database slug, or a versioned path to a ``RECORDS`` file
+        (for example, ``"mitdb/1.0.0"`` or ``"demo/1.0/sub"``).
+
+    Returns
+    -------
+    list of str
+        Record names as listed in that ``RECORDS`` file.
+
+    Notes
+    -----
+    This lists WFDB records, not all files in a PhysioNet project. Use the
+    ``physionet`` package for general project discovery.
+
+    """
+    return get_record_list(database)
+
+
 def get_annotators(db_dir, annotators):
     """Get a list of annotators belonging to a database.
 
