@@ -49,6 +49,8 @@ class XQRS:
     sig : 1d ndarray
         The input ECG signal to apply the QRS detection on.
         The constructor also accepts this as ``signal``.
+    signal : 1d ndarray
+        Readable alias for ``sig``; both names refer to the same input array.
     fs : int, float
         The sampling frequency of the input signal.
     conf : XQRS.Conf object, optional
@@ -89,6 +91,15 @@ class XQRS:
     @qrs_indices.setter
     def qrs_indices(self, value):
         self.qrs_inds = value
+
+    @property
+    def signal(self):
+        """Return the input ECG array, also available as ``sig``."""
+        return self.sig
+
+    @signal.setter
+    def signal(self, value):
+        self.sig = value
 
     class Conf:
         """Initial signal configuration object for this QRS detector.
@@ -1723,6 +1734,7 @@ class GQRS:
 
 
 @keyword_alias("sig", "signal")
+@keyword_alias("d_sig", "digital_signal")
 def gqrs_detect(
     sig=None,
     fs=None,
@@ -1762,9 +1774,10 @@ def gqrs_detect(
         instead. ``sig`` remains an alias for ``signal``.
     fs : int, float, optional
         The sampling frequency of the signal.
-    d_sig : 1d numpy array, optional
+    digital_signal : 1d numpy array, optional
         The input digital signal. If this is the specified input signal rather
         than `signal`, the `adc_gain` and `adc_zero` parameters must be specified.
+        ``d_sig`` remains an alias.
     adc_gain : int, float, optional
         The analogue to digital gain of the signal (the number of adus per
         physical unit).
@@ -1872,7 +1885,8 @@ def gqrs_detect(
     >>> # Detect using a digital input signal
     >>> record_2 = wfdb.rdrecord('100', pn_dir='mitdb', channels=[0],
     ...                          sampto=10000, physical=False)
-    >>> qrs_locs_2 = processing.gqrs_detect(d_sig=record_2.d_signal[:,0],
+    >>> qrs_locs_2 = processing.gqrs_detect(
+    ...                                     digital_signal=record_2.d_signal[:,0],
     ...                                     fs=record_2.fs,
     ...                                     adc_gain=record_2.adc_gain[0],
     ...                                     adc_zero=record_2.adc_zero[0])

@@ -174,6 +174,7 @@ def _scan_local_peaks(sig, radius):
 
 
 @keyword_alias("sig", "signal")
+@keyword_alias("peak_inds", "peak_indices")
 def correct_peaks(
     sig, peak_inds, search_radius, smooth_window_size, peak_dir="compare"
 ):
@@ -183,8 +184,8 @@ def correct_peaks(
     ----------
     signal : ndarray
         The 1d signal array. ``sig`` remains an alias.
-    peak_inds : np array
-        Array of the original peak indices.
+    peak_indices : np array
+        Array of the original peak indices. ``peak_inds`` remains an alias.
     search_radius : int
         The radius within which the original peaks may be shifted.
     smooth_window_size : int
@@ -264,6 +265,7 @@ def correct_peaks(
 
 
 @keyword_alias("sig", "signal")
+@keyword_alias("peak_inds", "peak_indices")
 def shift_peaks(sig, peak_inds, search_radius, peak_up):
     """Helper function for correct_peaks.
 
@@ -273,8 +275,8 @@ def shift_peaks(sig, peak_inds, search_radius, peak_up):
     ----------
     signal : ndarray
         The 1d signal array. ``sig`` remains an alias.
-    peak_inds : np array
-        Array of the original peak indices.
+    peak_indices : np array
+        Array of the original peak indices. ``peak_inds`` remains an alias.
     search_radius : int
         The radius within which the original peaks may be shifted.
     peak_up : bool
