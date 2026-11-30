@@ -82,8 +82,9 @@ class SignalRead:
     flattened multi-segment read, ``source_segments`` identifies the source
     segments. Conversions return another ``SignalRead`` and leave this one
     unchanged. Use ``to_legacy_record`` to write with the existing WFDB writer.
-    Construct results through ``read_signal_values``; ``dataclasses.replace``
-    cannot construct one because it lacks the record needed for conversions.
+    Construct results through ``read_signals`` or ``read_signal_values``;
+    ``dataclasses.replace`` cannot construct one because it lacks the record
+    needed for conversions.
     """
 
     signals: UniformSignals | ExpandedSignals
@@ -92,7 +93,9 @@ class SignalRead:
 
     def __init__(self, *args, **kwargs) -> None:
         """Reserve construction for the reader, which supplies calibration."""
-        raise TypeError("SignalRead objects are returned by read_signal_values")
+        raise TypeError(
+            "SignalRead objects are returned by read_signal_values or read_signals"
+        )
 
     @classmethod
     def _create(cls, signals, metadata, source_segments, record):

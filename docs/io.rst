@@ -11,7 +11,7 @@ WFDB Records
 .. automodule:: wfdb.io
     :members: rdrecord, read_record, write_record, rdheader, read_header,
               read_multi_segment_headers,
-              read_signal_values,
+              read_signals, read_signal_values,
               rdsamp, iter_dataframes, wrsamp, sampfreq, signame, wfdbdesc,
               wfdbtime
 
@@ -22,12 +22,13 @@ spells out ``combine_segments`` and ``resolution``. Its signal defaults match
 ``rdrecord``: physical values, uniform layout, and combined segments.
 The uniform default is intentional: ``read_record(path)`` has the same
 values as ``rdrecord(path)``. Use ``layout="expanded"`` to keep every sample
-of a multi-frequency signal. ``read_signal_values`` instead requires an
-explicit layout. ``rdrecord`` remains available with its existing arguments
-and behavior.
+of a multi-frequency signal. ``read_signals`` and ``read_signal_values``
+instead require an explicit layout. ``rdrecord`` remains available with its
+existing arguments and behavior.
 
-When selecting channels by name, ``read_record`` and ``read_signal_values``
-raise an error if any requested name is absent from the source header. Use
+When selecting channels by name, ``read_record``, ``read_signals``, and
+``read_signal_values`` raise an error if any requested name is absent from the
+source header. Use
 ``missing_channels="ignore"`` to select only matching names. For a
 variable-layout record, a name in the layout header is valid even if no
 selected segment contains it; ``force_channels`` controls whether that
@@ -202,9 +203,11 @@ of the written data.
 Explicit signal values
 ----------------------
 
-``read_signal_values`` is an opt-in way to read a single signal form. This new
-API and its result types are provisional while the broader naming design in
-#672 is being settled. The returned ``signals`` field is either
+``read_signals`` is the shorter name for ``read_signal_values``. Both return
+a ``SignalRead`` with values, metadata, and source segment provenance.
+Legacy ``rdsamp`` continues to return a two-dimensional array and a fields
+dictionary. The new result types are provisional while the broader naming
+design in #672 is being settled. The returned ``signals`` field is either
 ``UniformSignals`` (a two-dimensional array with one value per channel per
 base frame) or ``ExpandedSignals`` (one array per channel, retaining every
 sample). The ``layout`` argument is required: choose ``"uniform"`` to average
@@ -227,7 +230,7 @@ files that either reader accepts.
 
 .. code-block:: python
 
-    read = wfdb.read_signal_values(
+    read = wfdb.read_signals(
         "sample-data/mixedsignals", kind="digital", layout="expanded"
     )
     print(read.signals.samples_per_frame)
@@ -488,12 +491,13 @@ Source Locations
 
 For record and annotation reads, the first argument identifies the source.
 Legacy functions call it ``record_name``; newer readers such as
-``read_record``, ``read_annotations``, ``read_header``, and
+``read_record``, ``read_signals``, ``read_annotations``, ``read_header``, and
 ``read_signal_values`` call it ``path``.
 Pass a local record stem, a supported cloud or ``physionet://`` URI, or a
-local ``.wfdb`` archive path. ``read_record``, ``read_signal_values``,
-``read_header``, and ``read_multi_segment_headers`` also accept a complete
-``.hea`` filename. ``read_annotations`` takes a full annotation filename
+local ``.wfdb`` archive path. ``read_record``, ``read_signals``,
+``read_signal_values``, ``read_header``, and ``read_multi_segment_headers``
+also accept a complete ``.hea`` filename. ``read_annotations`` takes a full
+annotation filename
 (such as ``100.atr``), or a record stem or archive with ``annotator="atr"``.
 Legacy ``rdann`` takes the annotation extension separately. ``read_edf``,
 ``rdedfann``, and ``read_wav`` instead take a file path or URI *with* its
