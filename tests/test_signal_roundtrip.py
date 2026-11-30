@@ -202,5 +202,6 @@ def test_write_reports_unsupported_signal_format(tmp_path):
     read = wfdb.read_signal_values(
         "sample-data/310derive", layout="uniform", kind="digital", stop=10
     )
-    with pytest.raises(ValueError, match="only supports writing"):
+    with pytest.raises(ValueError, match="unsupported WFDB format.*310"):
         read.write(tmp_path / "unsupported")
+    assert not any(tmp_path.iterdir())

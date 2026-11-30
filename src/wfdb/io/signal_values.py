@@ -10,6 +10,7 @@ import numpy as np
 from wfdb.io.metadata import RecordMetadata
 
 SignalKind = Literal["physical", "digital"]
+_WRITABLE_FORMATS = frozenset(("80", "212", "16", "24", "32", "508", "516", "524"))
 
 
 def _check_array(array: np.ndarray, kind: SignalKind, dimensions: int) -> None:
@@ -186,6 +187,12 @@ class SignalRead:
         record.record_name = name
         record.file_name = _destination_file_names(record.file_name, name, record.n_sig)
         record.byte_offset = None
+        if record.source_segments is None and record.fmt is not None:
+            unsupported = sorted(set(record.fmt) - _WRITABLE_FORMATS)
+            if unsupported:
+                raise ValueError(
+                    "Cannot write unsupported WFDB format(s): " + ", ".join(unsupported)
+                )
         expanded = isinstance(self.signals, ExpandedSignals)
         if archive:
             record.wrsamp(expanded=expanded, wfdb_archive=destination)
