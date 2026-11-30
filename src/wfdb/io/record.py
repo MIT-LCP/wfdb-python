@@ -972,6 +972,9 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
         other WFDB formats as specified by:
         https://www.physionet.org/physiotools/wag/signal-5.htm
         but this library will not write (though it will read) those file types.
+    formats : list of str, optional
+        Readable alias for ``fmt``. Both names refer to the same per-channel
+        list of WFDB storage formats.
     samps_per_frame : list of int, optional
         The number of samples in one base frame for each channel.
     samples_per_frame : list of int, optional
@@ -1055,12 +1058,15 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
         n_signals=None,
         n_frames=None,
         samples_per_frame=None,
+        formats=None,
     ):
         # Note the lack of the 'n_seg' field. Single segment records cannot
         # have this field. Even n_seg = 1 makes the header a multi-segment
         # header.
         if samples_per_frame is not None and samps_per_frame is not None:
             raise TypeError("cannot specify both samps_per_frame and samples_per_frame")
+        if formats is not None and fmt is not None:
+            raise TypeError("cannot specify both fmt and formats")
         super().__init__(
             record_name=record_name,
             n_sig=n_sig,
@@ -1085,6 +1091,8 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
 
         self.file_name = file_name
         self.fmt = fmt
+        if formats is not None:
+            self.formats = formats
         self.samps_per_frame = samps_per_frame
         if samples_per_frame is not None:
             self.samples_per_frame = samples_per_frame
@@ -1101,6 +1109,15 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
         self.source_segments = source_segments
         # The skew already applied to the signals when they were read, if any
         self._applied_skew = None
+
+    @property
+    def formats(self):
+        """Return the per-channel storage formats, also available as ``fmt``."""
+        return self.fmt
+
+    @formats.setter
+    def formats(self, value):
+        self.fmt = value
 
     @property
     def samples_per_frame(self):

@@ -75,6 +75,13 @@ frame count.
 the selected array before writing. If it is ``None``, they derive it from the
 array on a copy of the record.
 
+``Record.formats`` is a mutable alias for the per-channel ``fmt`` list. It
+describes the WFDB storage format in the signal files, not the shape or dtype
+of an array returned by a read. Both names share one list, and the
+``Record`` constructor accepts either keyword. The writer checks the chosen
+formats when the record is saved. A ``MultiRecord`` has no top-level format
+list; its segment records carry their own formats.
+
 ``Record.samples_per_frame`` is a mutable alias for the per-channel
 ``samps_per_frame`` list. Each entry gives the number of samples stored in one
 base frame for that channel. In an expanded read, channel ``i`` therefore has
