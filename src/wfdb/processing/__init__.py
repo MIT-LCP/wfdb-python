@@ -8,6 +8,7 @@ from wfdb.processing.basic import (
 )
 from wfdb.processing.beat_comparison import BxbResult, bxb, bxb_record, sumstats
 from wfdb.processing.evaluate import (
+    Comparator,
     Comparitor,
     benchmark_mitdb,
     compare_annotations,
