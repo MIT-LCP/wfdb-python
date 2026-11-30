@@ -2940,11 +2940,11 @@ def rdrecord(
 def read_signal_values(
     path,
     *,
+    layout,
     start=0,
     stop=None,
     channels=None,
     kind="physical",
-    layout="uniform",
     pn_dir=None,
     ignore_skew=False,
     resolution=64,
@@ -2968,8 +2968,9 @@ def read_signal_values(
         Channel indices to read. ``channel_names`` takes precedence.
     kind : {"physical", "digital"}, optional
         Return physical floating values or digital integer values.
-    layout : {"uniform", "expanded"}, optional
-        Return one value per channel per frame, or every channel sample.
+    layout : {"uniform", "expanded"}
+        Required choice between one value per channel per frame and every
+        channel sample. Uniform layout averages multi-frequency channels.
     pn_dir : str, optional
         PhysioNet database directory, as for ``rdrecord``.
     ignore_skew : bool, optional
