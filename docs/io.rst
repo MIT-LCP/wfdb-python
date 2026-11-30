@@ -446,12 +446,18 @@ WFDB Annotations
 
 .. automodule:: wfdb.io
     :no-index:
-    :members: rdann, read_annotations, wrann, write_annotations, mrgann,
-              show_ann_labels, show_ann_classes
+    :members: rdann, read_annotations, wrann, write_annotations,
+              merge_annotations, show_annotation_labels, show_annotation_classes,
+              mrgann, show_ann_labels, show_ann_classes
 
 .. autoclass:: wfdb.io.Annotation
     :no-index:
     :members: write, wrann
+
+``merge_annotations``, ``show_annotation_labels``, and
+``show_annotation_classes`` are the readable names for the existing
+``mrgann``, ``show_ann_labels``, and ``show_ann_classes`` helpers. Both sets of
+names work without warnings.
 
 
 Source Locations

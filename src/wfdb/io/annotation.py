@@ -27,7 +27,7 @@ class Annotation:
     annotation as specified by:
     https://www.physionet.org/physiotools/wag/annot-5.htm
 
-    Call `show_ann_labels()` to see the list of standard annotation codes. Any
+    Call `show_annotation_labels()` to see the standard annotation codes. Any
     text used to label annotations that are not one of these codes should go in
     the 'aux_note' field rather than the 'sym' field.
 
@@ -2062,7 +2062,7 @@ def wrann(
     annotation.wrann(write_fs=True, write_dir=write_dir)
 
 
-def show_ann_labels():
+def show_annotation_labels():
     """Display the standard WFDB annotation label mapping.
 
     Parameters
@@ -2075,14 +2075,17 @@ def show_ann_labels():
 
     Examples
     --------
-    >>> from wfdb import show_ann_labels
-    >>> show_ann_labels()
+    >>> from wfdb import show_annotation_labels
+    >>> show_annotation_labels()
 
     """
     print(ann_label_table)
 
 
-def show_ann_classes():
+show_ann_labels = show_annotation_labels
+
+
+def show_annotation_classes():
     """Display the standard WFDB annotation classes.
 
     Parameters
@@ -2095,11 +2098,14 @@ def show_ann_classes():
 
     Examples
     --------
-    >>> from wfdb import show_ann_classes
-    >>> show_ann_classes()
+    >>> from wfdb import show_annotation_classes
+    >>> show_annotation_classes()
 
     """
     print(ann_class_table)
+
+
+show_ann_classes = show_annotation_classes
 
 
 _NON_ANNOTATION_EXTENSIONS = {".hea", ".dat", ".mat", ".csv", ".edf", ".wav"}
@@ -2966,7 +2972,7 @@ def rm_last(*args):
     return
 
 
-def mrgann(
+def merge_annotations(
     ann_file1,
     ann_file2,
     out_file_name="merged_ann.atr",
@@ -2984,9 +2990,10 @@ def mrgann(
     `ann_file2`) for the specified record and writes a third annotation file (specified
     by `out_file_name`) for the same record. The header (.hea) file should be included
     in the same directory as each annotation file so that the sampling rate can be read.
-    Typical applications of `mrgann` include combining annotation files that apply to
-    different signals within a multi-signal record, and replacing a segment of an
-    annotation file with annotations from another file. For example, setting
+    Typical applications of `merge_annotations` include combining annotation
+    files that apply to different signals within a multi-signal record, and
+    replacing a segment of an annotation file with annotations from another
+    file. For example, setting
     'merge_method' to 'combine' will simply blindly merge the annotation files for the
     specified 'start_ann' and 'end_ann' range while setting 'merge_method' to 'replace1'
     will replace the contents of the first file with the second in that specified range.
@@ -3291,6 +3298,9 @@ def mrgann(
             label_store=ann_attr["label_store"],
             fs=ann1.fs,
         )
+
+
+mrgann = merge_annotations
 
 
 def format_ann_from_df(df_in):
