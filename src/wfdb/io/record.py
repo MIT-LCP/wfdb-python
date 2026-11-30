@@ -2964,6 +2964,119 @@ def rdrecord(
         )
 
 
+def read_record(
+    path: str | os.PathLike[str],
+    *,
+    start: int = 0,
+    stop: int | None = None,
+    channels: list[int] | None = None,
+    kind: str = "physical",
+    layout: str = "uniform",
+    pn_dir: str | None = None,
+    combine_segments: bool = True,
+    ignore_skew: bool = False,
+    resolution: int = 64,
+    force_channels: bool = True,
+    channel_names: list[str] | None = None,
+    warn_empty: bool = False,
+):
+    """Read a WFDB record with explicit source, signal, and segment options.
+
+    This returns the same mutable ``Record`` or ``MultiRecord`` as
+    ``rdrecord``. By default, multi-segment records are combined into one
+    ``Record`` and multi-frequency signals are smoothed to one value per
+    frame. ``rdrecord`` retains its existing signature and behavior.
+
+    Parameters
+    ----------
+    path : str or os.PathLike
+        Local record stem, supported cloud or ``physionet://`` URI, or local
+        ``.wfdb`` archive path.
+    start, stop : int, optional
+        First and exclusive final sample frame to read.
+    channels : list of int, optional
+        Channel indices to read. ``channel_names`` takes precedence.
+    kind : {"physical", "digital"}, optional
+        Load physical values into ``p_signal`` or ``e_p_signal``, or digital
+        values into ``d_signal`` or ``e_d_signal``.
+    layout : {"uniform", "expanded"}, optional
+        Return one value per channel per frame, or every channel sample.
+        Uniform layout averages samples within a frame when a channel has
+        more than one sample per frame.
+    pn_dir : str, optional
+        Legacy PhysioNet database directory. Keep this for custom index
+        servers; do not combine it with a URI in ``path``.
+    combine_segments : bool, optional
+        Combine a multi-segment source into one ``Record`` (default), or
+        preserve its segments in a ``MultiRecord``.
+    ignore_skew : bool, optional
+        Ignore stored channel skew instead of aligning signal values.
+    resolution : {8, 16, 32, 64}, optional
+        Numeric width of loaded signal values. Physical values cannot use 8.
+    force_channels : bool, optional
+        Retain requested channels in variable-layout multi-segment records
+        even when no selected segment contains them.
+    channel_names : list of str, optional
+        Channel names to read, taking precedence over ``channels``.
+    warn_empty : bool, optional
+        Warn when no requested channel is present.
+
+    Returns
+    -------
+    Record or MultiRecord
+        The selected, mutable record. A selected read describes the returned
+        frames and channels; ``source_segments`` records segment provenance
+        when a multi-segment source is combined.
+
+    """
+    _check_new_read_options(kind, layout, resolution, start, stop)
+    try:
+        return rdrecord(
+            path,
+            sampfrom=start,
+            sampto=stop,
+            channels=channels,
+            physical=kind == "physical",
+            pn_dir=pn_dir,
+            m2s=combine_segments,
+            smooth_frames=layout == "uniform",
+            ignore_skew=ignore_skew,
+            return_res=resolution,
+            force_channels=force_channels,
+            channel_names=channel_names,
+            warn_empty=warn_empty,
+        )
+    except (TypeError, ValueError) as error:
+        message = str(error)
+        if message.startswith(("sampfrom ", "sampto ")):
+            message = message.replace("sampfrom", "start").replace("sampto", "stop")
+            raise type(error)(message) from error
+        raise
+
+
+def _check_new_read_options(kind, layout, resolution, start, stop):
+    """Validate representation and frame range options for new readers."""
+    if kind not in ("physical", "digital"):
+        raise ValueError("kind must be 'physical' or 'digital'")
+    if layout not in ("uniform", "expanded"):
+        raise ValueError("layout must be 'uniform' or 'expanded'")
+    if isinstance(resolution, bool) or resolution not in (8, 16, 32, 64):
+        raise ValueError("resolution must be 8, 16, 32, or 64")
+    if kind == "physical" and resolution == 8:
+        raise ValueError("resolution must be 16, 32, or 64 for physical values")
+    if not hasattr(start, "__index__"):
+        raise TypeError("start must be an integer")
+    if start < 0:
+        raise ValueError("start must be a non-negative integer")
+    if stop is not None:
+        if not hasattr(stop, "__index__"):
+            raise TypeError("stop must be an integer")
+        if stop < 0:
+            raise ValueError("stop must be a non-negative integer")
+        if stop <= start:
+            raise ValueError("stop must be greater than start")
+
+
 def read_signal_values(
     path,
     *,
@@ -3020,25 +3133,16 @@ def read_signal_values(
     """
     from wfdb.io.signal_values import _from_record
 
-    if kind not in ("physical", "digital"):
-        raise ValueError("kind must be 'physical' or 'digital'")
-    if layout not in ("uniform", "expanded"):
-        raise ValueError("layout must be 'uniform' or 'expanded'")
-    if isinstance(resolution, bool) or resolution not in (8, 16, 32, 64):
-        raise ValueError("resolution must be 8, 16, 32, or 64")
-    if kind == "physical" and resolution == 8:
-        raise ValueError("resolution must be 16, 32, or 64 for physical values")
-    record = rdrecord(
+    record = read_record(
         path,
-        sampfrom=start,
-        sampto=stop,
+        start=start,
+        stop=stop,
         channels=channels,
-        physical=kind == "physical",
+        kind=kind,
+        layout=layout,
         pn_dir=pn_dir,
-        m2s=True,
-        smooth_frames=layout == "uniform",
         ignore_skew=ignore_skew,
-        return_res=resolution,
+        resolution=resolution,
         force_channels=force_channels,
         channel_names=channel_names,
         warn_empty=warn_empty,

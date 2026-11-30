@@ -39,6 +39,7 @@ from wfdb.io.record import (
     rdsamp,
     read_header,
     read_multi_segment_headers,
+    read_record,
     read_signal_values,
     sampfreq,
     signame,
