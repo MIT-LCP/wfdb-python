@@ -7,6 +7,41 @@ This page lists recent changes in the `wfdb` package (since version 4.0.0) that 
 
 .. towncrier release notes start
 
+Version 5.9.0 (Nov 2026)
+------------------------
+
+This release adds an opt-in way to read, convert, and write selected signal
+values while leaving the legacy record API available. It also clarifies
+legacy signal array precedence and improves write-time validation.
+
+**Add an opt-in signal values reader**
+  ``read_signal_values`` requires ``layout="uniform"`` or
+  ``layout="expanded"`` and returns one physical or digital signal
+  representation with a snapshot of the returned record view. Expanded layout
+  preserves every sample of multi-frequency signals; uniform layout averages
+  them to one value per frame. Conversions return a new view. The result can
+  write a selected view to a new record path, and an adapter provides access
+  to the existing WFDB writer.
+
+**Preserve digital values when writing flattened records**
+  Writing a flattened multi-segment record that holds both physical and
+  digital arrays now keeps the digital values and their calibration together
+  when incompatible signal formats are changed to format 32.
+
+**Document signal array precedence in legacy records**
+  Clarify which loaded array ``Record.to_dataframe`` displays and which
+  ``Record.wrsamp`` writes when physical and digital values coexist. Add
+  write/readback regression tests for uniform and expanded records.
+
+**Report unsupported signal formats before writing**
+  ``Record.wrsamp`` now raises a clear error for unsupported formats before
+  converting physical values or creating output files. The error lists all
+  writable formats, including 212.
+
+**Validate full record and signal file names when writing**
+  ``Record.wrsamp`` now rejects names with invalid characters anywhere in
+  the name, preventing headers that cannot be read back.
+
 Version 5.8.0 (Nov 2026)
 ------------------------
 
