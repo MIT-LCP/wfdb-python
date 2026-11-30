@@ -47,6 +47,7 @@ from wfdb.io.record import (
     signame,
     wfdbdesc,
     wfdbtime,
+    write_record,
     wrsamp,
 )
 from wfdb.io.signal_values import ExpandedSignals, SignalRead, UniformSignals

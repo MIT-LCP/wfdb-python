@@ -4239,6 +4239,147 @@ def _get_wanted_channels(wanted_sig_names, record_sig_names, pad=False):
 # ------------------- /Reading Records -------------------#
 
 
+def _destination_file_names(file_names, name: str, n_signals: int) -> list[str]:
+    """Keep signal file groups while assigning names at the destination."""
+    if file_names is None:
+        return [f"{name}.dat"] * n_signals
+    groups = list(dict.fromkeys(file for file in file_names if file != "~"))
+    if len(groups) == 1:
+        renamed = {groups[0]: f"{name}.dat"}
+    else:
+        renamed = {file: f"{name}_{index}.dat" for index, file in enumerate(groups)}
+    return ["~" if file == "~" else renamed[file] for file in file_names]
+
+
+def _prepare_record_for_write(record: Record, name: str) -> Record:
+    """Copy a record's metadata and assign destination file names."""
+    writable = copy.copy(record)
+    for field, value in vars(record).items():
+        if isinstance(value, list):
+            setattr(writable, field, value.copy())
+    writable.record_name = name
+    writable.file_name = _destination_file_names(
+        writable.file_name, name, writable.n_sig
+    )
+    writable.byte_offset = None
+    return writable
+
+
+def write_record(
+    path: str | os.PathLike[str],
+    record: Record,
+    *,
+    kind: str | None = None,
+    layout: str | None = None,
+) -> None:
+    """Write the current values of a single-segment ``Record`` to ``path``.
+
+    The destination is a local record stem, a supported cloud URI, or a local
+    ``.wfdb`` archive path. A selected or flattened record is written as its
+    current in-memory view, rather than reconstructing the source file layout.
+    The caller's record is not changed. ``MultiRecord`` writing is not yet
+    supported by this function; use ``MultiRecord.wrsamp`` for that case.
+
+    Parameters
+    ----------
+    path : str or os.PathLike
+        Output record stem without ``.hea`` or ``.dat``, or a local ``.wfdb``
+        archive path.
+    record : Record
+        The loaded, single-segment record to write.
+    kind : {"physical", "digital"}, optional
+        Signal kind to write when needed to select one loaded form.
+    layout : {"uniform", "expanded"}, optional
+        Signal layout to write when needed to select one loaded form.
+
+    Returns
+    -------
+    None
+
+    Notes
+    -----
+    Digital values are written directly. Physical values are converted to
+    digital samples and may differ after reading because of quantization.
+    Missing calibration and header defaults are calculated for physical values.
+    Digital values require ``fmt``, ``adc_gain``, and ``baseline``. Source
+    byte offsets are not copied to the new file. This function does not promise
+    byte-for-byte reproduction of source files.
+
+    """
+    if isinstance(record, MultiRecord):
+        raise TypeError("write_record does not yet support MultiRecord")
+    if not isinstance(record, Record):
+        raise TypeError("record must be a Record")
+    if kind not in (None, "physical", "digital"):
+        raise ValueError("kind must be 'physical' or 'digital'")
+    if layout not in (None, "uniform", "expanded"):
+        raise ValueError("layout must be 'uniform' or 'expanded'")
+
+    forms = {
+        ("physical", "uniform"): "p_signal",
+        ("digital", "uniform"): "d_signal",
+        ("physical", "expanded"): "e_p_signal",
+        ("digital", "expanded"): "e_d_signal",
+    }
+    available = [
+        (form, field)
+        for form, field in forms.items()
+        if getattr(record, field) is not None
+        and (kind is None or form[0] == kind)
+        and (layout is None or form[1] == layout)
+    ]
+    if not available:
+        raise ValueError("No loaded signal values match kind and layout")
+    if len(available) > 1:
+        raise ValueError("Multiple signal forms are loaded; specify kind and/or layout")
+    (selected_kind, selected_layout), selected_field = available[0]
+
+    path = os.fspath(path)
+    archive_path = path if is_archive_path(path) else None
+    if archive_path is not None and is_cloud_path(path):
+        raise ValueError("Writing .wfdb archives to cloud storage is unsupported")
+    stem = path[: -len(".wfdb")] if archive_path is not None else path
+    write_dir, record_name = _split_path(stem)
+    if not record_name or "." in record_name:
+        raise ValueError("path must be a record stem without a file extension")
+    check_cloud_write(write_dir, archive_path)
+
+    writable = _prepare_record_for_write(record, record_name)
+    for field in forms.values():
+        if field != selected_field:
+            setattr(writable, field, None)
+
+    if selected_kind == "physical":
+        if writable.fmt is None and (
+            writable.adc_gain is not None or writable.baseline is not None
+        ):
+            raise ValueError("fmt is required when adc_gain or baseline is set")
+        if (writable.adc_gain is None) != (writable.baseline is None):
+            raise ValueError("adc_gain and baseline must be provided together")
+    elif selected_kind == "digital":
+        missing = [
+            field
+            for field in ("fmt", "adc_gain", "baseline")
+            if getattr(writable, field) is None
+        ]
+        if missing:
+            raise ValueError(
+                "Digital values require " + ", ".join(missing) + " to write"
+            )
+    if getattr(writable, "source_segments", None) is None:
+        writable.set_d_features(
+            do_adc=selected_kind == "physical",
+            expanded=selected_layout == "expanded",
+        )
+    writable.set_defaults()
+
+    writable.wrsamp(
+        expanded=selected_layout == "expanded",
+        write_dir=write_dir,
+        wfdb_archive=archive_path,
+    )
+
+
 def wrsamp(
     record_name,
     fs,
