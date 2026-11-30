@@ -119,11 +119,17 @@ class Annotation:
     sample : ndarray
         A numpy array containing the annotation locations in samples relative to
         the beginning of the record.
+    sample_indices : ndarray
+        Readable alias for ``sample``. These are positions, not signal values.
     symbol : list, numpy array, optional
         The symbols used to display the annotation labels. List or numpy array.
         If this field is present, `label_store` must not be present.
+    symbols : list, numpy array, optional
+        Readable alias for ``symbol``.
     subtype : ndarray, optional
         A numpy array containing the marked class/category of each annotation.
+    subtypes : ndarray, optional
+        Readable alias for ``subtype``.
     chan : ndarray, optional
         A numpy array containing the signal channel associated with each
         annotation.
@@ -134,15 +140,25 @@ class Annotation:
     num : ndarray, optional
         A numpy array containing the labelled annotation number for each
         annotation.
+    numbers : ndarray, optional
+        Readable alias for ``num``.
     aux_note : list, optional
         A list containing the auxiliary information string (or None for
         annotations without notes) for each annotation.
+    notes : list, optional
+        Readable alias for ``aux_note``.
     fs : int, float, optional
         The sampling frequency of the record.
     label_store : ndarray, optional
         The integer value used to store/encode each annotation label
+    label_codes : ndarray, optional
+        Readable alias for ``label_store``.
     description : list, optional
         A list containing the descriptive string of each annotation label.
+    descriptions : list, optional
+        Readable alias for ``description``.
+    n_annotations : int
+        Readable alias for ``ann_len``, the stored annotation count.
     custom_labels : pandas dataframe, optional
         The custom annotation labels defined in the annotation file. Maps
         the relationship between the three label fields. The data type is a
@@ -154,10 +170,12 @@ class Annotation:
 
     Examples
     --------
+    >>> import numpy as np
     >>> import wfdb
     >>> ann1 = wfdb.Annotation(record_name='rec1', extension='atr',
-    ...                        sample=[10, 20, 400], symbol=['N', 'N', '['],
-    ...                        aux_note=[None, None, 'Serious Vfib'])
+    ...                        sample_indices=np.array([10, 20, 400]),
+    ...                        symbols=['N', 'N', '['],
+    ...                        notes=[None, None, 'Serious Vfib'])
 
     """
 
@@ -165,7 +183,7 @@ class Annotation:
         self,
         record_name,
         extension,
-        sample,
+        sample=None,
         symbol=None,
         subtype=None,
         chan=None,
@@ -177,10 +195,30 @@ class Annotation:
         custom_labels=None,
         contained_labels=None,
         *,
+        sample_indices=None,
+        symbols=None,
+        subtypes=None,
         channels=None,
+        numbers=None,
+        notes=None,
+        label_codes=None,
+        descriptions=None,
     ):
-        if channels is not None and chan is not None:
-            raise TypeError("cannot specify both chan and channels")
+        aliases = (
+            ("sample", sample, "sample_indices", sample_indices),
+            ("symbol", symbol, "symbols", symbols),
+            ("subtype", subtype, "subtypes", subtypes),
+            ("chan", chan, "channels", channels),
+            ("num", num, "numbers", numbers),
+            ("aux_note", aux_note, "notes", notes),
+            ("label_store", label_store, "label_codes", label_codes),
+            ("description", description, "descriptions", descriptions),
+        )
+        for old_name, old_value, new_name, new_value in aliases:
+            if old_value is not None and new_value is not None:
+                raise TypeError(f"cannot specify both {old_name} and {new_name}")
+        if sample is None and sample_indices is None:
+            raise TypeError("missing required argument: sample or sample_indices")
         self.record_name = record_name
         self.extension = extension
 
@@ -189,8 +227,6 @@ class Annotation:
 
         self.subtype = subtype
         self.chan = chan
-        if channels is not None:
-            self.channels = channels
         self.num = num
         self.aux_note = aux_note
         self.fs = fs
@@ -201,9 +237,71 @@ class Annotation:
         self.custom_labels = custom_labels
         self.contained_labels = contained_labels
 
+        for _, _, new_name, new_value in aliases:
+            if new_value is not None:
+                setattr(self, new_name, new_value)
+
         self.ann_len = len(self.sample)
 
         # __label_map__: (storevalue, symbol, description) hidden attribute
+
+    def _set_checked_alias(self, legacy_name, alias_name, value):
+        """Set a new spelling, preserving the legacy field if validation fails."""
+        if (
+            legacy_name in {"sample", "subtype", "num", "label_store"}
+            and isinstance(value, np.ndarray)
+            and value.dtype.kind == "O"
+            and any(isinstance(item, (bool, np.bool_)) for item in value)
+        ):
+            raise TypeError(f"{alias_name} must contain whole numbers")
+        previous = getattr(self, legacy_name)
+        checked_value = value
+        if legacy_name in {"symbol", "description"} and isinstance(
+            value, (list, np.ndarray)
+        ):
+            # Raw label codes can have symbols or descriptions that the reader
+            # cannot map. The writer accepts these missing values when codes
+            # are present, so validate only the known labels here.
+            if any(_is_missing_label(item) for item in value):
+                checked_value = [item for item in value if not _is_missing_label(item)]
+        setattr(self, legacy_name, checked_value)
+        if value is not None:
+            try:
+                self.check_field(legacy_name)
+            except (TypeError, ValueError) as exc:
+                setattr(self, legacy_name, previous)
+                raise type(exc)(f"{alias_name}: {exc}") from exc
+        setattr(self, legacy_name, value)
+
+    @property
+    def sample_indices(self):
+        """Return annotation positions in samples, also available as ``sample``."""
+        return self.sample
+
+    @sample_indices.setter
+    def sample_indices(self, value):
+        if value is None:
+            raise TypeError("sample_indices must be a one-dimensional NumPy array")
+        self._set_checked_alias("sample", "sample_indices", value)
+        self.ann_len = len(self.sample)
+
+    @property
+    def symbols(self):
+        """Return annotation label symbols, also available as ``symbol``."""
+        return self.symbol
+
+    @symbols.setter
+    def symbols(self, value):
+        self._set_checked_alias("symbol", "symbols", value)
+
+    @property
+    def subtypes(self):
+        """Return annotation subtypes, also available as ``subtype``."""
+        return self.subtype
+
+    @subtypes.setter
+    def subtypes(self, value):
+        self._set_checked_alias("subtype", "subtypes", value)
 
     @property
     def channels(self):
@@ -225,6 +323,51 @@ class Annotation:
             if len(value) and (min(value) < 0 or max(value) > 255):
                 raise ValueError("channels must contain values from 0 through 255")
         self.chan = value
+
+    @property
+    def numbers(self):
+        """Return annotation numbers, also available as ``num``."""
+        return self.num
+
+    @numbers.setter
+    def numbers(self, value):
+        self._set_checked_alias("num", "numbers", value)
+
+    @property
+    def notes(self):
+        """Return auxiliary notes, also available as ``aux_note``."""
+        return self.aux_note
+
+    @notes.setter
+    def notes(self, value):
+        self._set_checked_alias("aux_note", "notes", value)
+
+    @property
+    def label_codes(self):
+        """Return encoded annotation labels, also available as ``label_store``."""
+        return self.label_store
+
+    @label_codes.setter
+    def label_codes(self, value):
+        self._set_checked_alias("label_store", "label_codes", value)
+
+    @property
+    def descriptions(self):
+        """Return annotation label descriptions, also available as ``description``."""
+        return self.description
+
+    @descriptions.setter
+    def descriptions(self, value):
+        self._set_checked_alias("description", "descriptions", value)
+
+    @property
+    def n_annotations(self):
+        """Return the stored annotation count, also available as ``ann_len``."""
+        return self.ann_len
+
+    @n_annotations.setter
+    def n_annotations(self, value):
+        self.ann_len = value
 
     def __eq__(self, other):
         """Equal comparison operator for objects of this type.
