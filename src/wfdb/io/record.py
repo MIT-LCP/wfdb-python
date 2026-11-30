@@ -242,6 +242,20 @@ def _validated_count(value, name):
     return count
 
 
+def _positive_samples_per_frame(value, channel):
+    """Return a channel's positive integer samples-per-frame value."""
+    message = f"samples_per_frame[{channel}] must be a positive integer"
+    if isinstance(value, (bool, np.bool_)):
+        raise TypeError(message)
+    try:
+        count = operator.index(value)
+    except TypeError as error:
+        raise TypeError(message) from error
+    if count < 1:
+        raise ValueError(message)
+    return count
+
+
 class BaseRecord:
     """The base WFDB class extended by the Record and MultiRecord classes.
 
@@ -958,8 +972,11 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
         other WFDB formats as specified by:
         https://www.physionet.org/physiotools/wag/signal-5.htm
         but this library will not write (though it will read) those file types.
-    samps_per_frame : int, optional
-        The total number of samples per frame.
+    samps_per_frame : list of int, optional
+        The number of samples in one base frame for each channel.
+    samples_per_frame : list of int, optional
+        Readable alias for ``samps_per_frame``. Both names refer to the same
+        list. The new name accepts a list of positive integers or ``None``.
     skew : float, optional
         The offset used to allign signals.
     byte_offset : int, optional
@@ -1037,10 +1054,13 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
         signal_names=None,
         n_signals=None,
         n_frames=None,
+        samples_per_frame=None,
     ):
         # Note the lack of the 'n_seg' field. Single segment records cannot
         # have this field. Even n_seg = 1 makes the header a multi-segment
         # header.
+        if samples_per_frame is not None and samps_per_frame is not None:
+            raise TypeError("cannot specify both samps_per_frame and samples_per_frame")
         super().__init__(
             record_name=record_name,
             n_sig=n_sig,
@@ -1066,6 +1086,8 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
         self.file_name = file_name
         self.fmt = fmt
         self.samps_per_frame = samps_per_frame
+        if samples_per_frame is not None:
+            self.samples_per_frame = samples_per_frame
         self.skew = skew
         self.byte_offset = byte_offset
         self.adc_gain = adc_gain
@@ -1079,6 +1101,20 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
         self.source_segments = source_segments
         # The skew already applied to the signals when they were read, if any
         self._applied_skew = None
+
+    @property
+    def samples_per_frame(self):
+        """Return the per-channel header list as ``samps_per_frame`` does."""
+        return self.samps_per_frame
+
+    @samples_per_frame.setter
+    def samples_per_frame(self, value):
+        if value is not None:
+            if not isinstance(value, list):
+                raise TypeError("samples_per_frame must be a list of positive integers")
+            for channel, item in enumerate(value):
+                _positive_samples_per_frame(item, channel)
+        self.samps_per_frame = value
 
     @property
     def metadata(self) -> RecordMetadata:
@@ -4691,6 +4727,12 @@ def _validate_record_write_channels(
 
 def _validate_record_write_frames(record: Record, field: str, layout: str) -> None:
     """Check a declared frame count before the writer recalculates it."""
+    samples_per_frame = None
+    if layout == "expanded" and record.samps_per_frame is not None:
+        samples_per_frame = [
+            1 if item is None else _positive_samples_per_frame(item, channel)
+            for channel, item in enumerate(record.samps_per_frame)
+        ]
     if record.sig_len is None:
         return
     if isinstance(record.sig_len, (bool, np.bool_)):
@@ -4711,17 +4753,15 @@ def _validate_record_write_frames(record: Record, field: str, layout: str) -> No
             )
         return
 
-    if record.samps_per_frame is None:
+    if samples_per_frame is None:
         return  # Existing expanded-signal validation reports the missing field.
-    for channel, (array, samples_per_frame) in enumerate(
-        zip(values, record.samps_per_frame)
-    ):
-        expected = declared * (1 if samples_per_frame is None else samples_per_frame)
+    for channel, (array, factor) in enumerate(zip(values, samples_per_frame)):
+        expected = declared * factor
         if len(array) != expected:
             raise ValueError(
                 f"sig_len (n_frames) is {declared}, but {field}[{channel}] has "
                 f"{len(array)} samples; expected {expected} for "
-                f"samps_per_frame={samples_per_frame}"
+                f"samps_per_frame={record.samps_per_frame[channel]}"
             )
 
 

@@ -75,6 +75,21 @@ frame count.
 the selected array before writing. If it is ``None``, they derive it from the
 array on a copy of the record.
 
+``Record.samples_per_frame`` is a mutable alias for the per-channel
+``samps_per_frame`` list. Each entry gives the number of samples stored in one
+base frame for that channel. In an expanded read, channel ``i`` therefore has
+``n_frames * samples_per_frame[i]`` values. Both ``Record`` constructor names
+refer to the same list; the new spelling accepts ``None`` or a list of
+positive integers. A ``MultiRecord`` has no top-level samples-per-frame list:
+its segment records carry their own lists. The immutable ``SignalHeader``
+also exposes this field for each source signal.
+On a uniform read, ``samples_per_frame`` can still describe the source file's
+frame layout even though ``p_signal`` or ``d_signal`` contains one value per
+channel per frame. A uniform write stores one sample per frame for each
+channel; it leaves the original record's list unchanged. For the number of
+values currently loaded, inspect the selected signal array. Expanded writes
+check that every multiplier is positive, including after in-place list edits.
+
 .. code-block:: python
 
     import wfdb
