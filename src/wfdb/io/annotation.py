@@ -1942,6 +1942,119 @@ def show_ann_classes():
     print(ann_class_table)
 
 
+def read_annotations(
+    path: str | os.PathLike[str],
+    *,
+    annotator: str | None = None,
+    start: int = 0,
+    stop: int | None = None,
+    relative_samples: bool = False,
+    pn_dir: str | None = None,
+    label_fields: list[str] | tuple[str, ...] | str | None = None,
+    summarize_labels: bool = False,
+) -> Annotation:
+    """Read a WFDB annotation file using a file path and explicit options.
+
+    This returns the same mutable ``Annotation`` as ``rdann``. The legacy
+    reader retains its existing signature and behavior.
+
+    Parameters
+    ----------
+    path : str or os.PathLike
+        Local annotation filename, supported cloud or ``physionet://`` URI,
+        or local ``.wfdb`` archive path. A record stem is also accepted when
+        ``annotator`` is supplied.
+    annotator : str, optional
+        Annotation extension, such as ``"atr"``. Required for an archive or
+        record stem; otherwise inferred from the annotation filename. Common
+        record and non-annotation file extensions are not inferred.
+    start, stop : int, optional
+        First and exclusive final sample index to read.
+    relative_samples : bool, optional
+        Return sample indices relative to ``start``.
+    pn_dir : str, optional
+        Legacy PhysioNet database directory for custom index servers. Do not
+        combine it with a URI in ``path``.
+    label_fields : list or tuple of str, or str, optional
+        Annotation label fields to return: ``"symbol"``, ``"label_store"``,
+        and/or ``"description"``. Defaults to ``"symbol"``.
+    summarize_labels : bool, optional
+        Include a summary table of the annotation labels.
+
+    Returns
+    -------
+    Annotation
+        The selected, mutable annotations.
+
+    """
+    record._check_new_read_range(start, stop)
+    path = os.fspath(path)
+    if annotator is not None:
+        if not isinstance(annotator, str):
+            raise TypeError("annotator must be a string")
+        if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", annotator) is None:
+            raise ValueError(
+                "annotator must be a non-empty extension containing only letters, "
+                "digits, underscores, or hyphens"
+            )
+
+    if label_fields is None:
+        label_fields = ["symbol"]
+    elif isinstance(label_fields, str):
+        label_fields = [label_fields]
+    elif not isinstance(label_fields, (list, tuple)) or not label_fields:
+        raise TypeError("label_fields must be a string or non-empty list of strings")
+    if not all(isinstance(field, str) for field in label_fields):
+        raise TypeError("label_fields must contain only strings")
+    if not set(label_fields).issubset(ann_label_fields):
+        raise ValueError(
+            "label_fields must contain only 'symbol', 'label_store', or 'description'"
+        )
+
+    if annotator is None:
+        if is_archive_path(path):
+            raise ValueError("annotator is required for a .wfdb archive")
+        stem, extension = os.path.splitext(path)
+        if not stem or not extension.removeprefix("."):
+            raise ValueError(
+                "path must include an annotation extension, or annotator must be given"
+            )
+        if re.fullmatch(r"\.[A-Za-z0-9][A-Za-z0-9_-]*", extension) is None:
+            raise ValueError(f"{path!r} does not have a valid annotation extension")
+        if extension.lower() in {".hea", ".dat", ".mat", ".csv", ".edf", ".wav"}:
+            raise ValueError(
+                f"{path!r} has a non-annotation extension; "
+                "pass an annotation file such as '100.atr'"
+            )
+        path, annotator = stem, extension[1:]
+    elif not is_archive_path(path):
+        stem, extension = os.path.splitext(path)
+        if extension:
+            if extension != "." + annotator:
+                raise ValueError(
+                    f"path ends in {extension} but annotator is {annotator!r}"
+                )
+            path = stem
+
+    try:
+        return rdann(
+            path,
+            annotator,
+            sampfrom=start,
+            sampto=stop,
+            shift_samps=relative_samples,
+            pn_dir=pn_dir,
+            return_label_elements=label_fields,
+            summarize_labels=summarize_labels,
+        )
+    except (TypeError, ValueError) as error:
+        message = str(error)
+        if message.startswith(("sampfrom ", "sampto ")):
+            message = message.replace("sampfrom", "start").replace("sampto", "stop")
+            raise type(error)(message) from error
+        raise
+
+
 # todo: return as df option?
 def rdann(
     record_name,
