@@ -81,6 +81,39 @@ def test_conversion_returns_another_view(layout):
         np.testing.assert_array_equal(restored.signals.values, original)
 
 
+@pytest.mark.parametrize("kind", ["physical", "digital"])
+@pytest.mark.parametrize("layout", ["uniform", "expanded"])
+def test_same_kind_conversion_copies_values(kind, layout):
+    """Calling a converter twice never aliases the caller's signal arrays."""
+    read = wfdb.read_signal_values("sample-data/100", stop=3, kind=kind, layout=layout)
+    converted = read.to_physical() if kind == "physical" else read.to_digital()
+    assert converted is not read
+    assert converted.signals is not read.signals
+    originals = read.signals.values if layout == "expanded" else (read.signals.values,)
+    copies = (
+        converted.signals.values
+        if layout == "expanded"
+        else (converted.signals.values,)
+    )
+    for original, copied in zip(originals, copies):
+        np.testing.assert_array_equal(copied, original)
+        assert not np.shares_memory(copied, original)
+    previous = originals[0][0].copy()
+    copies[0][0] += 1
+    np.testing.assert_array_equal(originals[0][0], previous)
+
+
+def test_same_kind_physical_resolution():
+    """A physical-to-physical call validates and applies its float width."""
+    read = wfdb.read_signal_values("sample-data/100", stop=3, resolution=64)
+    converted = read.to_physical(resolution=32)
+    assert converted.signals.values.dtype == np.float32
+    assert read.signals.values.dtype == np.float64
+    assert not np.shares_memory(converted.signals.values, read.signals.values)
+    with pytest.raises(ValueError, match="resolution"):
+        read.to_physical(resolution=8)
+
+
 def test_expanded_digital_write_roundtrip(tmp_path):
     """The new view can use the existing writer without dropping samples."""
     read = wfdb.read_signal_values(

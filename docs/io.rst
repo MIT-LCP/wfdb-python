@@ -134,9 +134,10 @@ values or ``kind="digital"`` for integer values. With expanded data, channel
 of ``metadata.fs * samples_per_frame[i]``. The metadata describes the selected
 view, not necessarily the whole source header.
 
-Conversions return a new result with the same layout and leave the original
-values alone. The signal arrays remain mutable. ``resolution`` selects the
-number of bits in the result, and accepts 8, 16, 32, or 64 for digital data
+Conversions return a new result with independent arrays, even when the values
+already have the requested kind. They preserve the layout and leave the
+original values alone. The signal arrays remain mutable. ``resolution`` selects
+the number of bits in the result, and accepts 8, 16, 32, or 64 for digital data
 and 16, 32, or 64 for physical data. ``to_legacy_record`` provides
 an independent ``Record`` for the existing writing API by copying all signal
 values, which can be expensive for a large record. This API does not

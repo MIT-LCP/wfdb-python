@@ -104,26 +104,30 @@ class SignalRead:
         return result
 
     def to_physical(self, resolution: int = 64) -> "SignalRead":
-        """Return a physical view using this record's channel calibration.
+        """Return a new physical view, using calibration when needed.
+
+        Already physical values are copied and cast to ``resolution``.
 
         Parameters
         ----------
         resolution : {16, 32, 64}, optional
             Number of bits in the returned floating values.
         """
-        if self.signals.kind == "physical":
-            return self
         if isinstance(resolution, bool) or resolution not in (16, 32, 64):
             raise ValueError("resolution must be 16, 32, or 64 for physical values")
+        if self.signals.kind == "physical":
+            values = _copy_signal_arrays(self.signals, f"float{resolution}")
+            return _converted_read(self, values, "physical")
         _require_calibration(self._record)
         expanded = isinstance(self.signals, ExpandedSignals)
         converted = self._record.dac(expanded=expanded, return_res=resolution)
         return _converted_read(self, converted, "physical")
 
     def to_digital(self) -> "SignalRead":
-        """Return a digital view using this record's channel calibration."""
+        """Return a new digital view, copying already digital values."""
         if self.signals.kind == "digital":
-            return self
+            values = _copy_signal_arrays(self.signals)
+            return _converted_read(self, values, "digital")
         _require_calibration(self._record)
         expanded = isinstance(self.signals, ExpandedSignals)
         converted = self._record.adc(expanded=expanded)
@@ -132,6 +136,17 @@ class SignalRead:
     def to_legacy_record(self):
         """Return an independent ``Record`` for writing, copying all signal values."""
         return copy.deepcopy(self._record)
+
+
+def _copy_signal_arrays(signals, dtype=None):
+    """Copy uniform or per-channel arrays, optionally changing float width."""
+
+    def copy_array(values):
+        return values.copy() if dtype is None else values.astype(dtype, copy=True)
+
+    if isinstance(signals, ExpandedSignals):
+        return [copy_array(values) for values in signals.values]
+    return copy_array(signals.values)
 
 
 def _require_calibration(record) -> None:
