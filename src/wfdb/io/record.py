@@ -1138,6 +1138,9 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
         ``e_p_signal``. If both forms are present, changing physical values
         does not update the digital values that will be written. Call
         ``set_d_features(do_adc=True, expanded=expanded)`` to refresh them.
+        The selected array must have the same channel count as `n_sig` and
+        retained per-channel header fields. Mismatches are reported before
+        conversion or writing any files.
 
         If the signals were read with their skew applied, they are already
         aligned, so the header is written without skew. Read the record with
@@ -1193,6 +1196,21 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
 
         """
         check_cloud_write(write_dir, wfdb_archive)
+        if self.n_sig is None:
+            raise ValueError(
+                "n_sig must be set before calling Record.wrsamp(); "
+                "write_record(path, record) can infer it from loaded signals"
+            )
+        field = "e_d_signal" if expanded else "d_signal"
+        if getattr(self, field) is None:
+            field = "e_p_signal" if expanded else "p_signal"
+        if getattr(self, field) is not None:
+            _validate_record_write_channels(
+                self,
+                field,
+                "expanded" if expanded else "uniform",
+                ignored_fields=("checksum",),
+            )
         if is_cloud_path(write_dir):
             if self.n_sig and self.file_name:
                 self._warn_about_replacing_other_files(write_dir)
@@ -4520,7 +4538,13 @@ def _destination_file_names(file_names, name: str, n_signals: int) -> list[str]:
     return ["~" if file == "~" else renamed[file] for file in file_names]
 
 
-def _validate_record_write_channels(record: Record, field: str, layout: str) -> int:
+def _validate_record_write_channels(
+    record: Record,
+    field: str,
+    layout: str,
+    *,
+    ignored_fields: tuple[str, ...] = ("byte_offset", "init_value", "checksum"),
+) -> int:
     """Check retained channel metadata against the selected signal array."""
     values = getattr(record, field)
     if layout == "uniform":
@@ -4546,9 +4570,8 @@ def _validate_record_write_channels(record: Record, field: str, layout: str) -> 
             mismatches.append(f"n_sig={declared}")
 
     for name in _header.SIGNAL_SPECS.index:
-        # The writer regenerates these fields from the selected signal values
-        # or clears them before writing the destination header.
-        if name in ("byte_offset", "init_value", "checksum"):
+        # Each writer supplies fields it will regenerate or clear.
+        if name in ignored_fields:
             continue
         item = getattr(record, name)
         if item is None:

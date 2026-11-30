@@ -227,9 +227,17 @@ from its expanded arrays.
 ``wrsamp(expanded=False)`` writes ``d_signal`` when present, otherwise it
 converts ``p_signal`` for writing. ``wrsamp(expanded=True)`` similarly uses
 ``e_d_signal`` before ``e_p_signal``. The ``expanded`` argument selects which
-pair of arrays to use; it does not synchronize them. If you edit physical
-values after loading a digital array, refresh the digital array before
-writing:
+pair of arrays to use; it does not synchronize them.
+
+The selected array must agree with ``n_sig`` and retained per-channel header
+fields. If you slice its channels, select the same channels while reading or
+update the metadata before calling ``wrsamp``. A mismatch raises ``ValueError``
+before any files are written.
+The legacy ``wrsamp`` method also requires ``n_sig`` to be set; ``write_record``
+can infer it from the selected array.
+
+If you edit physical values after loading a digital array, refresh the digital
+array before writing:
 
 .. code-block:: python
 
