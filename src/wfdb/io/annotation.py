@@ -2988,8 +2988,10 @@ def merge_annotations(
     result. The legacy ``mrgann`` interface is unchanged.
 
     Both inputs must describe the same record and sampling frequency when
-    those fields are set. They must have the same available label fields and
-    custom label definitions, so labels cannot silently change meaning.
+    those fields are set. They must have compatible label fields and custom
+    label definitions, so labels cannot silently change meaning. When one
+    input lacks numeric label codes, known symbols or descriptions are used
+    to fill them in.
     Optional channel, number, subtype, and note fields that are absent from
     one input use their WFDB defaults in the result.
 
@@ -3024,26 +3026,42 @@ def merge_annotations(
     right_labels = {
         field for field in ann_label_fields if getattr(second, field) is not None
     }
-    if not left_labels or left_labels != right_labels:
-        raise ValueError("first and second must have the same label fields")
+    if (
+        not left_labels
+        or not right_labels
+        or left_labels.symmetric_difference(right_labels) - {"label_store"}
+        or not (left_labels & right_labels)
+    ):
+        raise ValueError("first and second must have compatible label fields")
 
-    left_custom, right_custom = first.custom_labels, second.custom_labels
-    if left_custom is None or right_custom is None:
-        same_custom = left_custom is right_custom
-    elif isinstance(left_custom, pd.DataFrame) and isinstance(
-        right_custom, pd.DataFrame
-    ):
-        same_custom = left_custom.reset_index(drop=True).equals(
-            right_custom.reset_index(drop=True)
+    def normalized_custom_labels(annotation):
+        if annotation.custom_labels is None:
+            return None
+        temporary = copy.copy(annotation)
+        temporary.custom_labels = copy.deepcopy(annotation.custom_labels)
+        temporary.standardize_custom_labels()
+        return tuple(
+            sorted(
+                (int(row.label_store), row.symbol, row.description)
+                for row in temporary.custom_labels.itertuples(index=False)
+            )
         )
-    elif isinstance(left_custom, pd.DataFrame) or isinstance(
-        right_custom, pd.DataFrame
-    ):
-        same_custom = False
-    else:
-        same_custom = left_custom == right_custom
-    if not same_custom:
+
+    left_custom = normalized_custom_labels(first)
+    right_custom = normalized_custom_labels(second)
+    if left_custom != right_custom:
         raise ValueError("first and second must have the same custom labels")
+
+    label_codes = None
+    if left_labels != right_labels:
+        label_map = ann_label_table.copy()
+        if left_custom is not None:
+            for code, symbol, description in left_custom:
+                label_map.loc[code] = (code, symbol, description)
+        label_codes = {
+            field: dict(zip(label_map[field], label_map["label_store"]))
+            for field in ("symbol", "description")
+        }
 
     selections = []
     for annotation in (first, second):
@@ -3090,9 +3108,28 @@ def merge_annotations(
         numeric = field in ("label_store", "subtype", "chan", "num")
         default = 0 if numeric else ""
         selected_values = []
-        for values, (_, indices) in zip((left, right), selections):
+        for annotation, values, (_, indices) in zip(
+            (first, second), (left, right), selections
+        ):
             if values is None:
-                selected_values.extend([default] * len(indices))
+                if field == "label_store":
+                    for index in indices:
+                        for source_field in ("symbol", "description"):
+                            source = getattr(annotation, source_field)
+                            if (
+                                source is not None
+                                and source[index] in label_codes[source_field]
+                            ):
+                                selected_values.append(
+                                    label_codes[source_field][source[index]]
+                                )
+                                break
+                        else:
+                            raise ValueError(
+                                "Cannot derive label_store from the available labels"
+                            )
+                else:
+                    selected_values.extend([default] * len(indices))
             elif numeric:
                 selected_values.extend(np.asarray(values)[indices].tolist())
             else:

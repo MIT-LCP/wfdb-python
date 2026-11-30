@@ -76,6 +76,27 @@ def test_merge_unknown_labels_remains_lossless(tmp_path):
     )
 
 
+def test_merge_two_ranges_with_different_label_fields(tmp_path):
+    """An unknown code in one range does not block merging another range."""
+    first = wfdb.read_annotations("sample-data/12726.wabp", stop=2304)
+    second = wfdb.read_annotations("sample-data/12726.wabp", start=2304)
+    assert first.label_store is None
+    assert second.label_store is not None
+
+    result = wfdb.merge_annotations(first, second)
+    output = tmp_path / "combined.wabp"
+    result.write(output)
+    reread = wfdb.read_annotations(output, label_fields="label_store")
+    original = wfdb.read_annotations(
+        "sample-data/12726.wabp", label_fields="label_store"
+    )
+
+    np.testing.assert_array_equal(result.sample, original.sample)
+    np.testing.assert_array_equal(result.label_store, original.label_store)
+    np.testing.assert_array_equal(reread.label_store, original.label_store)
+    assert first.label_store is None
+
+
 def test_merge_preserves_matching_custom_labels_without_sharing_them():
     """The merged object owns its custom-label definitions."""
     labels = [(42, "X", "Custom event")]
@@ -90,6 +111,47 @@ def test_merge_preserves_matching_custom_labels_without_sharing_them():
 
     assert merged.custom_labels == labels
     assert merged.custom_labels is not first.custom_labels
+
+
+def test_merge_custom_labels_in_list_and_table_forms(tmp_path):
+    """Equivalent definitions compare equally after a write and read."""
+    source = wfdb.Annotation(
+        "x",
+        "atr",
+        np.array([1]),
+        symbol=["X"],
+        custom_labels=[(42, "X", "Custom event")],
+    )
+    source.write(tmp_path / "x.atr")
+    reread = wfdb.read_annotations(tmp_path / "x.atr")
+    assert isinstance(reread.custom_labels, pd.DataFrame)
+
+    merged = wfdb.merge_annotations(source, reread)
+
+    np.testing.assert_array_equal(merged.sample, [1, 1])
+    assert merged.symbol == ["X", "X"]
+    assert source.custom_labels == [(42, "X", "Custom event")]
+
+
+def test_merge_derives_missing_custom_label_code():
+    """A known custom symbol maps to its code when one input lacks codes."""
+    labels = [(42, "X", "Custom event")]
+    first = wfdb.Annotation(
+        "x", "atr", np.array([1]), symbol=["X"], custom_labels=labels
+    )
+    second = wfdb.Annotation(
+        "x",
+        "qrs",
+        np.array([2]),
+        symbol=["X"],
+        label_store=np.array([42]),
+        custom_labels=labels.copy(),
+    )
+
+    result = wfdb.merge_annotations(first, second)
+
+    np.testing.assert_array_equal(result.label_store, [42, 42])
+    assert first.label_store is None
 
 
 @pytest.mark.parametrize(

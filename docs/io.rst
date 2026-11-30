@@ -464,7 +464,8 @@ sample range, with ``stop`` exclusive. Equal sample numbers retain their input
 order, and duplicates remain in the result. To save it, call
 ``merged.write("combined.atr")``. Both inputs must have compatible record,
 sampling frequency, and label metadata. The legacy ``mrgann`` interface
-remains available for file-based merges.
+remains available for file-based merges, including ``replace1``, ``replace2``,
+``delete``, and channel remapping with ``chan1`` or ``chan2``.
 
 
 Source Locations
