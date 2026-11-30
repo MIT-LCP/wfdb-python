@@ -41,9 +41,11 @@ from wfdb.io.record import (
     rdsamp,
     read_header,
     read_multi_segment_headers,
+    read_signal_values,
     sampfreq,
     signame,
     wfdbdesc,
     wfdbtime,
     wrsamp,
 )
+from wfdb.io.signal_values import ExpandedSignals, SignalRead, UniformSignals

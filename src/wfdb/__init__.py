@@ -39,11 +39,13 @@ from wfdb.io.record import (
     rdsamp,
     read_header,
     read_multi_segment_headers,
+    read_signal_values,
     sampfreq,
     signame,
     wfdbdesc,
     wfdbtime,
     wrsamp,
 )
+from wfdb.io.signal_values import ExpandedSignals, SignalRead, UniformSignals
 from wfdb.plot.plot import plot_all_records, plot_items, plot_wfdb
 from wfdb.version import __version__
