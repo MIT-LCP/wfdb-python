@@ -41,6 +41,23 @@ The newer readers no longer accept ``warn_empty`` (which was available in
 They accept lists, tuples, ranges, and one-dimensional NumPy arrays for
 channel selection.
 
+``Record`` and ``MultiRecord`` have a mutable ``signal_names`` alias for
+``sig_name``. Their constructors accept either keyword and reject both when
+each has a value. Reading or setting either name uses the same underlying
+list, which is not copied. The older name remains available without warnings.
+For a ``MultiRecord`` without ``sig_name``, ``signal_names`` is also ``None``;
+the channel-defining header is available through ``source_signal_header``
+after a signal read.
+
+.. code-block:: python
+
+    import wfdb
+
+    record = wfdb.read_record("sample-data/100", stop=10)
+    assert record.signal_names == ["MLII", "V5"]
+    record.signal_names[0] = "ECG"
+    assert record.sig_name[0] == "ECG"
+
 ``write_record(path, record)`` writes the current values of a single-segment
 ``Record`` to a destination stem or local ``.wfdb`` archive. It writes a
 selected or flattened read as one record. When the object holds more than one

@@ -265,8 +265,10 @@ class BaseRecord:
         `datetime.combine(base_date, base_time)`.
     comments : list, optional
         A list of string comments to be written to the header file.
-    sig_name : str, optional
+    sig_name : list of str, optional
         A list of strings giving the signal name of each signal channel.
+    signal_names : list of str, optional
+        Readable alias for ``sig_name``. Both names refer to the same list.
 
     """
 
@@ -284,7 +286,14 @@ class BaseRecord:
         base_datetime=None,
         comments=None,
         sig_name=None,
+        *,
+        signal_names=None,
     ):
+        if signal_names is not None:
+            if sig_name is not None:
+                raise TypeError("cannot specify both sig_name and signal_names")
+            sig_name = signal_names
+
         self.record_name = record_name
         self.n_sig = n_sig
         self.fs = fs
@@ -302,6 +311,15 @@ class BaseRecord:
             self.base_date = base_date
         self.comments = comments
         self.sig_name = sig_name
+
+    @property
+    def signal_names(self):
+        """Return the mutable name list, also available as ``sig_name``."""
+        return self.sig_name
+
+    @signal_names.setter
+    def signal_names(self, value):
+        self.sig_name = value
 
     def __getstate__(self):
         """Serialize records without private read provenance."""
@@ -908,6 +926,8 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
         The dimensions of the field data.
     sig_name : list, optional
         A list of strings giving the signal name of each signal channel.
+    signal_names : list of str, optional
+        Readable alias for ``sig_name``.
     comments : list, optional
         A list of string comments to be written to the header file.
     source_segments : list of SourceSegment, optional
@@ -957,6 +977,8 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
         sig_name=None,
         comments=None,
         source_segments=None,
+        *,
+        signal_names=None,
     ):
         # Note the lack of the 'n_seg' field. Single segment records cannot
         # have this field. Even n_seg = 1 makes the header a multi-segment
@@ -973,6 +995,7 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
             base_datetime=base_datetime,
             comments=comments,
             sig_name=sig_name,
+            signal_names=signal_names,
         )
 
         self.p_signal = p_signal
@@ -1609,8 +1632,10 @@ class MultiRecord(BaseRecord, _header.MultiHeaderMixin):
         The length of each segment.
     comments : list, optional
         A list of string comments to be written to the header file.
-    sig_name : str, optional
+    sig_name : list of str, optional
         A list of strings giving the signal name of each signal channel.
+    signal_names : list of str, optional
+        Readable alias for ``sig_name``.
     sig_segments : list, optional
         The signal segments to be read.
 
@@ -1641,6 +1666,8 @@ class MultiRecord(BaseRecord, _header.MultiHeaderMixin):
         comments=None,
         sig_name=None,
         sig_segments=None,
+        *,
+        signal_names=None,
     ):
         super().__init__(
             record_name=record_name,
@@ -1654,6 +1681,7 @@ class MultiRecord(BaseRecord, _header.MultiHeaderMixin):
             base_datetime=base_datetime,
             comments=comments,
             sig_name=sig_name,
+            signal_names=signal_names,
         )
 
         self.layout = layout
