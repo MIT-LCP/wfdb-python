@@ -393,16 +393,13 @@ class Annotation:
 
         for field in ["record_name", "extension"]:
             if getattr(self, field) is None:
-                raise Exception(
-                    "Missing required field for writing annotation file: ",
-                    field,
-                )
+                raise ValueError(f"The {field} field is required to write annotations")
 
         present_label_fields = self.get_label_fields()
         if not present_label_fields and len(self.sample):
-            raise Exception(
-                "At least one annotation label field is required to write the annotation: ",
-                ann_label_fields,
+            raise ValueError(
+                "A non-empty annotation needs at least one label field: "
+                "label_store, symbol, or description"
             )
 
         # Check the validity of individual fields
@@ -496,21 +493,16 @@ class Annotation:
         item = getattr(self, field)
 
         if not isinstance(item, ALLOWED_TYPES[field]):
-            raise TypeError(
-                "The " + field + " field must be one of the following types:",
-                ALLOWED_TYPES[field],
-            )
+            raise TypeError(f"The {field} field must be {_FIELD_TYPE_NAMES[field]}")
 
-        # Numerical integer annotation fields: sample, label_store, sub,
-        # chan, num
-        if ALLOWED_TYPES[field] == (np.ndarray):
-            record.check_np_array(
-                item=item,
-                field_name=field,
-                ndim=1,
-                parent_class=np.integer,
-                channel_num=None,
-            )
+        # Numerical annotation fields: sample, label_store, subtype, chan, num.
+        # Whole-number floats and object arrays of numbers are accepted, as
+        # the writer converts them (sample values are checked below).
+        if ALLOWED_TYPES[field] == (np.ndarray,):
+            if item.ndim != 1:
+                raise TypeError(f"The {field} field must be {_FIELD_TYPE_NAMES[field]}")
+            if item.dtype.kind not in "iufO":
+                raise TypeError(f"The {field} field must contain integers")
 
         # Field specific checks
         if field == "record_name":
@@ -3573,6 +3565,23 @@ ALLOWED_TYPES = {
     "description": (list, np.ndarray),
     "custom_labels": (pd.DataFrame, list, tuple),
     "contained_labels": (pd.DataFrame, list, tuple),
+}
+
+# How each field's allowed types are described in error messages
+_FIELD_TYPE_NAMES = {
+    "record_name": "a string",
+    "extension": "a string",
+    "sample": "a one-dimensional NumPy array",
+    "symbol": "a list or NumPy array of strings",
+    "subtype": "a one-dimensional NumPy array",
+    "chan": "a one-dimensional NumPy array",
+    "num": "a one-dimensional NumPy array",
+    "aux_note": "a list or NumPy array of strings",
+    "fs": "a number",
+    "label_store": "a one-dimensional NumPy array",
+    "description": "a list or NumPy array of strings",
+    "custom_labels": "a pandas DataFrame, list, or tuple",
+    "contained_labels": "a pandas DataFrame, list, or tuple",
 }
 
 str_types = (str, np.str_)

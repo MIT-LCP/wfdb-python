@@ -243,3 +243,74 @@ def test_annotation_object_is_required(tmp_path):
     """The writer does not accept an unrelated data object."""
     with pytest.raises(TypeError, match="annotation must be an Annotation"):
         wfdb.write_annotations(pathlib.Path(tmp_path / "copy.atr"), object())
+
+
+def _write_with_method(path, annotation):
+    annotation.write(path)
+
+
+WRITERS = pytest.mark.parametrize(
+    "write",
+    [wfdb.write_annotations, _write_with_method],
+    ids=["write_annotations", "Annotation.write"],
+)
+
+
+@WRITERS
+def test_annotation_without_label_field_has_clear_error(write, tmp_path):
+    """A non-empty annotation needs a label field, with a plain message."""
+    source = wfdb.Annotation("x", "atr", np.array([1]))
+    with pytest.raises(ValueError) as error:
+        write(tmp_path / "x.atr", source)
+    assert str(error.value) == (
+        "A non-empty annotation needs at least one label field: "
+        "label_store, symbol, or description"
+    )
+    assert not (tmp_path / "x.atr").exists()
+
+
+@WRITERS
+@pytest.mark.parametrize(
+    ("sample", "message"),
+    [
+        ([], "The sample field must be a one-dimensional NumPy array"),
+        (np.array([[1]]), "The sample field must be a one-dimensional NumPy array"),
+        (np.array(["1"]), "The sample field must contain integers"),
+    ],
+    ids=["list", "two-dimensional", "strings"],
+)
+def test_invalid_sample_has_clear_error(write, sample, message, tmp_path):
+    """An invalid sample field gives a plain message before writing."""
+    symbol = ["N"] * len(np.ravel(sample))
+    source = wfdb.Annotation("x", "atr", sample, symbol=symbol)
+    with pytest.raises(TypeError) as error:
+        write(tmp_path / "x.atr", source)
+    assert str(error.value) == message
+    assert not (tmp_path / "x.atr").exists()
+
+
+@WRITERS
+@pytest.mark.parametrize(
+    ("fields", "message"),
+    [
+        ({"chan": [0]}, "The chan field must be a one-dimensional NumPy array"),
+        ({"symbol": "N"}, "The symbol field must be a list or NumPy array of strings"),
+        ({"fs": "360"}, "The fs field must be a number"),
+    ],
+    ids=["chan", "symbol", "fs"],
+)
+def test_invalid_field_types_have_plain_messages(write, fields, message, tmp_path):
+    """Type errors name the field and what it should be, as plain text."""
+    source = wfdb.Annotation("x", "atr", np.array([1]), **({"symbol": ["N"]} | fields))
+    with pytest.raises(TypeError) as error:
+        write(tmp_path / "x.atr", source)
+    assert str(error.value) == message
+
+
+def test_whole_number_float_samples_are_still_written(tmp_path):
+    """The array check keeps accepting whole-number floating sample values."""
+    source = wfdb.Annotation("x", "atr", np.array([1.0, 5.0]), symbol=["N", "V"])
+    wfdb.write_annotations(tmp_path / "x.atr", source)
+    np.testing.assert_array_equal(
+        wfdb.read_annotations(tmp_path / "x.atr").sample, [1, 5]
+    )
