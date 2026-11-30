@@ -496,13 +496,15 @@ class Annotation:
             raise TypeError(f"The {field} field must be {_FIELD_TYPE_NAMES[field]}")
 
         # Numerical annotation fields: sample, label_store, subtype, chan, num.
-        # Whole-number floats and object arrays of numbers are accepted, as
-        # the writer converts them (sample values are checked below).
+        # Whole-number floats (for example, the output of a detector) and
+        # object arrays of numbers are accepted, as the writer converts them
+        # to integers. Any other value would be truncated when written.
         if ALLOWED_TYPES[field] == (np.ndarray,):
             if item.ndim != 1:
                 raise TypeError(f"The {field} field must be {_FIELD_TYPE_NAMES[field]}")
             if item.dtype.kind not in "iufO":
                 raise TypeError(f"The {field} field must contain integers")
+            _check_whole_numbers(item, field)
 
         # Field specific checks
         if field == "record_name":
@@ -679,30 +681,6 @@ class Annotation:
                         )
 
         elif field == "sample":
-            # Sample numbers may be stored as floats (for example, the
-            # output of a detector), as long as they are whole numbers.
-            # NaN and infinity are rejected before rounding, so that no
-            # floating-point exception is raised for them.
-            if np.issubdtype(self.sample.dtype, np.floating):
-                if not np.all(np.isfinite(self.sample)) or np.any(
-                    self.sample != np.round(self.sample)
-                ):
-                    raise ValueError(
-                        "The 'sample' field must only contain whole numbers"
-                    )
-            # Object arrays may hold any type of number. Check that
-            # converting them to integers does not change any value.
-            elif self.sample.dtype == object:
-                try:
-                    int_sample = self.sample.astype(np.int64)
-                except (TypeError, ValueError, OverflowError):
-                    raise ValueError(
-                        "The 'sample' field must only contain whole numbers"
-                    ) from None
-                if np.any(int_sample != self.sample):
-                    raise ValueError(
-                        "The 'sample' field must only contain whole numbers"
-                    )
             if len(self.sample) == 0:
                 return
             if len(self.sample) == 1:
@@ -3566,6 +3544,27 @@ ALLOWED_TYPES = {
     "custom_labels": (pd.DataFrame, list, tuple),
     "contained_labels": (pd.DataFrame, list, tuple),
 }
+
+
+def _check_whole_numbers(values, field):
+    """Raise ValueError unless a numeric array holds only whole numbers.
+
+    NaN and infinity are rejected before rounding, so that no floating-point
+    warning is raised for them. Object arrays may hold any type of number;
+    converting them to integers must not change any value.
+    """
+    message = f"The '{field}' field must only contain whole numbers"
+    if np.issubdtype(values.dtype, np.floating):
+        if not np.all(np.isfinite(values)) or np.any(values != np.round(values)):
+            raise ValueError(message)
+    elif values.dtype == object:
+        try:
+            int_values = values.astype(np.int64)
+        except (TypeError, ValueError, OverflowError):
+            raise ValueError(message) from None
+        if np.any(int_values != values):
+            raise ValueError(message)
+
 
 # How each field's allowed types are described in error messages
 _FIELD_TYPE_NAMES = {

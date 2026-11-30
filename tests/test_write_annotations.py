@@ -1,6 +1,8 @@
 """Tests for writing an Annotation to an explicit filename."""
 
 import pathlib
+import warnings
+from fractions import Fraction
 
 import fsspec
 import numpy as np
@@ -314,3 +316,55 @@ def test_whole_number_float_samples_are_still_written(tmp_path):
     np.testing.assert_array_equal(
         wfdb.read_annotations(tmp_path / "x.atr").sample, [1, 5]
     )
+
+
+NUMERIC_FIELDS = ["sample", "label_store", "subtype", "chan", "num"]
+
+
+def _with_numeric_field(field, values):
+    """A one-event annotation with the given values in a numeric field."""
+    fields = {"sample": np.array([1]), "symbol": ["N"]}
+    if field == "label_store":
+        fields.pop("symbol")
+    fields[field] = values
+    return wfdb.Annotation("x", "atr", **fields)
+
+
+@WRITERS
+@pytest.mark.parametrize("field", NUMERIC_FIELDS)
+@pytest.mark.parametrize(
+    "values",
+    [
+        np.array([1.5]),
+        np.array([np.nan]),
+        np.array([np.inf]),
+        np.array([Fraction(3, 2)], dtype=object),
+        np.array(["a"], dtype=object),
+        np.array(["1"], dtype=object),
+    ],
+    ids=["fraction", "nan", "inf", "object-fraction", "object-text", "object-digit"],
+)
+def test_numeric_fields_must_be_whole_numbers(write, field, values, tmp_path):
+    """Values that would be truncated or misread when encoded are rejected."""
+    source = _with_numeric_field(field, values)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        with pytest.raises(ValueError) as error:
+            write(tmp_path / "x.atr", source)
+    assert str(error.value) == f"The '{field}' field must only contain whole numbers"
+    assert not (tmp_path / "x.atr").exists()
+
+
+@pytest.mark.parametrize("field", NUMERIC_FIELDS)
+@pytest.mark.parametrize(
+    "values",
+    [np.array([1.0]), np.array([np.float32(1)], dtype=object)],
+    ids=["float", "object"],
+)
+def test_whole_number_numeric_fields_are_written(field, values, tmp_path):
+    """Whole-number floats and numeric object arrays are still accepted."""
+    wfdb.write_annotations(tmp_path / "x.atr", _with_numeric_field(field, values))
+    reread = wfdb.read_annotations(
+        tmp_path / "x.atr", label_fields=["label_store", "symbol"]
+    )
+    assert getattr(reread, field).tolist() == [1]
