@@ -64,6 +64,11 @@ selected or flattened read as one record. When the object holds more than one
 signal form, use ``kind`` and ``layout`` to choose which one to write. The
 original object is unchanged. ``record.write(path, kind=..., layout=...)``
 uses the same writer with the record as its receiver.
+Before writing, it checks that ``n_sig`` (when set), the selected signal array,
+and supplied per-channel header fields agree on the channel count. A mismatch
+raises ``ValueError`` before writing files. When several arrays are loaded,
+``kind`` and ``layout`` select the one whose channel count is checked. If
+``n_sig`` is unset, the writer fills it on its copy from that array.
 
 .. code-block:: python
 
