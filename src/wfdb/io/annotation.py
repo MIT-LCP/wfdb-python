@@ -12,6 +12,11 @@ from wfdb.io._coreio import _fsspec_open
 from wfdb.io.archive import WFDBArchive, is_archive_path
 
 
+def _is_missing_label(value):
+    """Return whether a label conversion produced an unmapped NaN value."""
+    return isinstance(value, (float, np.floating)) and np.isnan(value)
+
+
 class Annotation:
     """The class representing WFDB annotations.
 
@@ -299,21 +304,60 @@ class Annotation:
 
         """
         # A read may contain raw codes without a known symbol or description.
-        # Write those codes from a copy, leaving the public object unchanged.
+        # Resolve each available label before falling back to its raw code.
         if self.label_store is not None:
-            missing_fields = [
-                field
-                for field in ("symbol", "description")
-                if getattr(self, field) is not None
-                and any(
-                    isinstance(value, (float, np.floating)) and np.isnan(value)
-                    for value in getattr(self, field)
-                )
-            ]
-            if missing_fields:
+            has_missing_label = any(
+                values is not None and any(_is_missing_label(v) for v in values)
+                for values in (self.symbol, self.description)
+            )
+            if has_missing_label:
+                n_annotations = len(self.sample)
+                if len(self.label_store) != n_annotations:
+                    raise ValueError(
+                        "The lengths of the 'sample' and 'label_store' fields do not match"
+                    )
+                label_map = self.create_label_map(inplace=False)
+                mappings = {
+                    field: {
+                        value: int(code)
+                        for code, value in zip(
+                            label_map["label_store"], label_map[field]
+                        )
+                        if isinstance(value, str_types)
+                    }
+                    for field in ("symbol", "description")
+                }
+                for field in ("symbol", "description"):
+                    values = getattr(self, field)
+                    if values is None:
+                        continue
+                    if len(values) != n_annotations:
+                        raise ValueError(
+                            f"The lengths of the 'sample' and '{field}' fields "
+                            "do not match"
+                        )
+                    for value in values:
+                        if _is_missing_label(value):
+                            continue
+                        if not isinstance(value, str_types):
+                            raise TypeError(
+                                f"Subelements of the {field} field must be strings"
+                            )
+                        if value not in mappings[field]:
+                            raise ValueError(
+                                f"The {field} value {value!r} has no label code"
+                            )
+
                 output = copy.copy(self)
-                for field in missing_fields:
-                    setattr(output, field, None)
+                output.label_store = self.label_store.copy()
+                for i in range(n_annotations):
+                    for field in ("symbol", "description"):
+                        values = getattr(self, field)
+                        if values is not None and not _is_missing_label(values[i]):
+                            output.label_store[i] = mappings[field][values[i]]
+                            break
+                output.symbol = None
+                output.description = None
                 output.wrann(write_fs=write_fs, write_dir=write_dir)
                 return
 
@@ -1824,6 +1868,12 @@ def write_annotations(
     -------
     None
 
+    Notes
+    -----
+    If the annotation has raw label codes and some labels have no known name,
+    each available symbol takes precedence, followed by its description.
+    A missing name falls back to its raw code.
+
     """
     if not isinstance(annotation, Annotation):
         raise TypeError("annotation must be an Annotation")
@@ -2309,11 +2359,7 @@ def rdann(
     raw_label_store = annotation.label_store
     annotation.set_label_elements(return_label_elements)
     if annotation.label_store is None and any(
-        values is not None
-        and any(
-            isinstance(value, (float, np.floating)) and np.isnan(value)
-            for value in values
-        )
+        values is not None and any(_is_missing_label(value) for value in values)
         for values in (annotation.symbol, annotation.description)
     ):
         annotation.label_store = raw_label_store

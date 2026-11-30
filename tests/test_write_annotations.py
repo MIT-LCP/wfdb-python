@@ -91,6 +91,47 @@ def test_legacy_writer_round_trips_unknown_code(tmp_path):
     np.testing.assert_array_equal(result.label_store, source.label_store)
 
 
+@pytest.mark.parametrize("writer", ["new", "legacy"])
+def test_known_symbol_edit_survives_other_unknown_codes(tmp_path, writer):
+    """An unknown label elsewhere must not discard an edited known symbol."""
+    source = wfdb.rdann("sample-data/12726", "wabp")
+    assert source.symbol[4] == "N"
+    source.symbol[4] = "V"
+    output = tmp_path / "edit.wabp"
+    if writer == "new":
+        wfdb.write_annotations(output, source)
+    else:
+        source.record_name = "edit"
+        source.wrann(write_dir=tmp_path)
+
+    result = wfdb.read_annotations(output, label_fields=["symbol", "label_store"])
+    assert result.symbol[4] == "V"
+    assert result.label_store[4] != source.label_store[4]
+    assert np.count_nonzero(result.label_store == 42) == 45
+
+
+def test_known_description_edit_survives_other_unknown_codes(tmp_path):
+    """A known description edit also takes precedence over its stored code."""
+    source = wfdb.read_annotations("sample-data/12726.wabp", label_fields="description")
+    source.description[4] = "Premature ventricular contraction"
+    output = tmp_path / "edit.wabp"
+    wfdb.write_annotations(output, source)
+    result = wfdb.read_annotations(output, label_fields="label_store")
+    assert result.label_store[4] == 5
+    assert np.count_nonzero(result.label_store == 42) == 45
+
+
+def test_replacing_all_unknown_symbols_updates_their_codes(tmp_path):
+    """Explicitly replacing unknown symbols changes their stored codes."""
+    source = wfdb.read_annotations("sample-data/12726.wabp")
+    source.symbol = ["V" if pd.isna(value) else value for value in source.symbol]
+    output = tmp_path / "replaced.wabp"
+    wfdb.write_annotations(output, source)
+    result = wfdb.read_annotations(output, label_fields="label_store")
+    assert np.count_nonzero(result.label_store == 42) == 0
+    assert np.count_nonzero(result.label_store == 5) >= 45
+
+
 def test_unknown_code_appears_in_label_summary():
     """A summary counts codes without a standard label name."""
     result = wfdb.read_annotations("sample-data/12726.wabp", summarize_labels=True)
