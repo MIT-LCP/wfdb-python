@@ -1,5 +1,9 @@
 """Tests for the opt-in explicit signal values API."""
 
+import copy
+import dataclasses
+import pickle
+
 import numpy as np
 import pytest
 
@@ -140,6 +144,23 @@ def test_resolution_and_private_construction():
         wfdb.read_signal_values("sample-data/100", resolution="float32")
     with pytest.raises(TypeError, match="returned by read_signal_values"):
         wfdb.SignalRead(physical.signals, physical.metadata)
+
+
+def test_hidden_record_is_not_a_dataclass_field():
+    """Introspection excludes the conversion record while copies keep it."""
+    read = wfdb.read_signal_values("sample-data/100", stop=3)
+    assert "_record" not in {field.name for field in dataclasses.fields(read)}
+    assert "_record" not in dataclasses.asdict(read)
+    with pytest.raises(TypeError, match="returned by read_signal_values"):
+        dataclasses.replace(read, metadata=read.metadata)
+    copied = copy.deepcopy(read)
+    np.testing.assert_array_equal(
+        copied.to_digital().signals.values, read.to_digital().signals.values
+    )
+    restored = pickle.loads(pickle.dumps(read))
+    np.testing.assert_array_equal(
+        restored.to_digital().signals.values, read.to_digital().signals.values
+    )
 
 
 def test_conversion_does_not_share_record_lists():

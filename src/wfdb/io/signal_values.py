@@ -1,7 +1,7 @@
 """Explicit representations of loaded WFDB signal values."""
 
 import copy
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Literal
 
 import numpy as np
@@ -81,12 +81,13 @@ class SignalRead:
     flattened multi-segment read, ``source_segments`` identifies the source
     segments. Conversions return another ``SignalRead`` and leave this one
     unchanged. Use ``to_legacy_record`` to write with the existing WFDB writer.
+    Construct results through ``read_signal_values``; ``dataclasses.replace``
+    cannot construct one because it lacks the record needed for conversions.
     """
 
     signals: UniformSignals | ExpandedSignals
     metadata: RecordMetadata
     source_segments: tuple
-    _record: object = field(repr=False, compare=False)
 
     def __init__(self, *args, **kwargs) -> None:
         """Reserve construction for the reader, which supplies calibration."""
