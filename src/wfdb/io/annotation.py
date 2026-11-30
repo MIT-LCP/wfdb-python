@@ -393,16 +393,13 @@ class Annotation:
 
         for field in ["record_name", "extension"]:
             if getattr(self, field) is None:
-                raise Exception(
-                    "Missing required field for writing annotation file: ",
-                    field,
-                )
+                raise ValueError(f"The {field} field is required to write annotations")
 
         present_label_fields = self.get_label_fields()
         if not present_label_fields and len(self.sample):
-            raise Exception(
-                "At least one annotation label field is required to write the annotation: ",
-                ann_label_fields,
+            raise ValueError(
+                "A non-empty annotation needs at least one label field: "
+                "label_store, symbol, or description"
             )
 
         # Check the validity of individual fields
@@ -496,21 +493,18 @@ class Annotation:
         item = getattr(self, field)
 
         if not isinstance(item, ALLOWED_TYPES[field]):
-            raise TypeError(
-                "The " + field + " field must be one of the following types:",
-                ALLOWED_TYPES[field],
-            )
+            raise TypeError(f"The {field} field must be {_FIELD_TYPE_NAMES[field]}")
 
-        # Numerical integer annotation fields: sample, label_store, sub,
-        # chan, num
-        if ALLOWED_TYPES[field] == (np.ndarray):
-            record.check_np_array(
-                item=item,
-                field_name=field,
-                ndim=1,
-                parent_class=np.integer,
-                channel_num=None,
-            )
+        # Numerical annotation fields: sample, label_store, subtype, chan, num.
+        # Whole-number floats (for example, the output of a detector) and
+        # object arrays of numbers are accepted, as the writer converts them
+        # to integers. Any other value would be truncated when written.
+        if ALLOWED_TYPES[field] == (np.ndarray,):
+            if item.ndim != 1:
+                raise TypeError(f"The {field} field must be {_FIELD_TYPE_NAMES[field]}")
+            if item.dtype.kind not in "iufO":
+                raise TypeError(f"The {field} field must contain integers")
+            _check_whole_numbers(item, field)
 
         # Field specific checks
         if field == "record_name":
@@ -687,40 +681,22 @@ class Annotation:
                         )
 
         elif field == "sample":
-            # Sample numbers may be stored as floats (for example, the
-            # output of a detector), as long as they are whole numbers.
-            # NaN and infinity are rejected before rounding, so that no
-            # floating-point exception is raised for them.
-            if np.issubdtype(self.sample.dtype, np.floating):
-                if not np.all(np.isfinite(self.sample)) or np.any(
-                    self.sample != np.round(self.sample)
-                ):
-                    raise ValueError(
-                        "The 'sample' field must only contain whole numbers"
-                    )
-            # Object arrays may hold any type of number. Check that
-            # converting them to integers does not change any value.
-            elif self.sample.dtype == object:
-                try:
-                    int_sample = self.sample.astype(np.int64)
-                except (TypeError, ValueError, OverflowError):
-                    raise ValueError(
-                        "The 'sample' field must only contain whole numbers"
-                    ) from None
-                if np.any(int_sample != self.sample):
-                    raise ValueError(
-                        "The 'sample' field must only contain whole numbers"
-                    )
             if len(self.sample) == 0:
                 return
-            if len(self.sample) == 1:
-                sampdiffs = np.array([self.sample[0]])
-            else:
-                sampdiffs = np.concatenate(([self.sample[0]], np.diff(self.sample)))
+            # Larger sample numbers would lose precision as floats, and would
+            # need millions of SKIP elements (one per 2**31 - 1 samples).
+            if max(self.sample) >= MAX_ANNOTATION_SAMPLE:
+                raise ValueError(
+                    "The 'sample' field must only contain values below 2**53"
+                )
             if min(self.sample) < 0:
                 raise ValueError(
                     "The 'sample' field must only contain non-negative integers"
                 )
+            # Signed integers, so that differences of unsigned values cannot
+            # wrap around
+            sample = self.sample.astype(np.int64)
+            sampdiffs = np.diff(sample, prepend=0)
             if min(sampdiffs) < 0:
                 raise ValueError(
                     "The 'sample' field must contain monotonically increasing sample numbers"
@@ -1828,10 +1804,10 @@ def field2bytes(field, value, typecodes):
         #  - Bytes 2-3 contain the high 16 bits of the sample difference
         #  - Bytes 4-5 contain the low 16 bits of the sample difference
         # If the total difference exceeds 2**31 - 1, multiple skips must
-        # be used.
-        while sd > 1023:
-            n = min(sd, 0x7FFFFFFF)
-            data_bytes += [
+        # be used. The full-size skips are identical, so they are repeated
+        # rather than built one at a time.
+        def skip_bytes(n):
+            return [
                 0,
                 59 << 2,
                 (n >> 16) & 255,
@@ -1839,7 +1815,14 @@ def field2bytes(field, value, typecodes):
                 (n >> 0) & 255,
                 (n >> 8) & 255,
             ]
-            sd -= n
+
+        sd = int(sd)
+        if sd > 1023:
+            n_full, sd = divmod(sd, 0x7FFFFFFF)
+            data_bytes += skip_bytes(0x7FFFFFFF) * n_full
+            if sd > 1023:
+                data_bytes += skip_bytes(sd)
+                sd = 0
 
         # Annotation type itself is stored as a single word:
         #  - bits 0 to 9 store the sample difference (0 to 1023)
@@ -3573,6 +3556,52 @@ ALLOWED_TYPES = {
     "description": (list, np.ndarray),
     "custom_labels": (pd.DataFrame, list, tuple),
     "contained_labels": (pd.DataFrame, list, tuple),
+}
+
+
+# Sample numbers written to annotation files must be below this. Above it,
+# float64 cannot represent every integer, and a file would need millions of
+# SKIP elements, each covering at most 2**31 - 1 samples.
+MAX_ANNOTATION_SAMPLE = 2**53
+
+
+def _check_whole_numbers(values, field):
+    """Raise ValueError unless a numeric array holds only whole numbers.
+
+    NaN and infinity are rejected before rounding, so that no floating-point
+    warning is raised for them. Object arrays may hold any type of number;
+    converting each to a Python integer must not change its value. Range
+    limits are checked separately for each field.
+    """
+    message = f"The '{field}' field must only contain whole numbers"
+    if np.issubdtype(values.dtype, np.floating):
+        if not np.all(np.isfinite(values)) or np.any(values != np.round(values)):
+            raise ValueError(message)
+    elif values.dtype == object:
+        for value in values:
+            try:
+                whole = int(value) == value
+            except (TypeError, ValueError, OverflowError):
+                whole = False
+            if not whole:
+                raise ValueError(message)
+
+
+# How each field's allowed types are described in error messages
+_FIELD_TYPE_NAMES = {
+    "record_name": "a string",
+    "extension": "a string",
+    "sample": "a one-dimensional NumPy array",
+    "symbol": "a list or NumPy array of strings",
+    "subtype": "a one-dimensional NumPy array",
+    "chan": "a one-dimensional NumPy array",
+    "num": "a one-dimensional NumPy array",
+    "aux_note": "a list or NumPy array of strings",
+    "fs": "a number",
+    "label_store": "a one-dimensional NumPy array",
+    "description": "a list or NumPy array of strings",
+    "custom_labels": "a pandas DataFrame, list, or tuple",
+    "contained_labels": "a pandas DataFrame, list, or tuple",
 }
 
 str_types = (str, np.str_)
