@@ -439,7 +439,8 @@ WFDB Annotations
 
 .. automodule:: wfdb.io
     :no-index:
-    :members: rdann, read_annotations, wrann, mrgann, show_ann_labels, show_ann_classes
+    :members: rdann, read_annotations, wrann, write_annotations, mrgann,
+              show_ann_labels, show_ann_classes
 
 .. autoclass:: wfdb.io.Annotation
     :no-index:
@@ -471,10 +472,12 @@ looks up the latest version on PhysioNet. We will keep ``pn_dir`` available
 until custom servers have an equivalent explicit source form.
 
 Legacy ``wrsamp`` and ``wrann`` put files in ``write_dir`` using the record
-name supplied to the writer. Only ``wrsamp`` accepts ``wfdb_archive`` for
-writing a local archive. A ``SignalRead`` can instead call ``write(path)``
-with a complete destination stem, cloud URI, or local archive path.
-``physionet://`` writes and cloud archives are unsupported.
+name supplied to the writer. ``write_annotations(path, annotation)`` takes a
+complete annotation filename and writes the supplied ``Annotation`` without
+changing it. Only ``wrsamp`` accepts ``wfdb_archive`` for writing a local
+archive. A ``SignalRead`` can instead call ``write(path)`` with a complete
+destination stem, cloud URI, or local archive path. ``physionet://`` writes
+and cloud archives are unsupported.
 
 See :ref:`wfdb-archives`, :ref:`cloud-storage-access`, and
 :ref:`reading-from-physionet` for details and examples.

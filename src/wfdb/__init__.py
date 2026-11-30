@@ -6,6 +6,7 @@ from wfdb.io.annotation import (
     show_ann_classes,
     show_ann_labels,
     wrann,
+    write_annotations,
 )
 from wfdb.io.check import CheckIssue, check_dataset, check_record
 from wfdb.io.datasource import (

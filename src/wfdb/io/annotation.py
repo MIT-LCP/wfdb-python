@@ -12,6 +12,11 @@ from wfdb.io._coreio import _fsspec_open
 from wfdb.io.archive import WFDBArchive, is_archive_path
 
 
+def _is_missing_label(value):
+    """Return whether a label conversion produced an unmapped NaN value."""
+    return isinstance(value, (float, np.floating)) and np.isnan(value)
+
+
 class Annotation:
     """The class representing WFDB annotations.
 
@@ -298,6 +303,64 @@ class Annotation:
         N/A
 
         """
+        # A read may contain raw codes without a known symbol or description.
+        # Resolve each available label before falling back to its raw code.
+        if self.label_store is not None:
+            has_missing_label = any(
+                values is not None and any(_is_missing_label(v) for v in values)
+                for values in (self.symbol, self.description)
+            )
+            if has_missing_label:
+                n_annotations = len(self.sample)
+                if len(self.label_store) != n_annotations:
+                    raise ValueError(
+                        "The lengths of the 'sample' and 'label_store' fields do not match"
+                    )
+                label_map = self.create_label_map(inplace=False)
+                mappings = {
+                    field: {
+                        value: int(code)
+                        for code, value in zip(
+                            label_map["label_store"], label_map[field]
+                        )
+                        if isinstance(value, str_types)
+                    }
+                    for field in ("symbol", "description")
+                }
+                for field in ("symbol", "description"):
+                    values = getattr(self, field)
+                    if values is None:
+                        continue
+                    if len(values) != n_annotations:
+                        raise ValueError(
+                            f"The lengths of the 'sample' and '{field}' fields "
+                            "do not match"
+                        )
+                    for value in values:
+                        if _is_missing_label(value):
+                            continue
+                        if not isinstance(value, str_types):
+                            raise TypeError(
+                                f"Subelements of the {field} field must be strings"
+                            )
+                        if value not in mappings[field]:
+                            raise ValueError(
+                                f"The {field} value {value!r} has no label code"
+                            )
+
+                output = copy.copy(self)
+                output.label_store = self.label_store.copy()
+                for i in range(n_annotations):
+                    for field in ("symbol", "description"):
+                        values = getattr(self, field)
+                        if values is not None and not _is_missing_label(values[i]):
+                            output.label_store[i] = mappings[field][values[i]]
+                            break
+                output.symbol = None
+                output.description = None
+                output.wrann(write_fs=write_fs, write_dir=write_dir)
+                return
+
         if is_cloud_path(write_dir):
             check_cloud_write(write_dir)
             with staged_cloud_write(write_dir) as staging:
@@ -337,7 +400,10 @@ class Annotation:
             )
 
         # Calculate the symbol field if necessary
-        if "symbol" not in present_label_fields:
+        if "symbol" not in present_label_fields and (
+            self.label_store is None
+            or set(self.label_store).issubset(self.__label_map__.index)
+        ):
             self.convert_label_attribute(
                 source_field=present_label_fields[0], target_field="symbol"
             )
@@ -425,8 +491,11 @@ class Annotation:
                     "record_name must only comprise of letters, digits, hyphens, and underscores."
                 )
         elif field == "extension":
-            if bool(re.search("[^a-zA-Z]", self.extension)):
-                raise ValueError("extension must only comprise of letters.")
+            if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", self.extension) is None:
+                raise ValueError(
+                    "extension must contain only letters, digits, "
+                    "underscores, or hyphens."
+                )
         elif field == "fs":
             if self.fs <= 0:
                 raise ValueError("The fs field must be a non-negative number")
@@ -692,6 +761,10 @@ class Annotation:
         # because it is possible the user defined (or lack of) custom_labels does not
         # capture all the labels present.
         for field in present_label_fields:
+            if field == "label_store":
+                # The file format permits numeric codes absent from the
+                # standard symbol table. Their range was checked above.
+                continue
             defined_values = self.__label_map__[field].values
 
             if set(getattr(self, field)) - set(defined_values) != set():
@@ -1234,17 +1307,22 @@ class Annotation:
                 [label_table, self.custom_labels], ignore_index=True
             )
 
-        # Generate typecodes from annotation label table
-        typecodes = {
-            label_table.iloc[i]["symbol"]: label_table.iloc[i]["label_store"]
-            for i in range(len(label_table))
-        }
+        # Use raw codes when some codes have no symbol in the label table.
+        if self.symbol is None:
+            typecodes = {int(code): int(code) for code in np.unique(self.label_store)}
+            labels = self.label_store
+        else:
+            typecodes = {
+                label_table.iloc[i]["symbol"]: label_table.iloc[i]["label_store"]
+                for i in range(len(label_table))
+            }
+            labels = self.symbol
 
         # Iterate across all fields one index at a time
         for i in range(len(sampdiff)):
             # Process the samp (difference) and sym items
             data_bytes.append(
-                field2bytes("samptype", [sampdiff[i], self.symbol[i]], typecodes)
+                field2bytes("samptype", [sampdiff[i], labels[i]], typecodes)
             )
 
             # Process the extra optional fields
@@ -1412,7 +1490,9 @@ class Annotation:
         else:
             raise Exception("No annotation labels contained in object")
 
-        contained_labels = label_map.loc[list(index_vals), :].copy()
+        contained_labels = label_map.reindex(list(index_vals)).copy()
+        if self.label_store is not None:
+            contained_labels["label_store"] = contained_labels.index.to_numpy()
 
         # Add the counts. With no annotations, there are none to add.
         contained_labels["n_occurrences"] = 0
@@ -1760,6 +1840,64 @@ def field2bytes(field, value, typecodes):
     return data_bytes
 
 
+def write_annotations(
+    path: str | os.PathLike[str],
+    annotation: Annotation,
+    *,
+    write_fs: bool = True,
+) -> None:
+    """Write an ``Annotation`` to a WFDB annotation filename.
+
+    The source object is not changed. This writes a local file or a supported
+    cloud URI; ``physionet://`` destinations and ``.wfdb`` archives are not
+    supported. The legacy ``wrann`` function and ``Annotation.wrann`` method
+    keep their existing signatures and behavior.
+
+    Parameters
+    ----------
+    path : str or os.PathLike
+        Complete output filename, including the annotator extension, such as
+        ``"100.atr"`` or ``"memory://records/100.atr"``.
+    annotation : Annotation
+        Annotations to write. Its ``record_name`` and ``extension`` are not
+        used for the destination.
+    write_fs : bool, optional
+        Store the annotation's sampling frequency if it is available.
+
+    Returns
+    -------
+    None
+
+    Notes
+    -----
+    If the annotation has raw label codes and some labels have no known name,
+    each available symbol takes precedence, followed by its description.
+    A missing name falls back to its raw code.
+
+    """
+    if not isinstance(annotation, Annotation):
+        raise TypeError("annotation must be an Annotation")
+
+    path = os.fspath(path)
+    if is_archive_path(path):
+        raise ValueError("Writing annotations to .wfdb archives is unsupported")
+    stem, extension = _split_annotation_filename(path)
+
+    if is_cloud_path(path):
+        protocol, _, rest = stem.partition("://")
+        parent, separator, record_name = rest.rpartition("/")
+        write_dir = f"{protocol}://{parent}" if separator else f"{protocol}://"
+    else:
+        write_dir, record_name = os.path.split(stem)
+
+    check_cloud_write(write_dir)
+    output = copy.copy(annotation)
+    output.custom_labels = copy.deepcopy(annotation.custom_labels)
+    output.record_name = record_name
+    output.extension = extension
+    output.wrann(write_fs=write_fs, write_dir=write_dir)
+
+
 def wrann(
     record_name,
     extension,
@@ -1942,6 +2080,24 @@ def show_ann_classes():
     print(ann_class_table)
 
 
+_NON_ANNOTATION_EXTENSIONS = {".hea", ".dat", ".mat", ".csv", ".edf", ".wav"}
+
+
+def _split_annotation_filename(path: str) -> tuple[str, str]:
+    """Split a WFDB annotation filename into its stem and annotator."""
+    stem, extension = os.path.splitext(path)
+    if not stem or not extension.removeprefix("."):
+        raise ValueError("path must include an annotation extension, such as '100.atr'")
+    if re.fullmatch(r"\.[A-Za-z0-9][A-Za-z0-9_-]*", extension) is None:
+        raise ValueError(f"{path!r} does not have a valid annotation extension")
+    if extension.lower() in _NON_ANNOTATION_EXTENSIONS:
+        raise ValueError(
+            f"{path!r} has a non-annotation extension; "
+            "pass an annotation file such as '100.atr'"
+        )
+    return stem, extension[1:]
+
+
 def read_annotations(
     path: str | os.PathLike[str],
     *,
@@ -1986,6 +2142,11 @@ def read_annotations(
     Annotation
         The selected, mutable annotations.
 
+    Notes
+    -----
+    If a requested symbol or description has no known mapping, the raw
+    ``label_store`` codes are also retained for lossless writing.
+
     """
     record._check_new_read_range(start, stop)
     path = os.fspath(path)
@@ -2014,19 +2175,7 @@ def read_annotations(
     if annotator is None:
         if is_archive_path(path):
             raise ValueError("annotator is required for a .wfdb archive")
-        stem, extension = os.path.splitext(path)
-        if not stem or not extension.removeprefix("."):
-            raise ValueError(
-                "path must include an annotation extension, or annotator must be given"
-            )
-        if re.fullmatch(r"\.[A-Za-z0-9][A-Za-z0-9_-]*", extension) is None:
-            raise ValueError(f"{path!r} does not have a valid annotation extension")
-        if extension.lower() in {".hea", ".dat", ".mat", ".csv", ".edf", ".wav"}:
-            raise ValueError(
-                f"{path!r} has a non-annotation extension; "
-                "pass an annotation file such as '100.atr'"
-            )
-        path, annotator = stem, extension[1:]
+        path, annotator = _split_annotation_filename(path)
     elif not is_archive_path(path):
         stem, extension = os.path.splitext(path)
         if extension:
@@ -2113,11 +2262,10 @@ def rdann(
 
     Notes
     -----
-    For every annotation sample, the annotation file explictly stores the
-    'sample' and 'symbol' fields, but not necessarily the others. When reading
-    annotation files using this function, fields which are not stored in the
-    file will either take their default values of 0 or None, or will be carried
-    over from their previous values if any.
+    For every annotation, the file stores a sample and numeric label code.
+    Other fields may take a default of 0 or None, or carry over their previous
+    value. If a requested symbol or description has no known mapping, the raw
+    ``label_store`` codes are also retained for lossless writing.
 
     Examples
     --------
@@ -2208,7 +2356,13 @@ def rdann(
         annotation.get_contained_labels(inplace=True)
 
     # Set/unset the desired label values
+    raw_label_store = annotation.label_store
     annotation.set_label_elements(return_label_elements)
+    if annotation.label_store is None and any(
+        values is not None and any(_is_missing_label(value) for value in values)
+        for values in (annotation.symbol, annotation.description)
+    ):
+        annotation.label_store = raw_label_store
 
     return annotation
 
