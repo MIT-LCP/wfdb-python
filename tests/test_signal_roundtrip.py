@@ -197,11 +197,28 @@ def test_legacy_writer_rejects_invalid_names(tmp_path, record_name, file_name, m
         record.wrsamp(write_dir=str(tmp_path))
 
 
-def test_write_reports_unsupported_signal_format(tmp_path):
-    """An encoding the legacy writer cannot produce fails clearly."""
-    read = wfdb.read_signal_values(
-        "sample-data/310derive", layout="uniform", kind="digital", stop=10
-    )
-    with pytest.raises(ValueError, match="unsupported WFDB format.*310"):
+@pytest.mark.parametrize(
+    ("source", "kind"),
+    [
+        ("sample-data/310derive", "digital"),
+        ("sample-data/binformats", "digital"),
+        ("sample-data/binformats", "physical"),
+    ],
+)
+def test_write_reports_unsupported_signal_format(tmp_path, source, kind):
+    """Unsupported encodings fail before conversion or writing files."""
+    read = wfdb.read_signal_values(source, layout="uniform", kind=kind, stop=10)
+    with pytest.raises(ValueError, match="following formats: .*212.*unsupported:.*310"):
         read.write(tmp_path / "unsupported")
+    assert not any(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("physical", [False, True])
+def test_legacy_write_rejects_unsupported_formats_before_conversion(tmp_path, physical):
+    """Record.wrsamp reports formats consistently for both signal kinds."""
+    record = wfdb.rdrecord("sample-data/binformats", physical=physical, sampto=10)
+    record.record_name = "unsupported"
+    record.file_name = [f"unsupported_{i}.dat" for i in range(record.n_sig)]
+    with pytest.raises(ValueError, match="following formats: .*212.*unsupported:.*310"):
+        record.wrsamp(write_dir=str(tmp_path))
     assert not any(tmp_path.iterdir())

@@ -1073,6 +1073,22 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
             )
             return
 
+        if self.fmt is not None:
+            unsupported = sorted(
+                fmt
+                for fmt in set(self.fmt)
+                if fmt is not None and fmt != "0" and fmt not in _signal.WRITABLE_FMTS
+            )
+            if unsupported:
+                raise ValueError(
+                    "This library currently only supports writing the "
+                    "following formats: "
+                    + ", ".join(_signal.WRITABLE_FMTS)
+                    + " (unsupported: "
+                    + ", ".join(unsupported)
+                    + ")"
+                )
+
         converted = None
         if not expanded and self.d_signal is None and self.p_signal is not None:
             self.d_signal = self.adc()
