@@ -7,6 +7,90 @@ This page lists recent changes in the `wfdb` package (since version 4.0.0) that 
 
 .. towncrier release notes start
 
+Version 5.11.0 (Nov 2026)
+-------------------------
+
+This release settles several provisional API names. ``read_signal_values``
+has been replaced by ``read_signals`` and is no longer exported. It adds
+record-specific download and annotation helper names, improves annotation
+writing and merging, and makes modern record readers stricter about paths and
+channel selections.
+The legacy record and annotation APIs remain available.
+
+**Add readable names for annotation tables**
+  ``show_annotation_labels`` and ``show_annotation_classes`` are available
+  alongside ``show_ann_labels`` and ``show_ann_classes`` with the same behavior.
+
+**Clear errors for invalid annotation writer inputs**
+  ``write_annotations``, ``Annotation.write``, and ``wrann`` now report
+  invalid inputs with plain messages. A non-empty annotation without a label
+  field raises ``ValueError`` instead of a bare ``Exception``, and a field of
+  the wrong type raises ``TypeError`` naming what the field should be. A
+  ``sample``, ``label_store``, ``subtype``, ``chan``, or ``num`` array that is
+  not one-dimensional or has a non-numeric type is now rejected with a clear
+  ``TypeError`` instead of failing inside NumPy. Values in these fields must
+  be whole numbers: fractions, NaN, and infinity raise ``ValueError`` instead
+  of being truncated when written, as ``sample`` already did. Sample numbers
+  must be below 2**53: larger values previously wrapped around (an unsigned
+  ``2**63`` was read back as 0) or made the writer stall. Decreasing unsigned
+  sample numbers are now rejected, and long gaps between annotations are
+  written faster.
+
+**Add record-specific download names**
+  ``download_records`` and ``list_records`` make the WFDB-specific scope of
+  these operations explicit. ``download_records`` includes annotations only
+  when requested and returns the selected file paths. ``list_records`` expands
+  nested ``RECORDS`` folders.
+  The existing ``dl_database`` and ``get_record_list`` names continue to work.
+
+**Write annotation files with no events**
+
+  ``write_annotations`` and ``Annotation.write`` now accept an empty annotation,
+  including an empty result from ``merge_annotations``. The file can retain its
+  sampling frequency and custom label definitions. The shared legacy
+  ``Annotation.wrann`` writer accepts empty annotations too.
+
+**Add in-memory annotation merging**
+  ``merge_annotations`` combines two ``Annotation`` objects without parsing
+  paths or writing a file. It supports an optional sample range and returns
+  a new ``Annotation`` that can be saved with ``write``.
+
+**Make modern record reads less ambiguous**
+
+  ``read_record``, ``read_signals``, ``read_header``, and
+  ``read_multi_segment_headers`` now accept complete ``.hea`` filenames as well
+  as record stems. ``read_record`` and ``read_signals`` now reject calls
+  that supply both ``channels`` and ``channel_names`` instead of silently
+  ignoring ``channels``. The legacy ``rdrecord`` behavior is unchanged.
+
+**Add a readable signal reader**
+
+  The provisional ``read_signal_values`` API introduced in 5.9.0 has been
+  renamed to ``read_signals``; the old name is no longer exported. It requires
+  an explicit ``layout`` choice and returns a ``SignalRead`` containing one
+  signal representation, logical metadata, and source segment provenance.
+  Legacy ``rdsamp`` keeps returning its array and fields dictionary.
+
+**Report unknown channel names in modern record readers**
+
+  ``read_record`` and ``read_signals`` now raise ``ValueError`` when a
+  requested ``channel_names`` entry is absent from the source header. Pass
+  ``missing_channels="ignore"`` to skip missing names when at least one name
+  matches. A name defined in a variable-layout header is accepted even when
+  absent from the selected segments. Legacy ``rdrecord`` is unchanged.
+  The new readers also reject duplicate channel selections and a bare string
+  for ``channel_names`` with clear errors, and suggest a record stem or header
+  file when given a ``.dat`` filename.
+  ``warn_empty``, which was available on the new readers in 5.10.0, has been
+  removed from their signatures. It remains available on legacy ``rdrecord``.
+  The new readers accept lists, tuples, ranges, and one-dimensional NumPy arrays
+  for channel selection.
+
+**Add path-first write methods for records and annotations**
+  ``Record.write(path, ...)`` and ``Annotation.write(path, ...)`` use the
+  corresponding ``write_record`` and ``write_annotations`` functions. The
+  existing ``wrsamp`` and ``wrann`` methods retain their behavior.
+
 Version 5.10.0 (Nov 2026)
 -------------------------
 
