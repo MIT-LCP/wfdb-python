@@ -151,15 +151,20 @@ def test_private_read_source_is_not_pickled(m2s):
 
 
 def test_slotted_record_state_survives_pickle_and_deepcopy():
-    """Removing private provenance does not discard subclass slot values."""
+    """Subclass slots survive both operations, with distinct provenance rules."""
     selected = SlottedRecord()
     selected.tag = "kept"
     selected._read_source = wfdb.rdrecord("sample-data/100", sampto=2)._read_source
 
-    for restored in (pickle.loads(pickle.dumps(selected)), copy.deepcopy(selected)):
+    pickled = pickle.loads(pickle.dumps(selected))
+    copied = copy.copy(selected)
+    deep_copied = copy.deepcopy(selected)
+    for restored in (pickled, copied, deep_copied):
         assert isinstance(restored, SlottedRecord)
         assert restored.tag == "kept"
-        assert not hasattr(restored, "_read_source")
+    assert not hasattr(pickled, "_read_source")
+    assert copied.source_header == selected.source_header
+    assert deep_copied.source_header == selected.source_header
 
 
 def test_parsed_signal_lines_keep_skew_with_their_signals():

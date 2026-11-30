@@ -11,7 +11,7 @@ import tempfile
 import typing
 import warnings
 from collections.abc import Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
@@ -201,6 +201,23 @@ class SourceSegment(typing.NamedTuple):
     stop: int
 
 
+@dataclass(frozen=True)
+class SourceSelection:
+    """Describe a loaded record's selection in source-header coordinates.
+
+    ``start`` is inclusive and ``stop`` is exclusive, in base sample frames
+    from the beginning of the source record. ``channels`` contains requested
+    indices into ``source_signal_header.signals``, in requested order. A
+    variable-layout read with ``force_channels=False`` may omit some of them
+    from the returned view. For a multi-segment source, the frame coordinates
+    refer to its main header, even when the returned record is combined.
+    """
+
+    start: int
+    stop: int
+    channels: tuple[int, ...]
+
+
 class _SegmentReadSelection(typing.NamedTuple):
     """Keep a segment's source range and selected channels together."""
 
@@ -299,6 +316,72 @@ class BaseRecord:
             state = state.copy()
             state.pop("_read_source", None)
         return state
+
+    def __copy__(self):
+        """Copy a record while retaining its immutable read provenance."""
+        result = object.__new__(type(self))
+        result.__dict__.update(self.__dict__)
+        state = object.__getstate__(self)
+        if isinstance(state, tuple) and state[1] is not None:
+            for name, value in state[1].items():
+                setattr(result, name, value)
+        return result
+
+    def __deepcopy__(self, memo):
+        """Deep-copy a record while retaining its read provenance."""
+        result = object.__new__(type(self))
+        memo[id(self)] = result
+        result.__dict__.update(copy.deepcopy(self.__dict__, memo))
+        state = object.__getstate__(self)
+        if isinstance(state, tuple) and state[1] is not None:
+            for name, value in state[1].items():
+                setattr(result, name, copy.deepcopy(value, memo))
+        return result
+
+    @property
+    def source_header(self) -> SingleSegmentHeader | MultiSegmentHeader | None:
+        """Return the original immutable source header, if this object was read.
+
+        This describes the unselected source, including its file layout and
+        stored skew. An omitted source length remains ``None``. It is
+        independent of later edits to this record. In-memory records and
+        records restored from pickle have no retained source header.
+        """
+        source = getattr(self, "_read_source", None)
+        return None if source is None else _from_parsed_header(source.header)
+
+    @property
+    def source_signal_header(self) -> SingleSegmentHeader | None:
+        """Return the source header defining selected channel indices.
+
+        For a single-segment source, this is ``source_header``. For a
+        variable-layout source, this is its layout header; for a fixed-layout
+        source, it is a non-gap segment header already loaded by the read.
+        It is ``None`` when there is no retained source or no segment header
+        was loaded.
+        """
+        source = getattr(self, "_read_source", None)
+        if source is None:
+            return None
+        if isinstance(source.header, _header._ParsedSingleSegmentHeader):
+            return _from_parsed_header(source.header)
+        if source.signal_header is None:
+            return None
+        return _from_parsed_header(source.signal_header)
+
+    @property
+    def source_selection(self) -> SourceSelection | None:
+        """Return the frame and channel selection from the source, if known.
+
+        Frame coordinates refer to ``source_header``; channel indices refer
+        to ``source_signal_header``. Frame offsets differ from those in
+        ``source_segments``, which refer to the returned view.
+        In-memory records and records restored from pickle return ``None``.
+        """
+        source = getattr(self, "_read_source", None)
+        if source is None:
+            return None
+        return SourceSelection(source.start, source.stop, source.channels)
 
     @property
     def base_datetime(self):
@@ -2689,6 +2772,7 @@ class _ReadSource(typing.NamedTuple):
     start: int
     stop: int
     channels: tuple[int, ...]
+    signal_header: _header._ParsedSingleSegmentHeader | None
 
 
 def _record_from_single_segment_read(read: _SingleSegmentReadResult) -> Record:
@@ -3307,6 +3391,9 @@ def _rdrecord(
     archive.
 
     """
+    if header_cache is None:
+        header_cache = {}
+
     dir_name, base_record_name = _split_path(record_name)
     # Update the dir_name using abspath unless it is a cloud path
     if not any(dir_name.startswith(proto) for proto in CLOUD_PROTOCOLS):
@@ -3394,6 +3481,7 @@ def _rdrecord(
     # no signal. Recall that `rdsamp` is not called on segments of multi
     # segment records if the channels are not present, so this won't
     # break anything.
+    signal_header = None
     if not len(channels):
         old_record = record
         record = Record()
@@ -3526,6 +3614,20 @@ def _rdrecord(
                     header_cache=header_cache,
                 )
 
+        if record.layout == "variable":
+            layout_name = record.seg_name[0]
+            if wfdb_archive is None and pn_dir is None:
+                layout_name = _join_path(dir_name, layout_name)
+            signal_header = _cached_header_fields(
+                layout_name, pn_dir, wfdb_archive, header_cache
+            ).source
+        else:
+            first_loaded = next(
+                (segment for segment in record.segments if segment is not None), None
+            )
+            if first_loaded is not None:
+                signal_header = first_loaded._read_source.header
+
         # Arrange the fields of the layout specification segment, and
         # the overall object, to reflect user input.
         record._arrange_fields(
@@ -3547,7 +3649,9 @@ def _rdrecord(
     if isinstance(record, Record) and record.n_sig > 0:
         record.convert_dtype(physical, return_res, smooth_frames)
 
-    record._read_source = _ReadSource(source_header, sampfrom, sampto, tuple(channels))
+    record._read_source = _ReadSource(
+        source_header, sampfrom, sampto, tuple(channels), signal_header
+    )
 
     return record
 

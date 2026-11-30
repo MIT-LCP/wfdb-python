@@ -38,6 +38,8 @@ from wfdb.io.metadata import LogicalSignalMetadata, RecordMetadata
 from wfdb.io.record import (
     MultiRecord,
     Record,
+    SourceSegment,
+    SourceSelection,
     dl_database,
     download_records,
     iter_dataframes,

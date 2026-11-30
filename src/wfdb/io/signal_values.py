@@ -90,6 +90,21 @@ class SignalRead:
     metadata: RecordMetadata
     source_segments: tuple
 
+    @property
+    def source_header(self):
+        """Return the immutable source header retained by the signal read."""
+        return self._record.source_header
+
+    @property
+    def source_signal_header(self):
+        """Return the source header defining selected channel indices."""
+        return self._record.source_signal_header
+
+    @property
+    def source_selection(self):
+        """Return the selection in source frame and channel coordinates."""
+        return self._record.source_selection
+
     def __init__(self, *args, **kwargs) -> None:
         """Reserve construction for the reader, which supplies calibration."""
         raise TypeError("SignalRead objects are returned by read_signals")
