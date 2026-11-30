@@ -9,6 +9,12 @@ from wfdb.io import download
 CLOUD_PROTOCOLS = ["az://", "azureml://", "s3://", "gs://", "memory://", "physionet://"]
 
 
+def _check_source_pn_dir(path, pn_dir):
+    """Reject ambiguous source locations before opening a remote file."""
+    if pn_dir is not None and os.fspath(path).startswith(tuple(CLOUD_PROTOCOLS)):
+        raise ValueError("pn_dir cannot be used with a URI in the first argument")
+
+
 def _fsspec_open(path, mode="rb", **kwargs):
     """Open a local path or cloud URI with `fsspec.open`.
 

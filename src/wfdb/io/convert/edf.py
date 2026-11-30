@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 
 from wfdb.io import download
-from wfdb.io._coreio import _open_input_file, _split_path
+from wfdb.io._coreio import _check_source_pn_dir, _open_input_file, _split_path
 from wfdb.io._signal import _checksum
 from wfdb.io.annotation import Annotation, format_ann_from_df, wrann
 from wfdb.io.record import SIG_UNITS, Record, rdrecord
@@ -146,6 +146,7 @@ def read_edf(
     ...                    pn_dir='simultaneous-measurements/raw_data')
 
     """
+    _check_source_pn_dir(record_name, pn_dir)
     if pn_dir is not None:
         if "." not in pn_dir:
             dir_list = pn_dir.split("/")

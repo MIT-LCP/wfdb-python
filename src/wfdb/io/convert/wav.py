@@ -5,7 +5,7 @@ import struct
 import numpy as np
 
 from wfdb.io import Record, download
-from wfdb.io._coreio import _open_input_file, _split_path
+from wfdb.io._coreio import _check_source_pn_dir, _open_input_file, _split_path
 from wfdb.io._signal import _checksums, _digi_nan
 from wfdb.io.record import rdrecord
 
@@ -232,6 +232,7 @@ def read_wav(record_name, pn_dir=None, delete_file=True, record_only=False):
     if not record_name.endswith(".wav"):
         raise Exception("Name of the input file must end in .wav")
 
+    _check_source_pn_dir(record_name, pn_dir)
     if pn_dir is not None:
         if "." not in pn_dir:
             dir_list = pn_dir.split("/")

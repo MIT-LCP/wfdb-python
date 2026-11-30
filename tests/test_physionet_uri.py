@@ -11,8 +11,32 @@ import pytest
 import requests
 
 import wfdb
+from wfdb.io.convert.edf import rdedfann, read_edf
+from wfdb.io.convert.wav import read_wav
 
 SAMPLE_DATA = Path("sample-data")
+
+
+@pytest.mark.parametrize(
+    ("reader", "path", "kwargs"),
+    [
+        (wfdb.rdrecord, "memory://records/100", {}),
+        (wfdb.rdheader, "memory://records/100", {}),
+        (wfdb.read_header, "memory://records/100", {}),
+        (wfdb.read_multi_segment_headers, "memory://records/100", {}),
+        (wfdb.read_signal_values, "memory://records/100", {"layout": "uniform"}),
+        (wfdb.rdsamp, "memory://records/100", {}),
+        (wfdb.rdann, "memory://records/100", {"extension": "atr"}),
+        (wfdb.iter_dataframes, "memory://records/100", {"chunk_size": 10}),
+        (read_edf, "memory://records/100.edf", {}),
+        (rdedfann, "memory://records/100.edf", {}),
+        (read_wav, "memory://records/100.wav", {}),
+    ],
+)
+def test_uri_and_pn_dir_cannot_be_combined(reader, path, kwargs):
+    """All readers reject an ambiguous URI and pn_dir before remote lookup."""
+    with pytest.raises(ValueError, match="pn_dir cannot be used with a URI"):
+        reader(path, pn_dir="nonexistentdb", **kwargs)
 
 
 @pytest.fixture

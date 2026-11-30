@@ -31,8 +31,8 @@ Read ten seconds of ECG and its beat annotations from the
 ```python
 import wfdb
 
-record = wfdb.rdrecord("100", pn_dir="mitdb", sampto=3600)
-annotation = wfdb.rdann("100", "atr", pn_dir="mitdb", sampto=3600)
+record = wfdb.rdrecord("physionet://mitdb/1.0.0/100", sampto=3600)
+annotation = wfdb.rdann("physionet://mitdb/1.0.0/100", "atr", sampto=3600)
 
 print(record.fs)  # Sampling frequency: 360 Hz
 print(record.sig_name)  # ['MLII', 'V5']
@@ -42,8 +42,8 @@ print(annotation.sample[:5])  # Sample positions of the first five annotations
 wfdb.plot_wfdb(record=record, annotation=annotation, title="Record 100")
 ```
 
-The `pn_dir` argument downloads data from PhysioNet. For files already on
-your computer, pass the path without its `.hea` or `.dat` extension instead:
+The `physionet://` URI reads data from PhysioNet. For files already on your
+computer, pass the path without its `.hea` or `.dat` extension instead:
 
 ```python
 record = wfdb.rdrecord("path/to/record")

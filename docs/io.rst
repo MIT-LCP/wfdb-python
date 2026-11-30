@@ -317,7 +317,9 @@ headers are reused within one iterator, including for remote records:
 
     import wfdb
 
-    for chunk in wfdb.iter_dataframes("100", chunk_size=3600, pn_dir="mitdb"):
+    for chunk in wfdb.iter_dataframes(
+        "physionet://mitdb/1.0.0/100", chunk_size=3600
+    ):
         print(chunk.shape)
 
 .. autoclass:: wfdb.io.Record
@@ -425,6 +427,39 @@ WFDB Annotations
     :members: wrann
 
 
+Source Locations
+----------------
+
+For record and annotation reads, the first argument identifies the source.
+Legacy functions call it ``record_name``; newer readers such as
+``read_header`` and ``read_signal_values`` call it ``path``. Pass a local
+record stem without ``.hea`` or ``.dat``, a supported cloud or
+``physionet://`` URI, or a local ``.wfdb`` archive path. Annotation readers
+take the annotation extension separately. ``read_edf``, ``rdedfann``, and
+``read_wav`` instead take a file path or URI *with* its extension; they do
+not read ``.wfdb`` archives.
+
+There is no automatic fallback from a missing local file to PhysioNet. A
+remote read needs a URI or the legacy ``pn_dir`` argument. Passing both a
+URI and ``pn_dir`` raises ``ValueError``. ``pn_dir`` remains supported for
+custom index servers set with ``wfdb.io.download.set_db_index_url``; an
+explicit ``physionet://`` URI always uses PhysioNet. For a custom server,
+include the database version in ``pn_dir``: a versionless ``pn_dir`` still
+looks up the latest version on PhysioNet. We will keep ``pn_dir`` available
+until custom servers have an equivalent explicit source form.
+
+Legacy ``wrsamp`` and ``wrann`` put files in ``write_dir`` using the record
+name supplied to the writer. Only ``wrsamp`` accepts ``wfdb_archive`` for
+writing a local archive. A ``SignalRead`` can instead call ``write(path)``
+with a complete destination stem, cloud URI, or local archive path.
+``physionet://`` writes and cloud archives are unsupported.
+
+See :ref:`wfdb-archives`, :ref:`cloud-storage-access`, and
+:ref:`reading-from-physionet` for details and examples.
+
+
+.. _wfdb-archives:
+
 WFDB Archives
 -------------
 
@@ -475,6 +510,8 @@ yet.
               read_header, write, add_file, close, abort
 
 
+.. _cloud-storage-access:
+
 Cloud Storage Access
 --------------------
 
@@ -515,10 +552,6 @@ Storage), ``az://`` (Azure Blob Storage), ``azureml://`` (Azure ML), and
     record.wrsamp(write_dir="s3://my-bucket/wfdb-data")
     ann.wrann(write_dir="s3://my-bucket/wfdb-data")
 
-    # For PhysioNet databases, use pn_dir with the database name:
-    record = wfdb.rdrecord("100", pn_dir="mitdb")
-    ann = wfdb.rdann("100", "atr", pn_dir="mitdb")
-
 **Authentication:** Configure credentials through the standard
 provider-specific mechanism (e.g., ``~/.aws/credentials`` for S3,
 ``GOOGLE_APPLICATION_CREDENTIALS`` for GCS). The ``fsspec`` library
@@ -539,6 +572,8 @@ files while an upload is in progress. ``physionet://`` destinations and
     (e.g., ``"mitdb"`` or ``"mimic4wdb/0.1.0"``), which are resolved
     against the configured PhysioNet index URL.
 
+
+.. _reading-from-physionet:
 
 Reading From PhysioNet
 ----------------------
@@ -576,10 +611,11 @@ record in a folder of the database, the folders can be given in either
 argument, so ``wfdb.rdrecord("files/p1000/p10000032/s40689238/40689238",
 pn_dir="mimic-iv-ecg/1.0")`` and ``wfdb.rdrecord("40689238",
 pn_dir="mimic-iv-ecg/1.0/files/p1000/p10000032/s40689238")`` read the same
-record. When ``pn_dir`` has no version, the latest version is looked up once
-per database, and used until the program ends. If the database index URL has been changed
-with ``wfdb.io.download.set_db_index_url``, files are read from that server
-instead, as before.
+record. When ``pn_dir`` has no version, the latest version is looked up on
+PhysioNet once per database and used until the program ends. If the database
+index URL has been changed with ``wfdb.io.download.set_db_index_url``, the
+files are read from that server, but the version lookup still asks PhysioNet.
+Specify the version in ``pn_dir`` when reading from a custom server.
 
 
 Reading From Memory
