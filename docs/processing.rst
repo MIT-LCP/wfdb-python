@@ -3,6 +3,14 @@ processing
 
 The processing subpackage contains signal-processing tools.
 
+The processing APIs that take a ``sig`` argument now accept ``signal=``:
+``normalize_bound``, ``smooth``, ``find_peaks``, ``find_local_peaks``,
+``correct_peaks``, ``shift_peaks``, ``XQRS``, ``xqrs_detect``, and
+``gqrs_detect``. Existing positional calls and ``sig=`` keep working.
+``compute_hr`` accepts ``qrs_indices=`` as an alias for ``qrs_inds=``, and
+``XQRS.qrs_indices`` aliases its detected ``qrs_inds`` array. Supplying both
+spellings of one argument raises ``TypeError``.
+
 
 Basic Utility
 -------------

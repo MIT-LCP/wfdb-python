@@ -1,8 +1,10 @@
 import numpy as np
 
+from wfdb.processing._api_aliases import keyword_alias
 from wfdb.processing.basic import smooth
 
 
+@keyword_alias("sig", "signal")
 def find_peaks(sig):
     r"""Find hard peaks and soft peaks in a signal, defined as follows:
 
@@ -12,8 +14,8 @@ def find_peaks(sig):
 
     Parameters
     ----------
-    sig : np array
-        The 1d signal array.
+    signal : np array
+        The 1d signal array. ``sig`` remains an alias.
 
     Returns
     -------
@@ -58,6 +60,7 @@ def find_peaks(sig):
     return hard_peaks, soft_peaks
 
 
+@keyword_alias("sig", "signal")
 def find_local_peaks(sig, radius):
     """Find all local peaks in a signal.
 
@@ -69,8 +72,8 @@ def find_local_peaks(sig, radius):
 
     Parameters
     ----------
-    sig : ndarray
-        1d numpy array of the signal.
+    signal : ndarray
+        1d numpy array of the signal. ``sig`` remains an alias.
     radius : int
         The radius in which to search for defining local maxima.
 
@@ -170,6 +173,7 @@ def _scan_local_peaks(sig, radius):
     return np.array(peak_inds)
 
 
+@keyword_alias("sig", "signal")
 def correct_peaks(
     sig, peak_inds, search_radius, smooth_window_size, peak_dir="compare"
 ):
@@ -177,8 +181,8 @@ def correct_peaks(
 
     Parameters
     ----------
-    sig : ndarray
-        The 1d signal array.
+    signal : ndarray
+        The 1d signal array. ``sig`` remains an alias.
     peak_inds : np array
         Array of the original peak indices.
     search_radius : int
@@ -259,6 +263,7 @@ def correct_peaks(
     return shifted_peak_inds
 
 
+@keyword_alias("sig", "signal")
 def shift_peaks(sig, peak_inds, search_radius, peak_up):
     """Helper function for correct_peaks.
 
@@ -266,8 +271,8 @@ def shift_peaks(sig, peak_inds, search_radius, peak_up):
 
     Parameters
     ----------
-    sig : ndarray
-        The 1d signal array.
+    signal : ndarray
+        The 1d signal array. ``sig`` remains an alias.
     peak_inds : np array
         Array of the original peak indices.
     search_radius : int

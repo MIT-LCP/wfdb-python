@@ -4,8 +4,10 @@ import numpy as np
 
 from wfdb.io import download
 from wfdb.io.annotation import is_qrs, rdann, wrann
+from wfdb.processing._api_aliases import keyword_alias
 
 
+@keyword_alias("qrs_inds", "qrs_indices")
 def compute_hr(sig_len, qrs_inds, fs):
     """Compute instantaneous heart rate from peak indices.
 
@@ -17,8 +19,9 @@ def compute_hr(sig_len, qrs_inds, fs):
     ----------
     sig_len : int
         The length of the corresponding signal.
-    qrs_inds : ndarray
-        The QRS index locations, in strictly increasing order.
+    qrs_indices : ndarray
+        The QRS index locations, in strictly increasing order. ``qrs_inds``
+        remains an alias.
     fs : int, float
         The corresponding signal's sampling frequency.
 
