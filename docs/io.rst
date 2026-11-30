@@ -714,3 +714,7 @@ without a version they use the latest one. For a whole PhysioNet project,
 including PDFs, CSVs, and other files, use
 ``physionet.download``. The existing ``dl_database`` and ``get_record_list``
 names remain available.
+
+``download_records`` selects all records when ``records`` is None or
+``"all"``. It selects all annotation types when ``annotators`` is None or
+``"all"``; pass an empty sequence to skip annotations.

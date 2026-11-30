@@ -380,11 +380,12 @@ def test_dl_database_downloads_with_physionet(demo_database, tmp_path):
     assert files == {name: name for name in expected}
 
 
-def test_download_records_selects_wfdb_files(demo_database, tmp_path, capsys):
+@pytest.mark.parametrize("records", ["100", ("100",)])
+def test_download_records_selects_wfdb_files(demo_database, tmp_path, capsys, records):
     """The readable name keeps WFDB record selection and PhysioNet transfer."""
     out = tmp_path / "out"
 
-    wfdb.download_records("demo", out, version="1.0", records="100", annotators="atr")
+    wfdb.download_records("demo", out, version="1.0", records=records, annotators="atr")
 
     [(args, kwargs)] = demo_database
     assert args == ("demo", "1.0")
@@ -412,7 +413,7 @@ def test_download_and_list_records_share_database_path(
     assert wfdb.list_records(database, version=version) == ["200"]
 
     wfdb.download_records(
-        database, tmp_path / "out", version=version, records="200", annotators=None
+        database, tmp_path / "out", version=version, records="200", annotators=[]
     )
 
     [(args, kwargs)] = demo_database
@@ -421,6 +422,19 @@ def test_download_and_list_records_share_database_path(
         "sub/200.hea": "200.hea",
         "sub/200.dat": "200.dat",
     }
+
+
+def test_download_records_all_sentinels_and_annotation_selection(
+    demo_database, tmp_path
+):
+    """The new API accepts all for records and None for all annotators."""
+    wfdb.download_records("demo", tmp_path / "out", records="all", annotators=None)
+
+    [(args, kwargs)] = demo_database
+    assert args == ("demo", "1.0")
+    assert "100.hea" in kwargs["files"]
+    assert "041s.hea" in kwargs["files"]
+    assert "100.atr" in kwargs["files"]
 
 
 def test_download_records_rejects_invalid_record_selection(demo_database, tmp_path):
