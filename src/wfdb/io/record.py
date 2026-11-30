@@ -974,7 +974,8 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
         but this library will not write (though it will read) those file types.
     formats : list of str, optional
         Readable alias for ``fmt``. Both names refer to the same per-channel
-        list of WFDB storage formats.
+        list of known WFDB storage formats. Format ``0`` represents a null
+        channel in a layout header. Some readable formats cannot be written.
     samps_per_frame : list of int, optional
         The number of samples in one base frame for each channel.
     samples_per_frame : list of int, optional
@@ -1117,6 +1118,16 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
 
     @formats.setter
     def formats(self, value):
+        if value is not None:
+            if not isinstance(value, list):
+                raise TypeError("formats must be a list of WFDB format codes or None")
+            for channel, fmt in enumerate(value):
+                if not isinstance(fmt, str):
+                    raise TypeError(f"formats[{channel}] must be a string format code")
+                if fmt != "0" and fmt not in _signal.DAT_FMTS:
+                    raise ValueError(
+                        f"formats[{channel}] must be a known WFDB format code"
+                    )
         self.fmt = value
 
     @property

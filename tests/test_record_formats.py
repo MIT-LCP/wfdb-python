@@ -28,6 +28,34 @@ def test_formats_constructor_rejects_both_spellings():
         wfdb.Record(fmt=["16"], formats=["24"])
 
 
+@pytest.mark.parametrize(
+    ("value", "error"),
+    [
+        ("16", TypeError),
+        ([16], TypeError),
+        (["16", None], TypeError),
+        (("16", "16"), TypeError),
+        (["999"], ValueError),
+    ],
+)
+def test_formats_rejects_invalid_new_assignments(value, error):
+    with pytest.raises(error, match="formats"):
+        wfdb.Record(formats=value)
+
+    record = wfdb.Record(fmt=["16"])
+    with pytest.raises(error, match="formats"):
+        record.formats = value
+    assert record.fmt == ["16"]
+    record.fmt = value
+    assert record.formats is value
+
+
+def test_formats_accepts_read_only_and_null_channel_codes():
+    values = ["310", "311", "61", "0"]
+    record = wfdb.Record(formats=values)
+    assert record.formats is values
+
+
 def test_formats_alias_survives_copy_and_pickle():
     original = wfdb.Record(n_signals=1, formats=["16"])
     for record in (
