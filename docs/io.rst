@@ -100,6 +100,17 @@ channel; it leaves the original record's list unchanged. For the number of
 values currently loaded, inspect the selected signal array. Expanded writes
 check that every multiplier is positive, including after in-place list edits.
 
+``Record`` also has readable names for its four loaded signal arrays:
+``physical_signals`` and ``digital_signals`` are uniform 2D arrays, while
+``expanded_physical_signals`` and ``expanded_digital_signals`` are lists of 1D
+arrays with every channel sample. They refer to ``p_signal``, ``d_signal``,
+``e_p_signal``, and ``e_d_signal``, respectively. Either spelling can be used
+in the constructor or for assignment. Both spellings share the same object;
+there is no extra copy or synchronization. Several forms can be present, and
+editing one form does not update the others. ``Record.write`` requires a
+``kind`` or ``layout`` choice when it cannot select a unique form. For an
+explicit result containing exactly one form, use ``read_signals``.
+
 .. code-block:: python
 
     import wfdb
