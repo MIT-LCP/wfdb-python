@@ -161,6 +161,28 @@ including flattened multi-segment reads, but not on ``MultiRecord``.
 .. autoclass:: wfdb.io.LogicalSignalMetadata
     :no-index:
 
+Records loaded with ``read_record`` or ``rdrecord`` also expose read-only
+``source_header`` and ``source_selection`` views. ``source_header`` has the
+same immutable type as ``read_header`` and describes the original file before
+channel selection, range selection, or skew alignment. An omitted header
+length remains ``None`` even when the loaded record has an inferred length.
+``source_selection.start`` and ``stop`` are base frame offsets in the source
+record, and ``channels`` are requested indices in its source header, in
+requested order. A variable-layout read with ``force_channels=False`` may
+omit some requested channels from the returned view.
+For a multi-segment read, these refer to the main source header. A segment
+within a preserved ``MultiRecord`` has its own source views when loaded.
+
+These views are ``None`` for records built in memory, returned by ``rdheader``,
+or restored from pickle. They describe the read operation and do not change
+when mutable ``Record`` fields are edited. ``Record.metadata`` describes the
+current logical view instead. For combined multi-segment data,
+``source_segments`` uses returned-frame offsets, while ``source_selection``
+uses source-frame offsets.
+
+.. autoclass:: wfdb.io.SourceSelection
+    :no-index:
+
 Legacy records with multiple signal arrays
 ------------------------------------------
 

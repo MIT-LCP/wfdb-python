@@ -11,7 +11,7 @@ import tempfile
 import typing
 import warnings
 from collections.abc import Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
@@ -201,6 +201,23 @@ class SourceSegment(typing.NamedTuple):
     stop: int
 
 
+@dataclass(frozen=True)
+class SourceSelection:
+    """Describe a loaded record's selection in source-header coordinates.
+
+    ``start`` is inclusive and ``stop`` is exclusive, in base sample frames
+    from the beginning of the source record. ``channels`` contains requested
+    indices into the source header's channel layout, in requested order. A
+    variable-layout read with ``force_channels=False`` may omit some of them
+    from the returned view. For a multi-segment source, these coordinates
+    refer to its main header, even when the returned record is combined.
+    """
+
+    start: int
+    stop: int
+    channels: tuple[int, ...]
+
+
 class _SegmentReadSelection(typing.NamedTuple):
     """Keep a segment's source range and selected channels together."""
 
@@ -299,6 +316,31 @@ class BaseRecord:
             state = state.copy()
             state.pop("_read_source", None)
         return state
+
+    @property
+    def source_header(self) -> SingleSegmentHeader | MultiSegmentHeader | None:
+        """Return the original immutable source header, if this object was read.
+
+        This describes the unselected source, including its file layout and
+        stored skew. An omitted source length remains ``None``. It is
+        independent of later edits to this record. In-memory records and
+        records restored from pickle have no retained source header.
+        """
+        source = getattr(self, "_read_source", None)
+        return None if source is None else _from_parsed_header(source.header)
+
+    @property
+    def source_selection(self) -> SourceSelection | None:
+        """Return the frame and channel selection from the source, if known.
+
+        The coordinates refer to ``source_header``. They differ from
+        ``source_segments``, whose frame offsets refer to the returned view.
+        In-memory records and records restored from pickle return ``None``.
+        """
+        source = getattr(self, "_read_source", None)
+        if source is None:
+            return None
+        return SourceSelection(source.start, source.stop, source.channels)
 
     @property
     def base_datetime(self):
