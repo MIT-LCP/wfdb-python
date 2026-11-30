@@ -481,6 +481,8 @@ order, and duplicates remain in the result. To save it, call
 sampling frequency, and label metadata. The legacy ``mrgann`` interface
 remains available for file-based merges, including ``replace1``, ``replace2``,
 ``delete``, and channel remapping with ``chan1`` or ``chan2``.
+An empty merge result can be written and read back; its file can retain the
+sampling frequency and custom label definitions even when it has no events.
 
 
 Source Locations

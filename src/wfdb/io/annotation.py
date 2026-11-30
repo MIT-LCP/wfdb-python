@@ -293,7 +293,9 @@ class Annotation:
 
         This uses :func:`write_annotations` and leaves this object unchanged.
         The path must include the annotator extension, such as ``"100.atr"``.
-        The legacy ``wrann`` method retains its existing signature and behavior.
+        An empty annotation writes no events but can still store its sampling
+        frequency and custom label definitions.
+        The legacy ``wrann`` method retains its existing signature.
 
         Parameters
         ----------
@@ -397,7 +399,7 @@ class Annotation:
                 )
 
         present_label_fields = self.get_label_fields()
-        if not present_label_fields:
+        if not present_label_fields and len(self.sample):
             raise Exception(
                 "At least one annotation label field is required to write the annotation: ",
                 ann_label_fields,
@@ -414,6 +416,10 @@ class Annotation:
 
         # Check the cohesion of fields
         self.check_field_cohesion(present_label_fields)
+
+        if len(self.sample) == 0:
+            self.wr_ann_file(write_fs=write_fs, write_dir=write_dir)
+            return
 
         # Calculate the label_store field if necessary
         if "label_store" not in present_label_fields:
@@ -705,14 +711,12 @@ class Annotation:
                     raise ValueError(
                         "The 'sample' field must only contain whole numbers"
                     )
+            if len(self.sample) == 0:
+                return
             if len(self.sample) == 1:
                 sampdiffs = np.array([self.sample[0]])
-            elif len(self.sample) > 1:
-                sampdiffs = np.concatenate(([self.sample[0]], np.diff(self.sample)))
             else:
-                raise ValueError(
-                    "The 'sample' field must be a numpy array with length greater than 0"
-                )
+                sampdiffs = np.concatenate(([self.sample[0]], np.diff(self.sample)))
             if min(self.sample) < 0:
                 raise ValueError(
                     "The 'sample' field must only contain non-negative integers"
@@ -723,25 +727,27 @@ class Annotation:
                 )
 
         elif field == "label_store":
-            if min(item) < 1 or max(item) > 49:
+            if len(item) and (min(item) < 1 or max(item) > 49):
                 raise ValueError("The label_store values must be between 1 and 49")
 
         # The C WFDB library stores num/sub/chan as chars.
         elif field == "subtype":
             # signed character
-            if min(self.subtype) < -128 or max(self.subtype) > 127:
+            if len(self.subtype) and (
+                min(self.subtype) < -128 or max(self.subtype) > 127
+            ):
                 raise ValueError(
                     "The 'subtype' field must only contain integers from -128 to 127"
                 )
         elif field == "chan":
             # un_signed character
-            if min(self.chan) < 0 or max(self.chan) > 255:
+            if len(self.chan) and (min(self.chan) < 0 or max(self.chan) > 255):
                 raise ValueError(
                     "The 'chan' field must only contain non-negative integers up to 255"
                 )
         elif field == "num":
             # signed character
-            if min(self.num) < 0 or max(self.num) > 127:
+            if len(self.num) and (min(self.num) < 0 or max(self.num) > 127):
                 raise ValueError(
                     "The 'num' field must only contain non-negative integers up to 127"
                 )
@@ -1300,6 +1306,9 @@ class Annotation:
             All of the bytes to be written to the annotation file.
 
         """
+        if len(self.sample) == 0:
+            return np.array([], dtype="u1")
+
         # The difference sample to write. Sample numbers stored as floats
         # have been checked to be whole numbers.
         sample = self.sample.astype(np.int64)
@@ -1872,8 +1881,9 @@ def write_annotations(
 
     The source object is not changed. This writes a local file or a supported
     cloud URI; ``physionet://`` destinations and ``.wfdb`` archives are not
-    supported. The legacy ``wrann`` function and ``Annotation.wrann`` method
-    keep their existing signatures and behavior.
+    supported. Empty annotations are valid and can still store sampling
+    frequency and custom label definitions. The legacy ``wrann`` function and
+    ``Annotation.wrann`` method keep their existing signatures.
 
     Parameters
     ----------
