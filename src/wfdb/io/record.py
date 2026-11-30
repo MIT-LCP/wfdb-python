@@ -3204,7 +3204,7 @@ def _check_new_read_range(start, stop):
             raise ValueError("stop must be greater than start")
 
 
-def read_signal_values(
+def read_signals(
     path,
     *,
     layout,
@@ -3221,13 +3221,13 @@ def read_signal_values(
 ):
     """Read one explicit signal representation and its logical metadata.
 
-    This opt-in API uses the same file reader as ``rdrecord``. A multi-segment
-    source is combined into one returned view. The legacy ``Record`` fields
-    and reading and writing APIs remain available.
+    This reader uses the same file reader as ``rdrecord``. A multi-segment
+    source is combined into one returned view. The legacy ``rdsamp`` function
+    continues to return an array and fields dictionary.
 
     Parameters
     ----------
-    path : str
+    path : str or os.PathLike
         Record stem or ``.hea`` filename, cloud URI, or local ``.wfdb``
         archive path.
     start, stop : int, optional

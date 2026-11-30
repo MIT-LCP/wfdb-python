@@ -52,7 +52,7 @@ def test_digital_expanded_read_matches_rdrecord():
         np.testing.assert_array_equal(values, old_values)
 
 
-@pytest.mark.parametrize("reader", [wfdb.read_record, wfdb.read_signal_values])
+@pytest.mark.parametrize("reader", [wfdb.read_record, wfdb.read_signals])
 @pytest.mark.parametrize("layout", ["uniform", "expanded"])
 def test_digital_resolution_too_narrow_raises_value_error(reader, layout):
     """Callers can catch an unsupported digital resolution specifically."""
@@ -110,10 +110,10 @@ def test_local_archive_path(tmp_path):
     np.testing.assert_array_equal(actual.p_signal, expected.p_signal)
 
 
-@pytest.mark.parametrize("reader", [wfdb.read_record, wfdb.read_signal_values])
+@pytest.mark.parametrize("reader", [wfdb.read_record, wfdb.read_signals])
 def test_header_filename_is_accepted(reader):
     """New readers accept a header filename as well as a record stem."""
-    extra = {"layout": "uniform"} if reader is wfdb.read_signal_values else {}
+    extra = {"layout": "uniform"} if reader is wfdb.read_signals else {}
     actual = reader("sample-data/100.hea", stop=3, **extra)
     expected = reader("sample-data/100", stop=3, **extra)
     values = actual.signals.values if extra else actual.p_signal
@@ -121,15 +121,15 @@ def test_header_filename_is_accepted(reader):
     np.testing.assert_array_equal(values, expected_values)
 
 
-@pytest.mark.parametrize("reader", [wfdb.read_record, wfdb.read_signal_values])
+@pytest.mark.parametrize("reader", [wfdb.read_record, wfdb.read_signals])
 def test_conflicting_channel_selectors_fail(reader):
     """Named selection must not silently discard index selection."""
-    extra = {"layout": "uniform"} if reader is wfdb.read_signal_values else {}
+    extra = {"layout": "uniform"} if reader is wfdb.read_signals else {}
     with pytest.raises(ValueError, match="channels and channel_names"):
         reader("sample-data/100", channels=[0], channel_names=["V5"], **extra)
 
 
-@pytest.mark.parametrize("reader", [wfdb.read_record, wfdb.read_signal_values])
+@pytest.mark.parametrize("reader", [wfdb.read_record, wfdb.read_signals])
 @pytest.mark.parametrize(
     ("path", "present", "missing"),
     [
@@ -144,7 +144,7 @@ def test_conflicting_channel_selectors_fail(reader):
 )
 def test_unknown_channel_names_are_explicit(reader, path, present, missing):
     """A typo fails before samples are read unless skipping is requested."""
-    extra = {"layout": "uniform"} if reader is wfdb.read_signal_values else {}
+    extra = {"layout": "uniform"} if reader is wfdb.read_signals else {}
     with pytest.raises(ValueError, match=f"Unknown channel name.*{missing}"):
         reader(path, channel_names=[present, missing], stop=5, **extra)
 
@@ -188,7 +188,7 @@ def test_missing_channel_policy_is_validated_before_reading():
         wfdb.read_record("missing", channel_names="MLII")
 
 
-@pytest.mark.parametrize("reader", [wfdb.read_record, wfdb.read_signal_values])
+@pytest.mark.parametrize("reader", [wfdb.read_record, wfdb.read_signals])
 @pytest.mark.parametrize(
     ("selection", "message"),
     [
@@ -203,23 +203,23 @@ def test_missing_channel_policy_is_validated_before_reading():
 )
 def test_invalid_channel_selection_has_clear_error(reader, selection, message):
     """Bad selectors fail before reaching the legacy reader internals."""
-    extra = {"layout": "uniform"} if reader is wfdb.read_signal_values else {}
+    extra = {"layout": "uniform"} if reader is wfdb.read_signals else {}
     with pytest.raises((TypeError, ValueError), match=message):
         reader("sample-data/100", **selection, **extra)
 
 
-@pytest.mark.parametrize("reader", [wfdb.read_record, wfdb.read_signal_values])
+@pytest.mark.parametrize("reader", [wfdb.read_record, wfdb.read_signals])
 def test_data_filename_suggests_record_stem(reader):
     """A .dat filename has a useful error before a .dat.hea lookup."""
-    extra = {"layout": "uniform"} if reader is wfdb.read_signal_values else {}
+    extra = {"layout": "uniform"} if reader is wfdb.read_signals else {}
     with pytest.raises(ValueError, match="record stem or .hea file"):
         reader("sample-data/100.dat", **extra)
 
 
-@pytest.mark.parametrize("reader", [wfdb.read_record, wfdb.read_signal_values])
+@pytest.mark.parametrize("reader", [wfdb.read_record, wfdb.read_signals])
 def test_ignoring_all_missing_names_reports_empty_selection(reader):
     """An optional channel policy cannot silently return no channels."""
-    extra = {"layout": "uniform"} if reader is wfdb.read_signal_values else {}
+    extra = {"layout": "uniform"} if reader is wfdb.read_signals else {}
     with pytest.raises(ValueError, match="None of the requested channel names"):
         reader(
             "sample-data/100",
@@ -238,15 +238,15 @@ def test_legacy_reader_still_skips_unknown_names():
     assert record.sig_name == ["MLII"]
 
 
-@pytest.mark.parametrize("reader", [wfdb.read_record, wfdb.read_signal_values])
+@pytest.mark.parametrize("reader", [wfdb.read_record, wfdb.read_signals])
 def test_warn_empty_is_removed_from_new_readers(reader):
     """The unsupported keyword has the usual Python signature error."""
-    extra = {"layout": "uniform"} if reader is wfdb.read_signal_values else {}
+    extra = {"layout": "uniform"} if reader is wfdb.read_signals else {}
     with pytest.raises(TypeError, match="unexpected keyword argument 'warn_empty'"):
         reader("sample-data/100", stop=2, warn_empty=False, **extra)
 
 
-@pytest.mark.parametrize("reader", [wfdb.read_record, wfdb.read_signal_values])
+@pytest.mark.parametrize("reader", [wfdb.read_record, wfdb.read_signals])
 @pytest.mark.parametrize(
     "selection",
     [
@@ -257,7 +257,7 @@ def test_warn_empty_is_removed_from_new_readers(reader):
 )
 def test_channel_selection_accepts_sequences_and_numpy_arrays(reader, selection):
     """Modern readers accept common array-like channel selectors."""
-    extra = {"layout": "uniform"} if reader is wfdb.read_signal_values else {}
+    extra = {"layout": "uniform"} if reader is wfdb.read_signals else {}
     selected = reader("sample-data/100", stop=2, **selection, **extra)
     names = (
         [signal.name for signal in selected.metadata.signals]
@@ -308,7 +308,7 @@ def test_invalid_representation_options_fail_early(options, message):
     ("reader", "extra"),
     [
         (wfdb.read_record, {}),
-        (wfdb.read_signal_values, {"layout": "uniform"}),
+        (wfdb.read_signals, {"layout": "uniform"}),
     ],
 )
 def test_range_errors_use_new_argument_names(reader, extra):
