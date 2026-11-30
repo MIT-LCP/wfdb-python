@@ -200,6 +200,80 @@ def test_check_record_rejects_inconsistent_fixed_layout(tmp_path, in_archive):
 
 
 @pytest.mark.parametrize("in_archive", [False, True])
+@pytest.mark.parametrize("layout", ["fixed", "variable"])
+def test_check_record_rejects_master_channel_count(tmp_path, in_archive, layout):
+    """The master count must agree with the channel-defining segment."""
+    segment = _write_record(tmp_path, "segment")
+    parent = tmp_path / "parent"
+    records = [parent, segment]
+    if layout == "variable":
+        layout_record = tmp_path / "layout"
+        layout_record.with_suffix(".hea").write_text(
+            "layout 1 250 0\n~ 0 200 11 0 0 0 0 ECG\n"
+        )
+        parent.with_suffix(".hea").write_text("parent/2 2 250 2\nlayout 0\nsegment 2\n")
+        records.append(layout_record)
+    else:
+        parent.with_suffix(".hea").write_text("parent/1 2 250 2\nsegment 2\n")
+    target = _archive_records(tmp_path, "parent", records) if in_archive else parent
+
+    issues = wfdb.check_record(target)
+
+    assert [issue.code for issue in issues] == ["segment_channels"]
+    assert issues[0].path == (
+        target.resolve() if in_archive else parent.with_suffix(".hea")
+    )
+    assert "Master header declares 2 channels" in issues[0].message
+    role = "layout header" if layout == "variable" else "segment"
+    assert role in issues[0].message
+    assert "declares 1" in issues[0].message
+    if not in_archive:
+        assert [issue.code for issue in wfdb.check_dataset(tmp_path)] == [
+            "segment_channels"
+        ]
+
+
+def test_check_allows_variable_layout_segment_to_have_fewer_channels(tmp_path):
+    """Data segments in a variable-layout record may contain a subset."""
+    segment = _write_record(tmp_path, "segment")
+    (tmp_path / "layout.hea").write_text(
+        "layout 2 250 0\n~ 0 200 11 0 0 0 0 ECG\n~ 0 200 11 0 0 0 0 ABP\n"
+    )
+    (tmp_path / "parent.hea").write_text("parent/2 2 250 2\nlayout 0\nsegment 2\n")
+
+    assert wfdb.check_record(tmp_path / "parent") == []
+
+
+def test_check_detects_later_fixed_layout_count_mismatch(tmp_path):
+    """The master count is checked even when the first segment agrees."""
+    first = tmp_path / "first"
+    first.with_suffix(".hea").write_text(
+        "first 2 250 2\nfirst.dat 16 200 11 0 0 0 0 I\nfirst.dat 16 200 11 0 0 0 0 II\n"
+    )
+    first.with_suffix(".dat").write_bytes(struct.pack("<hhhh", 0, 0, 1, 1))
+    _write_record(tmp_path, "second")
+    parent = tmp_path / "parent"
+    parent.with_suffix(".hea").write_text("parent/2 2 250 4\nfirst 2\nsecond 2\n")
+
+    issues = wfdb.check_record(parent)
+
+    assert [issue.code for issue in issues] == ["segment_channels", "fixed_layout"]
+    assert "segment 'second' declares 1" in issues[0].message
+
+
+def test_check_cli_reports_master_channel_count(tmp_path, capsys):
+    """The submission command surfaces the count problem."""
+    _write_record(tmp_path, "segment")
+    parent = tmp_path / "parent"
+    parent.with_suffix(".hea").write_text("parent/1 2 250 2\nsegment 2\n")
+
+    assert main(["check", str(parent)]) == 1
+    output = capsys.readouterr().out
+    assert "segment_channels" in output
+    assert "Master header declares 2 channels" in output
+
+
+@pytest.mark.parametrize("in_archive", [False, True])
 def test_check_record_reports_missing_segment(tmp_path, in_archive):
     parent = tmp_path / "parent"
     parent.with_suffix(".hea").write_text("parent/1 1 250 2\nabsent 2\n")
