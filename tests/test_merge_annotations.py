@@ -58,6 +58,23 @@ def test_merge_read_annotations_can_be_written(tmp_path):
     assert reread.fs == first.fs
 
 
+def test_empty_merge_can_be_written_and_read(tmp_path):
+    """A range without events is still a writable annotation result."""
+    first = wfdb.Annotation("source", "atr", np.array([10]), symbol=["N"], fs=250)
+    second = wfdb.Annotation("source", "atr", np.array([20]), symbol=["V"], fs=250)
+    merged = wfdb.merge_annotations(first, second, start=30)
+
+    output = tmp_path / "empty.atr"
+    merged.write(output)
+    reread = wfdb.read_annotations(output)
+
+    assert merged.sample.size == reread.sample.size == 0
+    assert reread.symbol == []
+    assert reread.fs == 250
+    assert first.sample.tolist() == [10]
+    assert second.sample.tolist() == [20]
+
+
 def test_merge_unknown_labels_remains_lossless(tmp_path):
     """Unknown labels keep their raw code and missing symbol for writing."""
     source = wfdb.read_annotations("sample-data/12726.wabp")

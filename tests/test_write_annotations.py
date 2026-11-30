@@ -69,6 +69,47 @@ def test_write_fs_can_be_omitted(tmp_path):
     assert wfdb.read_annotations(path).fs is None
 
 
+def test_empty_annotation_without_labels_can_be_written(tmp_path):
+    """An empty annotation file needs no event label field."""
+    source = wfdb.Annotation("source", "atr", np.array([], dtype=np.int64))
+    output = tmp_path / "empty.atr"
+    wfdb.write_annotations(output, source)
+
+    assert output.read_bytes() == b"\x00\x00"
+    reread = wfdb.read_annotations(output)
+    assert reread.sample.size == 0
+    assert reread.fs is None
+    assert source.record_name == "source"
+
+
+def test_empty_annotation_preserves_custom_labels(tmp_path):
+    """An empty file can still carry sampling rate and label definitions."""
+    source = wfdb.Annotation(
+        "source",
+        "atr",
+        np.array([], dtype=np.int64),
+        custom_labels=[(42, "X", "Custom event")],
+        fs=250,
+    )
+    output = tmp_path / "empty.atr"
+    source.write(output)
+    reread = wfdb.read_annotations(output)
+
+    assert reread.sample.size == 0
+    assert reread.fs == 250
+    assert reread.custom_labels.loc[42, "symbol"] == "X"
+    assert source.custom_labels == [(42, "X", "Custom event")]
+
+
+def test_empty_annotation_rejects_nonempty_event_fields(tmp_path):
+    """The empty-file path does not discard inconsistent event data."""
+    source = wfdb.Annotation(
+        "source", "atr", np.array([], dtype=np.int64), symbol=["N"]
+    )
+    with pytest.raises(ValueError, match="lengths of the 'sample' and 'symbol'"):
+        source.write(tmp_path / "empty.atr")
+
+
 def test_digit_prefixed_annotator_round_trip(tmp_path):
     """The writer accepts digit-prefixed annotators already accepted by reads."""
     source = wfdb.read_annotations("sample-data/100.atr", stop=3600)
