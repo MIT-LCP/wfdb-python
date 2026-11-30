@@ -4,6 +4,7 @@ import numpy as np
 from scipy import signal
 
 from wfdb.io.record import Record
+from wfdb.processing._api_aliases import keyword_alias
 from wfdb.processing.basic import get_filter_gain, normalize
 from wfdb.processing.peaks import find_local_peaks
 
@@ -47,11 +48,16 @@ class XQRS:
     ----------
     sig : 1d ndarray
         The input ECG signal to apply the QRS detection on.
+        The constructor also accepts this as ``signal``.
+    signal : 1d ndarray
+        Readable alias for ``sig``; both names refer to the same input array.
     fs : int, float
         The sampling frequency of the input signal.
     conf : XQRS.Conf object, optional
         The configuration object specifying signal configuration
         parameters. See the docstring of the XQRS.Conf class.
+    qrs_indices : ndarray
+        Detected QRS locations after ``detect`` runs. Alias for ``qrs_inds``.
 
     Examples
     --------
@@ -60,13 +66,14 @@ class XQRS:
 
     >>> sig, fields = wfdb.rdsamp('100', pn_dir='mitdb', channels=[0],
     ...                          sampto=10000)
-    >>> xqrs = processing.XQRS(sig=sig[:,0], fs=fields['fs'])
+    >>> xqrs = processing.XQRS(signal=sig[:,0], fs=fields['fs'])
     >>> xqrs.detect(verbose=False)
 
-    >>> wfdb.plot_items(signal=sig, ann_samp=[xqrs.qrs_inds])
+    >>> wfdb.plot_items(signal=sig, ann_samp=[xqrs.qrs_indices])
 
     """
 
+    @keyword_alias("sig", "signal")
     def __init__(self, sig, fs, conf=None):
         if sig.ndim != 1:
             raise ValueError("sig must be a 1d numpy array")
@@ -75,6 +82,24 @@ class XQRS:
         self.sig_len = len(sig)
         self.conf = conf or XQRS.Conf()
         self._set_conf()
+
+    @property
+    def qrs_indices(self):
+        """Return detected QRS indices, also available as ``qrs_inds``."""
+        return self.qrs_inds
+
+    @qrs_indices.setter
+    def qrs_indices(self, value):
+        self.qrs_inds = value
+
+    @property
+    def signal(self):
+        """Return the input ECG array, also available as ``sig``."""
+        return self.sig
+
+    @signal.setter
+    def signal(self, value):
+        self.sig = value
 
     class Conf:
         """Initial signal configuration object for this QRS detector.
@@ -726,6 +751,7 @@ class XQRS:
         self._run_detection()
 
 
+@keyword_alias("sig", "signal")
 def xqrs_detect(sig, fs, sampfrom=0, sampto="end", conf=None, learn=True, verbose=True):
     """Run the 'xqrs' QRS detection algorithm on a signal.
 
@@ -733,8 +759,9 @@ def xqrs_detect(sig, fs, sampfrom=0, sampto="end", conf=None, learn=True, verbos
 
     Parameters
     ----------
-    sig : ndarray
-        The input ECG signal to apply the QRS detection on.
+    signal : ndarray
+        The input ECG signal to apply the QRS detection on. ``sig`` remains
+        an alias.
     fs : int, float
         The sampling frequency of the input signal.
     sampfrom : int, optional
@@ -756,7 +783,7 @@ def xqrs_detect(sig, fs, sampfrom=0, sampto="end", conf=None, learn=True, verbos
 
     Returns
     -------
-    qrs_inds : ndarray
+    qrs_indices : ndarray
         The indices of the detected QRS complexes.
 
     Examples
@@ -766,13 +793,13 @@ def xqrs_detect(sig, fs, sampfrom=0, sampto="end", conf=None, learn=True, verbos
 
     >>> sig, fields = wfdb.rdsamp('100', pn_dir='mitdb', channels=[0],
     ...                          sampto=10000)
-    >>> qrs_inds = processing.xqrs_detect(sig=sig[:,0], fs=fields['fs'],
-    ...                                   verbose=False)
+    >>> qrs_indices = processing.xqrs_detect(signal=sig[:,0], fs=fields['fs'],
+    ...                                      verbose=False)
 
     """
-    xqrs = XQRS(sig=sig, fs=fs, conf=conf)
+    xqrs = XQRS(signal=sig, fs=fs, conf=conf)
     xqrs.detect(sampfrom=sampfrom, sampto=sampto, learn=learn, verbose=verbose)
-    return xqrs.qrs_inds
+    return xqrs.qrs_indices
 
 
 def time_to_sample_number(seconds, frequency):
@@ -1706,6 +1733,8 @@ class GQRS:
             p = p.next_peak
 
 
+@keyword_alias("sig", "signal")
+@keyword_alias("d_sig", "digital_signal")
 def gqrs_detect(
     sig=None,
     fs=None,
@@ -1733,21 +1762,22 @@ def gqrs_detect(
 
     Parameters
     ----------
-    sig : 1d numpy array, optional
+    signal : 1d numpy array, optional
         The input physical signal. The detection algorithm which replicates
         the original, works using digital samples, and this physical option is
         provided as a convenient interface. If this is the specified input
         signal, automatic adc is performed using 24 bit precision, to obtain
         the `d_sig`, `adc_gain`, and `adc_zero` parameters. There may be minor
         differences in detection results (ie. an occasional 1 sample
-        difference) between using `sig` and `d_sig`. To replicate the exact
+        difference) between using `signal` and `d_sig`. To replicate the exact
         output of the original GQRS algorithm, use the `d_sig` argument
-        instead.
+        instead. ``sig`` remains an alias for ``signal``.
     fs : int, float, optional
         The sampling frequency of the signal.
-    d_sig : 1d numpy array, optional
+    digital_signal : 1d numpy array, optional
         The input digital signal. If this is the specified input signal rather
-        than `sig`, the `adc_gain` and `adc_zero` parameters must be specified.
+        than `signal`, the `adc_gain` and `adc_zero` parameters must be specified.
+        ``d_sig`` remains an alias.
     adc_gain : int, float, optional
         The analogue to digital gain of the signal (the number of adus per
         physical unit).
@@ -1848,12 +1878,15 @@ def gqrs_detect(
     >>> # Detect using a physical input signal
     >>> record = wfdb.rdrecord('100', pn_dir='mitdb', channels=[0],
     ...                        sampto=10000)
-    >>> qrs_locs = processing.gqrs_detect(record.p_signal[:,0], fs=record.fs)
+    >>> qrs_locs = processing.gqrs_detect(
+    ...     signal=record.p_signal[:,0], fs=record.fs
+    ... )
 
     >>> # Detect using a digital input signal
     >>> record_2 = wfdb.rdrecord('100', pn_dir='mitdb', channels=[0],
     ...                          sampto=10000, physical=False)
-    >>> qrs_locs_2 = processing.gqrs_detect(d_sig=record_2.d_signal[:,0],
+    >>> qrs_locs_2 = processing.gqrs_detect(
+    ...                                     digital_signal=record_2.d_signal[:,0],
     ...                                     fs=record_2.fs,
     ...                                     adc_gain=record_2.adc_gain[0],
     ...                                     adc_zero=record_2.adc_zero[0])

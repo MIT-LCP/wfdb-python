@@ -4,8 +4,11 @@ import numpy as np
 
 from wfdb.io import download
 from wfdb.io.annotation import is_qrs, rdann, wrann
+from wfdb.processing._api_aliases import keyword_alias
 
 
+@keyword_alias("sig_len", "n_samples")
+@keyword_alias("qrs_inds", "qrs_indices")
 def compute_hr(sig_len, qrs_inds, fs):
     """Compute instantaneous heart rate from peak indices.
 
@@ -15,10 +18,12 @@ def compute_hr(sig_len, qrs_inds, fs):
 
     Parameters
     ----------
-    sig_len : int
-        The length of the corresponding signal.
-    qrs_inds : ndarray
-        The QRS index locations, in strictly increasing order.
+    n_samples : int
+        The length of the one-dimensional heart-rate result. ``sig_len``
+        remains an alias.
+    qrs_indices : ndarray
+        The QRS index locations, in strictly increasing order. ``qrs_inds``
+        remains an alias.
     fs : int, float
         The corresponding signal's sampling frequency.
 
@@ -63,6 +68,7 @@ def compute_hr(sig_len, qrs_inds, fs):
     return heart_rate
 
 
+@keyword_alias("qrs_locs", "qrs_locations")
 def calc_rr(
     qrs_locs,
     fs=None,
@@ -75,8 +81,8 @@ def calc_rr(
 
     Parameters
     ----------
-    qrs_locs : ndarray
-        1d array of QRS locations.
+    qrs_locations : ndarray
+        1d array of QRS locations. ``qrs_locs`` remains an alias.
     fs : float, optional
         Sampling frequency of the original signal. Needed if
         `qrs_units` does not match `rr_units`.
@@ -87,7 +93,7 @@ def calc_rr(
         The maximum allowed R-R interval. Values above this are excluded
         from the returned R-R intervals. Units are in `rr_units`.
     qrs_units : str, optional
-        The time unit of `qrs_locs`. Must be one of: 'samples',
+        The time unit of `qrs_locations`. Must be one of: 'samples',
         'seconds'.
     rr_units : str, optional
         The desired time unit of the returned R-R intervals in. Must be

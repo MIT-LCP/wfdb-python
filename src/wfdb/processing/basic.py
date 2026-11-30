@@ -3,6 +3,7 @@ import pandas as pd
 from scipy import signal
 
 from wfdb.io.annotation import Annotation
+from wfdb.processing._api_aliases import keyword_alias
 
 
 def resample_ann(ann_sample, fs, fs_target):
@@ -165,6 +166,7 @@ def resample_multichan(xs, ann, fs, fs_target, resamp_ann_chan=0):
     return np.column_stack(lx), resampled_ann
 
 
+@keyword_alias("sig", "signal")
 def normalize_bound(sig, lb=0, ub=1):
     """Normalize a signal between the lower and upper bound.
 
@@ -175,8 +177,8 @@ def normalize_bound(sig, lb=0, ub=1):
 
     Parameters
     ----------
-    sig : ndarray
-        Original signal to be normalized.
+    signal : ndarray
+        Original signal to be normalized. ``sig`` remains an alias.
     lb : int, float, optional
         Lower bound.
     ub : int, float, optional
@@ -216,13 +218,14 @@ def normalize_bound(sig, lb=0, ub=1):
     return np.clip(result, min(lb, ub), max(lb, ub))
 
 
+@keyword_alias("sig", "signal")
 def smooth(sig, window_size):
     """Apply a uniform moving average filter to a signal.
 
     Parameters
     ----------
-    sig : ndarray
-        The signal to smooth.
+    signal : ndarray
+        The signal to smooth. ``sig`` remains an alias.
     window_size : int
         The width of the moving average filter.
 
