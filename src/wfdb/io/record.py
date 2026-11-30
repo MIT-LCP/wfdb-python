@@ -3051,7 +3051,7 @@ def read_record(
     *,
     start: int = 0,
     stop: int | None = None,
-    channels: list[int] | None = None,
+    channels: "Sequence[int] | np.ndarray | None" = None,
     kind: str = "physical",
     layout: str = "uniform",
     pn_dir: str | None = None,
@@ -3059,8 +3059,7 @@ def read_record(
     ignore_skew: bool = False,
     resolution: int = 64,
     force_channels: bool = True,
-    channel_names: list[str] | None = None,
-    warn_empty: bool | None = None,
+    channel_names: "Sequence[str] | np.ndarray | None" = None,
     missing_channels: str = "error",
 ):
     """Read a WFDB record with explicit source, signal, and segment options.
@@ -3077,7 +3076,7 @@ def read_record(
         ``physionet://`` URI, or local ``.wfdb`` archive path.
     start, stop : int, optional
         First and exclusive final sample frame to read.
-    channels : list of int, optional
+    channels : sequence of int or 1D ndarray, optional
         Channel indices to read. Cannot be combined with ``channel_names``.
     kind : {"physical", "digital"}, optional
         Load physical values into ``p_signal`` or ``e_p_signal``, or digital
@@ -3099,11 +3098,8 @@ def read_record(
     force_channels : bool, optional
         Retain requested channels in variable-layout multi-segment records
         even when no selected segment contains them.
-    channel_names : list of str, optional
+    channel_names : sequence of str or 1D ndarray, optional
         Channel names to read. Cannot be combined with ``channels``.
-    warn_empty : bool, optional
-        Deprecated. Empty or unknown channel-name selections now raise an
-        error in this reader. Explicit use emits ``DeprecationWarning``.
     missing_channels : {"error", "ignore"}, optional
         What to do when a requested channel name is absent from the source
         header. By default, raise ``ValueError`` and list missing names.
@@ -3125,31 +3121,35 @@ def read_record(
         raise ValueError("channels and channel_names cannot be combined")
     if missing_channels not in ("error", "ignore"):
         raise ValueError("missing_channels must be 'error' or 'ignore'")
-    if warn_empty is not None:
-        warnings.warn(
-            "warn_empty is deprecated for read_record and read_signal_values; "
-            "empty or unknown channel-name selections raise an error",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-    if channel_names is not None and (
-        not isinstance(channel_names, (list, tuple))
-        or not channel_names
-        or any(not isinstance(name, str) for name in channel_names)
-    ):
-        raise TypeError("channel_names must be a non-empty list of strings")
-    if channel_names is not None and len(set(channel_names)) != len(channel_names):
-        raise ValueError("channel_names must not contain duplicates")
-    if channels is not None:
-        if not isinstance(channels, (list, tuple)) or any(
-            isinstance(channel, bool) or not hasattr(channel, "__index__")
-            for channel in channels
+    if channel_names is not None:
+        if (
+            not isinstance(channel_names, (Sequence, np.ndarray))
+            or isinstance(channel_names, (str, bytes))
+            or (isinstance(channel_names, np.ndarray) and channel_names.ndim != 1)
+            or any(not isinstance(name, str) for name in channel_names)
         ):
-            raise TypeError("channels must be a list of integer indices")
-        if not channels:
+            raise TypeError("channel_names must be a sequence of strings")
+        if len(channel_names) == 0:
+            raise ValueError("channel_names must not be empty")
+        if len(set(channel_names)) != len(channel_names):
+            raise ValueError("channel_names must not contain duplicates")
+        channel_names = list(channel_names)
+    if channels is not None:
+        if (
+            not isinstance(channels, (Sequence, np.ndarray))
+            or isinstance(channels, (str, bytes))
+            or (isinstance(channels, np.ndarray) and channels.ndim != 1)
+            or any(
+                isinstance(channel, bool) or not hasattr(channel, "__index__")
+                for channel in channels
+            )
+        ):
+            raise TypeError("channels must be a sequence of integer indices")
+        if len(channels) == 0:
             raise ValueError("channels must not be empty")
         if len(set(operator.index(channel) for channel in channels)) != len(channels):
             raise ValueError("channels must not contain duplicates")
+        channels = [operator.index(channel) for channel in channels]
     path = _normalize_header_filename(path)
     try:
         return _read_record_with_channel_policy(
@@ -3165,7 +3165,7 @@ def read_record(
             return_res=resolution,
             force_channels=force_channels,
             channel_names=channel_names,
-            warn_empty=False if warn_empty is None else warn_empty,
+            warn_empty=False,
             missing_channels=missing_channels,
         )
     except (TypeError, ValueError) as error:
@@ -3217,7 +3217,6 @@ def read_signal_values(
     resolution=64,
     force_channels=True,
     channel_names=None,
-    warn_empty=None,
     missing_channels="error",
 ):
     """Read one explicit signal representation and its logical metadata.
@@ -3250,9 +3249,6 @@ def read_signal_values(
         Retain requested channels in variable-layout multi-segment records.
     channel_names : list of str, optional
         Channel names to read. Cannot be combined with ``channels``.
-    warn_empty : bool, optional
-        Deprecated. Explicit use emits ``DeprecationWarning``; empty or
-        unknown channel-name selections now raise an error.
     missing_channels : {"error", "ignore"}, optional
         Raise for unknown channel names by default. Use ``"ignore"`` to skip
         them, as ``rdrecord`` does.
@@ -3278,7 +3274,6 @@ def read_signal_values(
         resolution=resolution,
         force_channels=force_channels,
         channel_names=channel_names,
-        warn_empty=warn_empty,
         missing_channels=missing_channels,
     )
     return _from_record(record, kind, layout == "expanded")

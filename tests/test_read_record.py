@@ -198,6 +198,7 @@ def test_missing_channel_policy_is_validated_before_reading():
             "channel_names must not contain duplicates",
         ),
         ({"channel_names": "V5"}, "channel_names must be"),
+        ({"channel_names": []}, "channel_names must not be empty"),
     ],
 )
 def test_invalid_channel_selection_has_clear_error(reader, selection, message):
@@ -238,11 +239,32 @@ def test_legacy_reader_still_skips_unknown_names():
 
 
 @pytest.mark.parametrize("reader", [wfdb.read_record, wfdb.read_signal_values])
-def test_explicit_warn_empty_is_deprecated(reader):
-    """Older calls keep working while pointing callers to clear errors."""
+def test_warn_empty_is_removed_from_new_readers(reader):
+    """The unsupported keyword has the usual Python signature error."""
     extra = {"layout": "uniform"} if reader is wfdb.read_signal_values else {}
-    with pytest.warns(DeprecationWarning, match="warn_empty"):
+    with pytest.raises(TypeError, match="unexpected keyword argument 'warn_empty'"):
         reader("sample-data/100", stop=2, warn_empty=False, **extra)
+
+
+@pytest.mark.parametrize("reader", [wfdb.read_record, wfdb.read_signal_values])
+@pytest.mark.parametrize(
+    "selection",
+    [
+        {"channels": range(2)},
+        {"channels": np.array([0, 1])},
+        {"channel_names": np.array(["MLII", "V5"])},
+    ],
+)
+def test_channel_selection_accepts_sequences_and_numpy_arrays(reader, selection):
+    """Modern readers accept common array-like channel selectors."""
+    extra = {"layout": "uniform"} if reader is wfdb.read_signal_values else {}
+    selected = reader("sample-data/100", stop=2, **selection, **extra)
+    names = (
+        [signal.name for signal in selected.metadata.signals]
+        if extra
+        else selected.sig_name
+    )
+    assert names == ["MLII", "V5"]
 
 
 def test_memory_uri_source(tmp_path):
@@ -311,23 +333,21 @@ def test_all_arguments_forward_to_reader(monkeypatch):
         return result
 
     monkeypatch.setattr(record_module, "_read_record_with_channel_policy", fake_reader)
-    with pytest.warns(DeprecationWarning, match="warn_empty"):
-        actual = wfdb.read_record(
-            "100",
-            start=1,
-            stop=3,
-            channels=None,
-            kind="digital",
-            layout="expanded",
-            pn_dir="demo/1.0",
-            combine_segments=False,
-            ignore_skew=True,
-            resolution=32,
-            force_channels=False,
-            channel_names=["ECG"],
-            warn_empty=True,
-            missing_channels="ignore",
-        )
+    actual = wfdb.read_record(
+        "100",
+        start=1,
+        stop=3,
+        channels=None,
+        kind="digital",
+        layout="expanded",
+        pn_dir="demo/1.0",
+        combine_segments=False,
+        ignore_skew=True,
+        resolution=32,
+        force_channels=False,
+        channel_names=["ECG"],
+        missing_channels="ignore",
+    )
 
     assert actual is result
     assert calls == [
@@ -346,7 +366,7 @@ def test_all_arguments_forward_to_reader(monkeypatch):
                 "return_res": 32,
                 "force_channels": False,
                 "channel_names": ["ECG"],
-                "warn_empty": True,
+                "warn_empty": False,
                 "missing_channels": "ignore",
             },
         )
