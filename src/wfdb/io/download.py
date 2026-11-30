@@ -3,6 +3,7 @@ import multiprocessing.dummy
 import os
 import posixpath
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import fsspec
 import numpy as np
@@ -292,6 +293,22 @@ def get_version(pn_dir):
     return _latest_version(pn_dir.split("/")[0])
 
 
+def _versioned_database_dir(database, version=None):
+    """Insert a database version between its slug and optional subdirectory."""
+    if not isinstance(database, str):
+        raise TypeError("database must be a string")
+    parts = database.strip("/").split("/")
+    if not parts[0] or any(part in ("", ".", "..") for part in parts):
+        raise ValueError("database must be a slug with an optional subdirectory")
+    if version is None:
+        version = get_version(parts[0])
+    elif not isinstance(version, str):
+        raise TypeError("version must be a string or None")
+    elif not version or "/" in version or version in (".", ".."):
+        raise ValueError("version must be one directory name")
+    return posixpath.join(parts[0], version, *parts[1:])
+
+
 # How many times to try looking up a version, if PhysioNet is unavailable
 VERSION_ATTEMPTS = 3
 
@@ -364,6 +381,66 @@ def get_record_list(db_dir, records="all"):
         record_list = records
 
     return record_list
+
+
+def list_records(database: str, *, version: str | None = None) -> list[str]:
+    """List WFDB records in a PhysioNet database, including nested records.
+
+    Parameters
+    ----------
+    database : str
+        PhysioNet database slug, optionally followed by a subdirectory
+        containing a ``RECORDS`` file.
+    version : str, optional
+        Database version. If None, use the latest version.
+
+    Returns
+    -------
+    list of str
+        Record names relative to the selected database directory. Folder
+        entries in ``RECORDS`` are expanded recursively.
+
+    Notes
+    -----
+    This lists WFDB records, not all files in a PhysioNet project. Use the
+    ``physionet`` package for general project discovery.
+    Nested databases may have many ``RECORDS`` files, so listing all records
+    can take a long time and make many requests. Sibling folders are read
+    concurrently with at most eight requests at a time.
+
+    """
+    root = _versioned_database_dir(database, version)
+    names = []
+
+    def collect(directory, prefix, entries):
+        # Keep at most one batch of sibling requests pending at each level.
+        # Iterating in the original order keeps the result deterministic.
+        for offset in range(0, len(entries), 8):
+            batch = entries[offset : offset + 8]
+            folders = {}
+            for index, name in enumerate(batch):
+                if name.endswith("/"):
+                    folder = name.rstrip("/")
+                    if not folder or any(
+                        part in ("", ".", "..") for part in folder.split("/")
+                    ):
+                        raise ValueError(f"Invalid RECORDS folder entry: {name!r}")
+                    child = posixpath.join(directory, folder)
+                    folders[index] = (
+                        folder,
+                        child,
+                        pool.submit(get_record_list, child),
+                    )
+            for index, name in enumerate(batch):
+                if index in folders:
+                    folder, child, future = folders[index]
+                    collect(child, posixpath.join(prefix, folder), future.result())
+                else:
+                    names.append(posixpath.join(prefix, name))
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        collect(root, "", get_record_list(root))
+    return names
 
 
 def get_annotators(db_dir, annotators):
@@ -450,7 +527,7 @@ def _project_files(db_dir):
     return {path[len(prefix) :] for path in fs.find(db_dir) if path.startswith(prefix)}
 
 
-def _download_files(db_dir, dl_dir, files, keep_subdirs, overwrite):
+def _download_files(db_dir, dl_dir, files, keep_subdirs, overwrite, verbose=True):
     """Download files from a PhysioNet database with the physionet package.
 
     Each file is checked against the database's checksum list. A file that is
@@ -471,6 +548,8 @@ def _download_files(db_dir, dl_dir, files, keep_subdirs, overwrite):
         (True), or all in `dl_dir` (False).
     overwrite : bool
         Whether to download files again even if they are already saved.
+    verbose : bool, optional
+        Print when the destination directory is created.
 
     Returns
     -------
@@ -487,7 +566,8 @@ def _download_files(db_dir, dl_dir, files, keep_subdirs, overwrite):
 
     if not os.path.isdir(dl_dir):
         os.makedirs(dl_dir)
-        print("Created local base download directory: %s" % dl_dir)
+        if verbose:
+            print("Created local base download directory: %s" % dl_dir)
     # Two files at a time, as before, to avoid overloading the server. With
     # overwrite, physionet replaces each saved file only after checking every
     # requested file and destination, and once the new copy is complete.
@@ -503,7 +583,7 @@ def _download_files(db_dir, dl_dir, files, keep_subdirs, overwrite):
     )
 
 
-def make_local_dirs(dl_dir, dl_inputs, keep_subdirs):
+def make_local_dirs(dl_dir, dl_inputs, keep_subdirs, verbose=True):
     """Make any required local directories to prepare for downloading.
 
     Parameters
@@ -516,6 +596,8 @@ def make_local_dirs(dl_dir, dl_inputs, keep_subdirs):
         Whether to keep the relative subdirectories of downloaded files as they
         are organized in PhysioNet (True), or to download all files into the
         same base directory (False).
+    verbose : bool, optional
+        Print when the destination directory is created.
 
     Returns
     -------
@@ -525,7 +607,8 @@ def make_local_dirs(dl_dir, dl_inputs, keep_subdirs):
     # Make the local download dir if it doesn't exist
     if not os.path.isdir(dl_dir):
         os.makedirs(dl_dir)
-        print("Created local base download directory: %s" % dl_dir)
+        if verbose:
+            print("Created local base download directory: %s" % dl_dir)
     # Create all required local subdirectories
     # This must be out of dl_pn_file to
     # avoid clash in multiprocessing
@@ -548,14 +631,16 @@ def dl_pn_file(inputs):
     inputs : list
         All of the required information needed to download a file
         from Physionet:
-        [basefile, subdir, db, dl_dir, keep_subdirs, overwrite].
+        [basefile, subdir, db, dl_dir, keep_subdirs, overwrite, verbose].
+        The optional final value defaults to True for legacy callers.
 
     Returns
     -------
     N/A
 
     """
-    basefile, subdir, db, dl_dir, keep_subdirs, overwrite = inputs
+    basefile, subdir, db, dl_dir, keep_subdirs, overwrite = inputs[:6]
+    verbose = inputs[6] if len(inputs) > 6 else True
 
     # Full url of file
     url = posixpath.join(config.db_index_url, db, subdir, basefile)
@@ -580,14 +665,16 @@ def dl_pn_file(inputs):
                 remote_file_size = f.seek(0, os.SEEK_END)
                 # Local file is smaller than it should be. Append it.
                 if local_file_size < remote_file_size:
-                    print(
-                        "Detected partially downloaded file: %s Appending file..."
-                        % local_file
-                    )
+                    if verbose:
+                        print(
+                            "Detected partially downloaded file: %s Appending file..."
+                            % local_file
+                        )
                     f.seek(local_file_size, os.SEEK_SET)
                     with open(local_file, "ba") as writefile:
                         writefile.write(f.read())
-                    print("Done appending.")
+                    if verbose:
+                        print("Done appending.")
                 # Local file is larger than it should be. Redownload.
                 elif local_file_size > remote_file_size:
                     dl_full_file(url, local_file)

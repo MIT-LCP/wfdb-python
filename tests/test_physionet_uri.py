@@ -380,6 +380,172 @@ def test_dl_database_downloads_with_physionet(demo_database, tmp_path):
     assert files == {name: name for name in expected}
 
 
+@pytest.mark.parametrize("records", ["100", ("100",)])
+def test_download_records_selects_wfdb_files(demo_database, tmp_path, capsys, records):
+    """The readable name keeps WFDB record selection and PhysioNet transfer."""
+    out = tmp_path / "out"
+
+    saved = wfdb.download_records(
+        "demo", out, version="1.0", records=records, annotators="atr"
+    )
+
+    [(args, kwargs)] = demo_database
+    assert args == ("demo", "1.0")
+    assert kwargs["output_dir"] == str(out)
+    assert kwargs["files"] == {
+        "100.hea": "100.hea",
+        "100.dat": "100.dat",
+        "100.atr": "100.atr",
+    }
+    assert saved == [out / "100.hea", out / "100.dat", out / "100.atr"]
+    assert capsys.readouterr().out == ""
+
+
+def test_list_records_reads_records_file(demo_database):
+    """The readable name returns records from the selected RECORDS file."""
+    assert wfdb.list_records("demo") == ["100", "041s"]
+    assert wfdb.io.list_records("demo/sub", version="1.0") == ["200"]
+
+
+@pytest.mark.parametrize("version", [None, "1.0"])
+def test_download_and_list_records_share_database_path(
+    demo_database, tmp_path, version
+):
+    """A versioned subfolder identifies the same records in both functions."""
+    database = "demo/sub"
+    assert wfdb.list_records(database, version=version) == ["200"]
+
+    saved = wfdb.download_records(
+        database, tmp_path / "out", version=version, records="200", annotators=[]
+    )
+
+    [(args, kwargs)] = demo_database
+    assert args == ("demo", "1.0")
+    assert kwargs["files"] == {
+        "sub/200.hea": "200.hea",
+        "sub/200.dat": "200.dat",
+    }
+    assert saved == [tmp_path / "out/200.hea", tmp_path / "out/200.dat"]
+
+
+def test_download_records_all_sentinels_and_annotation_selection(
+    demo_database, tmp_path
+):
+    """Callers can explicitly select all records and annotations."""
+    wfdb.download_records("demo", tmp_path / "out", records="all", annotators="all")
+
+    [(args, kwargs)] = demo_database
+    assert args == ("demo", "1.0")
+    assert "100.hea" in kwargs["files"]
+    assert "041s.hea" in kwargs["files"]
+    assert "100.atr" in kwargs["files"]
+
+
+def test_download_records_defaults_to_no_annotations(demo_database, tmp_path):
+    """The new record downloader does not fetch annotations unless requested."""
+    wfdb.download_records("demo", tmp_path / "out", records="100")
+
+    [(_, kwargs)] = demo_database
+    assert kwargs["files"] == {"100.hea": "100.hea", "100.dat": "100.dat"}
+
+
+def test_list_and_download_records_expand_nested_folders(
+    demo_database, physionet_cache, tmp_path
+):
+    """Nested RECORDS folders become concrete record paths in both APIs."""
+    project = physionet_cache / "physionet.org" / "demo" / "1.0"
+    (project / "sub" / "RECORDS").write_text("200\ndeep/\n")
+    (project / "sub" / "deep").mkdir()
+    (project / "sub" / "deep" / "RECORDS").write_text("300\n")
+    (project / "sub" / "deep" / "300.hea").write_text(
+        "300 1 360 10\n300.dat 16 200 16 0 0 0 0 ECG\n"
+    )
+
+    assert wfdb.list_records("demo/sub", version="1.0") == ["200", "deep/300"]
+    saved = wfdb.download_records("demo/sub", tmp_path / "out", version="1.0")
+
+    [(_, kwargs)] = demo_database
+    assert kwargs["files"] == {
+        "sub/200.hea": "200.hea",
+        "sub/200.dat": "200.dat",
+        "sub/deep/300.hea": "deep/300.hea",
+        "sub/deep/300.dat": "deep/300.dat",
+    }
+    assert saved == [
+        tmp_path / "out/200.hea",
+        tmp_path / "out/200.dat",
+        tmp_path / "out/deep/300.hea",
+        tmp_path / "out/deep/300.dat",
+    ]
+
+    folder_saved = wfdb.download_records(
+        "demo", tmp_path / "folder", version="1.0", records=["sub/"]
+    )
+    assert demo_database[1][1]["files"] == {
+        "sub/200.hea": "sub/200.hea",
+        "sub/200.dat": "sub/200.dat",
+        "sub/deep/300.hea": "sub/deep/300.hea",
+        "sub/deep/300.dat": "sub/deep/300.dat",
+    }
+    assert folder_saved == [
+        tmp_path / "folder/sub/200.hea",
+        tmp_path / "folder/sub/200.dat",
+        tmp_path / "folder/sub/deep/300.hea",
+        tmp_path / "folder/sub/deep/300.dat",
+    ]
+
+    flat_saved = wfdb.download_records(
+        "demo",
+        tmp_path / "flat",
+        version="1.0",
+        records=["sub/"],
+        keep_subdirs=False,
+    )
+    assert flat_saved == [
+        tmp_path / "flat/200.hea",
+        tmp_path / "flat/200.dat",
+        tmp_path / "flat/300.hea",
+        tmp_path / "flat/300.dat",
+    ]
+
+
+def test_list_records_reads_sibling_folders_in_order(demo_database, physionet_cache):
+    """Concurrent folder reads preserve the order of the parent listing."""
+    project = physionet_cache / "physionet.org" / "demo" / "1.0"
+    (project / "RECORDS").write_text("".join(f"part{i}/\n" for i in range(8)))
+    for index in range(8):
+        folder = project / f"part{index}"
+        folder.mkdir()
+        (folder / "RECORDS").write_text(f"record{index}\n")
+
+    assert wfdb.list_records("demo", version="1.0") == [
+        f"part{i}/record{i}" for i in range(8)
+    ]
+
+
+def test_download_records_rejects_invalid_record_selection(demo_database, tmp_path):
+    """A malformed selection cannot be interpreted as record names."""
+    with pytest.raises(TypeError, match="records must be"):
+        wfdb.download_records("demo", tmp_path / "out", records=123)
+    with pytest.raises(TypeError, match="records must be"):
+        wfdb.download_records("demo", tmp_path / "out", records=None)
+    with pytest.raises(TypeError, match="annotators must be"):
+        wfdb.download_records("demo", tmp_path / "out", records="100", annotators=123)
+    with pytest.raises(TypeError, match="annotators must be"):
+        wfdb.download_records("demo", tmp_path / "out", records=[], annotators=123)
+    assert demo_database == []
+
+
+def test_download_records_empty_selection_is_noop(demo_database, tmp_path):
+    """An empty record selection does not create a directory or download."""
+    destination = tmp_path / "out"
+
+    assert wfdb.download_records("demo", destination, records=[]) == []
+
+    assert not destination.exists()
+    assert demo_database == []
+
+
 def test_dl_database_subdirectory_and_flat_layout(demo_database, tmp_path):
     out = tmp_path / "out"
     wfdb.dl_database("demo/sub", str(out), annotators=None)

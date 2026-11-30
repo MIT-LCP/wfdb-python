@@ -10,7 +10,9 @@ import shutil
 import tempfile
 import typing
 import warnings
+from collections.abc import Sequence
 from dataclasses import replace
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -4635,6 +4637,8 @@ def dl_database(
     annotators="all",
     keep_subdirs=True,
     overwrite=False,
+    version=None,
+    verbose=True,
 ):
     """Download WFDB record (and optionally annotation) files from a PhysioNet database.
 
@@ -4673,6 +4677,10 @@ def dl_database(
         database's checksum list) is skipped, a partly downloaded file is
         completed, and any other saved file is downloaded again in its place,
         which removes the saved file if the new download fails its checksum.
+    version : str, optional
+        PhysioNet database version. If None, use the latest version.
+    verbose : bool, optional
+        Print progress messages. Defaults to True for legacy callers.
 
     Returns
     -------
@@ -4699,14 +4707,26 @@ def dl_database(
     ...                      annotators=['atr'])
 
     """
-    # Full url PhysioNet database
-    if "/" in db_dir:
-        dir_list = db_dir.split("/")
-        db_dir = posixpath.join(
-            dir_list[0], download.get_version(dir_list[0]), *dir_list[1:]
-        )
-    else:
-        db_dir = posixpath.join(db_dir, download.get_version(db_dir))
+    _download_database(
+        db_dir, dl_dir, records, annotators, keep_subdirs, overwrite, version, verbose
+    )
+
+
+def _download_database(
+    db_dir, dl_dir, records, annotators, keep_subdirs, overwrite, version, verbose
+):
+    """Select and download the files of WFDB records in a PhysioNet database.
+
+    This does the work of `dl_database` and `download_records`, with the same
+    parameters as `dl_database`.
+
+    Returns
+    -------
+    list of str
+        The selected files, relative to the database directory.
+
+    """
+    db_dir = download._versioned_database_dir(db_dir, version)
     db_url = posixpath.join(download.PN_CONTENT_URL, db_dir) + "/"
     # Check if the database is valid
     _url.openurl(db_url, check_access=True)
@@ -4724,7 +4744,8 @@ def dl_database(
     nested_records = []
 
     for rec in record_list:
-        print("Generating record list for: " + rec)
+        if verbose:
+            print("Generating record list for: " + rec)
         # May be pointing to directory
         if rec.endswith("/"):
             nested_records += [
@@ -4735,7 +4756,8 @@ def dl_database(
             nested_records.append(rec)
 
     for rec in nested_records:
-        print("Generating list of all files for: " + rec)
+        if verbose:
+            print("Generating list of all files for: " + rec)
         # If MIT format, have to figure out all associated files
         all_files.append(rec + ".hea")
         dir_name, base_rec_name = os.path.split(rec)
@@ -4779,10 +4801,14 @@ def dl_database(
                     pass
 
     if download._physionet_uri(db_dir, "") is not None:
-        print("Downloading files...")
-        download._download_files(db_dir, dl_dir, all_files, keep_subdirs, overwrite)
-        print("Finished downloading files")
-        return
+        if verbose:
+            print("Downloading files...")
+        download._download_files(
+            db_dir, dl_dir, all_files, keep_subdirs, overwrite, verbose=verbose
+        )
+        if verbose:
+            print("Finished downloading files")
+        return all_files
 
     dl_inputs = [
         (
@@ -4792,16 +4818,126 @@ def dl_database(
             dl_dir,
             keep_subdirs,
             overwrite,
+            verbose,
         )
         for file in all_files
     ]
 
     # Make any required local directories
-    download.make_local_dirs(dl_dir, dl_inputs, keep_subdirs)
+    download.make_local_dirs(dl_dir, dl_inputs, keep_subdirs, verbose=verbose)
 
-    print("Downloading files...")
+    if verbose:
+        print("Downloading files...")
     # Create multiple processes to download files.
     # Limit to 2 connections to avoid overloading the server
     with multiprocessing.dummy.Pool(processes=2) as pool:
         pool.map(download.dl_pn_file, dl_inputs)
-    print("Finished downloading files")
+    if verbose:
+        print("Finished downloading files")
+    return all_files
+
+
+def download_records(
+    database: str,
+    destination: str | os.PathLike[str],
+    *,
+    version: str | None = None,
+    records: Sequence[str] | str = "all",
+    annotators: Sequence[str] | str | None = None,
+    keep_subdirs: bool = True,
+    overwrite: bool = False,
+    verbose: bool = False,
+) -> list[Path]:
+    """Download WFDB records and annotations from a PhysioNet database.
+
+    This selects record headers, their referenced signal and segment files,
+    and requested annotation files. The ``physionet`` package performs the
+    actual downloads and checksum checks. Use ``physionet.download`` to
+    download a whole project, including files unrelated to WFDB records.
+    The legacy ``dl_database`` function remains available.
+
+    Parameters
+    ----------
+    database : str
+        PhysioNet database slug, optionally followed by a subdirectory with
+        a ``RECORDS`` file.
+    destination : str or os.PathLike
+        Local directory in which to save the selected files.
+    version : str, optional
+        Database version. If None, use the latest version.
+    records : sequence of str or str, optional
+        Record names to download. A string names one record; ``"all"``
+        selects all names in ``RECORDS``. Folder names ending in ``/`` are
+        expanded recursively. Defaults to ``"all"``.
+    annotators : sequence of str, str, or None, optional
+        Annotation extensions to download. None (the default) skips
+        annotations; ``"all"`` selects every extension in ``ANNOTATORS``.
+    keep_subdirs : bool, optional
+        Keep the database's subdirectory layout. Defaults to True.
+    overwrite : bool, optional
+        Download files again even if the saved copy matches its checksum.
+        Defaults to False.
+    verbose : bool, optional
+        Print progress messages. Defaults to False.
+
+    Returns
+    -------
+    list of pathlib.Path
+        Absolute paths of the selected files, including files that were
+        already present and checked. The list is empty if no records were
+        selected. Files appear once, in selection order.
+
+    """
+    if isinstance(records, str):
+        records = (
+            download.list_records(database, version=version)
+            if records == "all"
+            else [records]
+        )
+    elif isinstance(records, Sequence) and all(
+        isinstance(name, str) for name in records
+    ):
+        records = list(records)
+    else:
+        raise TypeError("records must be a string or sequence of strings")
+    if annotators is None:
+        pass
+    elif isinstance(annotators, str):
+        annotators = "all" if annotators == "all" else [annotators]
+    elif isinstance(annotators, Sequence) and all(
+        isinstance(name, str) for name in annotators
+    ):
+        annotators = list(annotators) or None
+    else:
+        raise TypeError("annotators must be a string or sequence of strings")
+    if not records:
+        return []
+    expanded_records = []
+    for name in records:
+        if name.endswith("/"):
+            folder = name.rstrip("/")
+            nested = download.list_records(
+                posixpath.join(database, folder), version=version
+            )
+            expanded_records.extend(posixpath.join(folder, item) for item in nested)
+        else:
+            expanded_records.append(name)
+    if not expanded_records:
+        return []
+    selected_files = _download_database(
+        database,
+        os.fspath(destination),
+        list(dict.fromkeys(expanded_records)),
+        annotators,
+        keep_subdirs,
+        overwrite,
+        version,
+        verbose,
+    )
+    output_dir = Path(destination).resolve()
+    return list(
+        dict.fromkeys(
+            output_dir / (name if keep_subdirs else posixpath.basename(name))
+            for name in selected_files
+        )
+    )
