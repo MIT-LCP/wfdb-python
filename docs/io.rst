@@ -707,7 +707,10 @@ Downloading
               get_dbs, get_record_list, set_db_index_url
 
 ``download_records`` downloads the files needed for WFDB records listed in a
-database's ``RECORDS`` file. ``list_records`` reads that file. For a whole
-PhysioNet project, including PDFs, CSVs, and other files, use
+database's ``RECORDS`` file. ``list_records`` reads that file and may return
+folder entries ending in ``/`` for nested databases. Both functions take a
+database slug with an optional subfolder and a separate ``version`` argument;
+without a version they use the latest one. For a whole PhysioNet project,
+including PDFs, CSVs, and other files, use
 ``physionet.download``. The existing ``dl_database`` and ``get_record_list``
 names remain available.

@@ -380,11 +380,11 @@ def test_dl_database_downloads_with_physionet(demo_database, tmp_path):
     assert files == {name: name for name in expected}
 
 
-def test_download_records_selects_wfdb_files(demo_database, tmp_path):
+def test_download_records_selects_wfdb_files(demo_database, tmp_path, capsys):
     """The readable name keeps WFDB record selection and PhysioNet transfer."""
     out = tmp_path / "out"
 
-    wfdb.download_records("demo", out, records=["100"], annotators=["atr"])
+    wfdb.download_records("demo", out, version="1.0", records="100", annotators="atr")
 
     [(args, kwargs)] = demo_database
     assert args == ("demo", "1.0")
@@ -394,12 +394,40 @@ def test_download_records_selects_wfdb_files(demo_database, tmp_path):
         "100.dat": "100.dat",
         "100.atr": "100.atr",
     }
+    assert capsys.readouterr().out == ""
 
 
 def test_list_records_reads_records_file(demo_database):
     """The readable name returns records from the selected RECORDS file."""
     assert wfdb.list_records("demo") == ["100", "041s"]
-    assert wfdb.io.list_records("demo/1.0/sub") == ["200"]
+    assert wfdb.io.list_records("demo/sub", version="1.0") == ["200"]
+
+
+@pytest.mark.parametrize("version", [None, "1.0"])
+def test_download_and_list_records_share_database_path(
+    demo_database, tmp_path, version
+):
+    """A versioned subfolder identifies the same records in both functions."""
+    database = "demo/sub"
+    assert wfdb.list_records(database, version=version) == ["200"]
+
+    wfdb.download_records(
+        database, tmp_path / "out", version=version, records="200", annotators=None
+    )
+
+    [(args, kwargs)] = demo_database
+    assert args == ("demo", "1.0")
+    assert kwargs["files"] == {
+        "sub/200.hea": "200.hea",
+        "sub/200.dat": "200.dat",
+    }
+
+
+def test_download_records_rejects_invalid_record_selection(demo_database, tmp_path):
+    """A malformed selection cannot be interpreted as record names."""
+    with pytest.raises(TypeError, match="records must be"):
+        wfdb.download_records("demo", tmp_path / "out", records=123)
+    assert demo_database == []
 
 
 def test_dl_database_subdirectory_and_flat_layout(demo_database, tmp_path):
