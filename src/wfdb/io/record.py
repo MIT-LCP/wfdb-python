@@ -4822,7 +4822,7 @@ def download_records(
     *,
     version: str | None = None,
     records: Sequence[str] | str = "all",
-    annotators: Sequence[str] | str = "all",
+    annotators: Sequence[str] | str | None = None,
     keep_subdirs: bool = True,
     overwrite: bool = False,
     verbose: bool = False,
@@ -4847,10 +4847,9 @@ def download_records(
     records : sequence of str or str, optional
         Record names to download. A string names one record; ``"all"``
         selects all names in ``RECORDS``. Defaults to ``"all"``.
-    annotators : sequence of str or str, optional
-        Annotation extensions to download. ``"all"`` selects all extensions
-        in ``ANNOTATORS``; an empty sequence skips annotations. Defaults to
-        ``"all"``.
+    annotators : sequence of str, str, or None, optional
+        Annotation extensions to download. None (the default) skips
+        annotations; ``"all"`` selects every extension in ``ANNOTATORS``.
     keep_subdirs : bool, optional
         Keep the database's subdirectory layout. Defaults to True.
     overwrite : bool, optional
@@ -4865,14 +4864,20 @@ def download_records(
 
     """
     if isinstance(records, str):
-        records = "all" if records == "all" else [records]
+        records = (
+            download.list_records(database, version=version)
+            if records == "all"
+            else [records]
+        )
     elif isinstance(records, Sequence) and all(
         isinstance(name, str) for name in records
     ):
         records = list(records)
     else:
         raise TypeError("records must be a string or sequence of strings")
-    if isinstance(annotators, str):
+    if annotators is None:
+        pass
+    elif isinstance(annotators, str):
         annotators = "all" if annotators == "all" else [annotators]
     elif isinstance(annotators, Sequence) and all(
         isinstance(name, str) for name in annotators
@@ -4880,6 +4885,8 @@ def download_records(
         annotators = list(annotators) or None
     else:
         raise TypeError("annotators must be a string or sequence of strings")
+    if not records:
+        return
     dl_database(
         database,
         os.fspath(destination),

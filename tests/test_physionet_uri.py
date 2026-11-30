@@ -427,7 +427,7 @@ def test_download_and_list_records_share_database_path(
 def test_download_records_all_sentinels_and_annotation_selection(
     demo_database, tmp_path
 ):
-    """The new API accepts all for records and annotators."""
+    """Callers can explicitly select all records and annotations."""
     wfdb.download_records("demo", tmp_path / "out", records="all", annotators="all")
 
     [(args, kwargs)] = demo_database
@@ -437,6 +437,38 @@ def test_download_records_all_sentinels_and_annotation_selection(
     assert "100.atr" in kwargs["files"]
 
 
+def test_download_records_defaults_to_no_annotations(demo_database, tmp_path):
+    """The new record downloader does not fetch annotations unless requested."""
+    wfdb.download_records("demo", tmp_path / "out", records="100")
+
+    [(_, kwargs)] = demo_database
+    assert kwargs["files"] == {"100.hea": "100.hea", "100.dat": "100.dat"}
+
+
+def test_list_and_download_records_expand_nested_folders(
+    demo_database, physionet_cache, tmp_path
+):
+    """Nested RECORDS folders become concrete record paths in both APIs."""
+    project = physionet_cache / "physionet.org" / "demo" / "1.0"
+    (project / "sub" / "RECORDS").write_text("200\ndeep/\n")
+    (project / "sub" / "deep").mkdir()
+    (project / "sub" / "deep" / "RECORDS").write_text("300\n")
+    (project / "sub" / "deep" / "300.hea").write_text(
+        "300 1 360 10\n300.dat 16 200 16 0 0 0 0 ECG\n"
+    )
+
+    assert wfdb.list_records("demo/sub", version="1.0") == ["200", "deep/300"]
+    wfdb.download_records("demo/sub", tmp_path / "out", version="1.0")
+
+    [(_, kwargs)] = demo_database
+    assert kwargs["files"] == {
+        "sub/200.hea": "200.hea",
+        "sub/200.dat": "200.dat",
+        "sub/deep/300.hea": "deep/300.hea",
+        "sub/deep/300.dat": "deep/300.dat",
+    }
+
+
 def test_download_records_rejects_invalid_record_selection(demo_database, tmp_path):
     """A malformed selection cannot be interpreted as record names."""
     with pytest.raises(TypeError, match="records must be"):
@@ -444,7 +476,19 @@ def test_download_records_rejects_invalid_record_selection(demo_database, tmp_pa
     with pytest.raises(TypeError, match="records must be"):
         wfdb.download_records("demo", tmp_path / "out", records=None)
     with pytest.raises(TypeError, match="annotators must be"):
-        wfdb.download_records("demo", tmp_path / "out", annotators=None)
+        wfdb.download_records("demo", tmp_path / "out", records="100", annotators=123)
+    with pytest.raises(TypeError, match="annotators must be"):
+        wfdb.download_records("demo", tmp_path / "out", records=[], annotators=123)
+    assert demo_database == []
+
+
+def test_download_records_empty_selection_is_noop(demo_database, tmp_path):
+    """An empty record selection does not create a directory or download."""
+    destination = tmp_path / "out"
+
+    assert wfdb.download_records("demo", destination, records=[]) is None
+
+    assert not destination.exists()
     assert demo_database == []
 
 

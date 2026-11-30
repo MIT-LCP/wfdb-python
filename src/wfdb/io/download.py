@@ -383,7 +383,7 @@ def get_record_list(db_dir, records="all"):
 
 
 def list_records(database: str, *, version: str | None = None) -> list[str]:
-    """List the WFDB records named by a PhysioNet database's RECORDS file.
+    """List WFDB records in a PhysioNet database, including nested records.
 
     Parameters
     ----------
@@ -396,8 +396,8 @@ def list_records(database: str, *, version: str | None = None) -> list[str]:
     Returns
     -------
     list of str
-        Names as listed in that ``RECORDS`` file. Nested database entries
-        ending in ``/`` are returned as folders, without expansion.
+        Record names relative to the selected database directory. Folder
+        entries in ``RECORDS`` are expanded recursively.
 
     Notes
     -----
@@ -405,7 +405,26 @@ def list_records(database: str, *, version: str | None = None) -> list[str]:
     ``physionet`` package for general project discovery.
 
     """
-    return get_record_list(_versioned_database_dir(database, version))
+    root = _versioned_database_dir(database, version)
+    names = []
+
+    def collect(directory, prefix):
+        for name in get_record_list(directory):
+            if name.endswith("/"):
+                folder = name.rstrip("/")
+                if not folder or any(
+                    part in ("", ".", "..") for part in folder.split("/")
+                ):
+                    raise ValueError(f"Invalid RECORDS folder entry: {name!r}")
+                collect(
+                    posixpath.join(directory, folder),
+                    posixpath.join(prefix, folder),
+                )
+            else:
+                names.append(posixpath.join(prefix, name))
+
+    collect(root, "")
+    return names
 
 
 def get_annotators(db_dir, annotators):
