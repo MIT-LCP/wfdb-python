@@ -142,10 +142,38 @@ def test_filename_needs_an_extension():
         wfdb.read_annotations("sample-data/100")
 
 
+@pytest.mark.parametrize("extension", ["hea", "dat", "mat", "csv", "edf", "wav"])
+def test_record_and_other_file_extensions_are_not_inferred(extension):
+    """A mistaken record or data filename must not be decoded as annotations."""
+    with pytest.raises(ValueError, match="non-annotation extension"):
+        wfdb.read_annotations(f"sample-data/100.{extension}")
+
+
+@pytest.mark.parametrize("annotator", ["", ".atr", "atr/qrs", "atr.qrs"])
+def test_invalid_annotator_is_rejected(annotator):
+    """The annotator is one extension, without its leading dot."""
+    with pytest.raises(ValueError, match="annotator must start with a letter"):
+        wfdb.read_annotations("sample-data/100", annotator=annotator)
+
+
+def test_mismatched_filename_and_annotator_are_rejected():
+    """Conflicting file suffixes must not silently form a new filename."""
+    with pytest.raises(ValueError, match="path ends in .atr but annotator is 'qrs'"):
+        wfdb.read_annotations("sample-data/100.atr", annotator="qrs")
+
+
+def test_numeric_data_extension_is_not_inferred():
+    """A numeric signal file suffix cannot be an inferred annotator."""
+    with pytest.raises(ValueError, match="valid annotation extension"):
+        wfdb.read_annotations("sample-data/100.16")
+
+
 def test_invalid_label_fields_use_new_name():
     """Invalid label options report the public argument name."""
-    with pytest.raises(ValueError, match="label_fields must be a list"):
+    with pytest.raises(ValueError, match="label_fields must contain only"):
         wfdb.read_annotations("sample-data/100.atr", label_fields=["unknown"])
+    with pytest.raises(TypeError, match="label_fields must be a string"):
+        wfdb.read_annotations("sample-data/100.atr", label_fields=5)
 
 
 def test_positional_options_are_rejected():
