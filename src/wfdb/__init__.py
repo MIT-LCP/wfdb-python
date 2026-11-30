@@ -1,5 +1,6 @@
 from wfdb.io.annotation import (
     Annotation,
+    merge_annotations,
     mrgann,
     rdann,
     read_annotations,
