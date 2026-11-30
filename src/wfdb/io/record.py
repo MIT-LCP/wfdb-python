@@ -242,6 +242,20 @@ def _validated_count(value, name):
     return count
 
 
+def _positive_samples_per_frame(value, channel):
+    """Return a channel's positive integer samples-per-frame value."""
+    message = f"samples_per_frame[{channel}] must be a positive integer"
+    if isinstance(value, (bool, np.bool_)):
+        raise TypeError(message)
+    try:
+        count = operator.index(value)
+    except TypeError as error:
+        raise TypeError(message) from error
+    if count < 1:
+        raise ValueError(message)
+    return count
+
+
 class BaseRecord:
     """The base WFDB class extended by the Record and MultiRecord classes.
 
@@ -1090,7 +1104,7 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
 
     @property
     def samples_per_frame(self):
-        """Return the per-channel list, also available as ``samps_per_frame``."""
+        """Return the per-channel header list as ``samps_per_frame`` does."""
         return self.samps_per_frame
 
     @samples_per_frame.setter
@@ -1098,19 +1112,8 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
         if value is not None:
             if not isinstance(value, list):
                 raise TypeError("samples_per_frame must be a list of positive integers")
-            for item in value:
-                if isinstance(item, (bool, np.bool_)):
-                    raise TypeError(
-                        "samples_per_frame must be a list of positive integers"
-                    )
-                try:
-                    count = operator.index(item)
-                except TypeError as error:
-                    raise TypeError(
-                        "samples_per_frame must be a list of positive integers"
-                    ) from error
-                if count < 1:
-                    raise ValueError("samples_per_frame values must be positive")
+            for channel, item in enumerate(value):
+                _positive_samples_per_frame(item, channel)
         self.samps_per_frame = value
 
     @property
@@ -4724,6 +4727,12 @@ def _validate_record_write_channels(
 
 def _validate_record_write_frames(record: Record, field: str, layout: str) -> None:
     """Check a declared frame count before the writer recalculates it."""
+    samples_per_frame = None
+    if layout == "expanded" and record.samps_per_frame is not None:
+        samples_per_frame = [
+            1 if item is None else _positive_samples_per_frame(item, channel)
+            for channel, item in enumerate(record.samps_per_frame)
+        ]
     if record.sig_len is None:
         return
     if isinstance(record.sig_len, (bool, np.bool_)):
@@ -4744,17 +4753,15 @@ def _validate_record_write_frames(record: Record, field: str, layout: str) -> No
             )
         return
 
-    if record.samps_per_frame is None:
+    if samples_per_frame is None:
         return  # Existing expanded-signal validation reports the missing field.
-    for channel, (array, samples_per_frame) in enumerate(
-        zip(values, record.samps_per_frame)
-    ):
-        expected = declared * (1 if samples_per_frame is None else samples_per_frame)
+    for channel, (array, factor) in enumerate(zip(values, samples_per_frame)):
+        expected = declared * factor
         if len(array) != expected:
             raise ValueError(
                 f"sig_len (n_frames) is {declared}, but {field}[{channel}] has "
                 f"{len(array)} samples; expected {expected} for "
-                f"samps_per_frame={samples_per_frame}"
+                f"samps_per_frame={record.samps_per_frame[channel]}"
             )
 
 

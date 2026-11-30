@@ -83,6 +83,12 @@ refer to the same list; the new spelling accepts ``None`` or a list of
 positive integers. A ``MultiRecord`` has no top-level samples-per-frame list:
 its segment records carry their own lists. The immutable ``SignalHeader``
 also exposes this field for each source signal.
+On a uniform read, ``samples_per_frame`` can still describe the source file's
+frame layout even though ``p_signal`` or ``d_signal`` contains one value per
+channel per frame. A uniform write stores one sample per frame for each
+channel; it leaves the original record's list unchanged. For the number of
+values currently loaded, inspect the selected signal array. Expanded writes
+check that every multiplier is positive, including after in-place list edits.
 
 .. code-block:: python
 

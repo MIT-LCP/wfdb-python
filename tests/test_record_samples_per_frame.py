@@ -94,6 +94,33 @@ def test_samples_per_frame_alias_is_checked_when_writing(tmp_path):
     assert [signal.samples_per_frame for signal in header.signals] == [1, 2, 1]
 
 
+def test_expanded_write_rejects_in_place_invalid_multiplier(tmp_path):
+    """Editing the shared list cannot bypass write-time validation."""
+    record = wfdb.read_record("sample-data/test01_00s_frame", stop=4, layout="expanded")
+    record.n_frames = None
+    record.samples_per_frame[1] = 0
+
+    with pytest.raises(
+        ValueError, match=r"samples_per_frame\[1\] must be a positive integer"
+    ):
+        record.write(tmp_path / "copy", layout="expanded")
+
+    assert not (tmp_path / "copy.hea").exists()
+
+
+def test_uniform_read_retains_source_layout_but_uniform_write_uses_one(tmp_path):
+    """The header field can differ from the loaded uniform array layout."""
+    record = wfdb.read_record("sample-data/test01_00s_frame", stop=4)
+    assert record.samples_per_frame == [1, 2, 1]
+    assert record.p_signal.shape == (4, 3)
+
+    record.write(tmp_path / "copy")
+
+    header = wfdb.read_header(tmp_path / "copy")
+    assert [signal.samples_per_frame for signal in header.signals] == [1, 1, 1]
+    assert record.samples_per_frame == [1, 2, 1]
+
+
 def test_multi_record_has_no_top_level_samples_per_frame_alias():
     """Segment metadata remains on its segment records."""
     multi = wfdb.read_record(
