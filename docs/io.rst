@@ -192,21 +192,56 @@ files that either reader accepts.
     print(read.signals.samples_per_frame)
     physical = read.to_physical()
     assert physical.signals.kind == "physical"
-    writable = read.to_legacy_record()
-    writable.record_name = "mixedsignals_copy"
-    writable.file_name = (
-        ["copy4.dat"] * 3 + ["copy2.dat"] * 2 + ["copy1.dat"]
-    )
-    writable.wrsamp(expanded=True)
 
 .. autoclass:: wfdb.io.SignalRead
     :no-index:
+    :members: to_physical, to_digital, to_legacy_record, write
 
 .. autoclass:: wfdb.io.UniformSignals
     :no-index:
 
 .. autoclass:: wfdb.io.ExpandedSignals
     :no-index:
+
+Writing a selected signal view
+------------------------------
+
+``SignalRead.write(path)`` writes the selected frames, channels, and current
+signal values to a new record stem or local ``.wfdb`` archive. It accepts the
+same writable cloud destinations as ``Record.wrsamp`` for separate WFDB files;
+cloud ``.wfdb`` archives and ``physionet://`` writes are unsupported. The
+local parent directory must already exist. The destination basename becomes
+the new record name, and the signal files are renamed while keeping their
+channel grouping. Source byte offsets are dropped because the new files do
+not need the original padding. The source ``SignalRead`` is unchanged.
+
+The round-trip promise is about the logical data. A digital read written in
+the same format retains its sample values. Physical values are subject to
+encoding precision, and a format change may recode digital missing-value
+markers. Frame count, channel names, sample frequency, and starting date and
+time come from the selected view. Missing or incompatible channel metadata
+may be normalized by the existing writer. The writer does not promise the
+same file bytes or source file layout. Flattened multi-segment data becomes
+one record. Skew that was applied during reading is not applied a second
+time; reading with ``ignore_skew=True`` preserves the stored skew instead.
+The supported writable signal formats are those of ``Record.wrsamp``: 80,
+212, 16, 24, 32, 508, 516, and 524. Other formats and invalid channel
+groupings fail through the existing writer. Writing copies the signal arrays,
+so it can use substantial memory for a large record.
+
+.. code-block:: python
+
+    from pathlib import Path
+
+    Path("output").mkdir(exist_ok=True)
+    selected = wfdb.read_signal_values(
+        "sample-data/100", layout="uniform", kind="digital", start=100, stop=200
+    )
+    selected.write("output/selected")
+    restored = wfdb.read_signal_values(
+        "output/selected", layout="uniform", kind="digital"
+    )
+    assert (restored.signals.values == selected.signals.values).all()
 
 Multi-segment reads
 -------------------

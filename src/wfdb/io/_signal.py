@@ -23,6 +23,8 @@ COMPRESSED_FMTS = ["508", "516", "524"]
 OFFSET_FMTS = ["80", "160"]
 # All WFDB dat formats - https://www.physionet.org/physiotools/wag/signal-5.htm
 DAT_FMTS = ALIGNED_FMTS + UNALIGNED_FMTS + COMPRESSED_FMTS
+# Formats that wr_dat_file can encode.
+WRITABLE_FMTS = ("80", "212", "16", "24", "32", "508", "516", "524")
 
 # Bytes required to hold each sample (including wasted space) for each
 # WFDB dat formats
@@ -2531,7 +2533,7 @@ def wr_dat_file(
     else:
         raise ValueError(
             "This library currently only supports writing the "
-            "following formats: 80, 16, 24, 32, 508, 516, 524"
+            "following formats: " + ", ".join(WRITABLE_FMTS)
         )
 
     # Byte offset in the file
