@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 
 import wfdb
+from wfdb.io import record as record_module
 
 
 def test_default_and_selected_read_match_rdrecord():
@@ -130,3 +131,70 @@ def test_invalid_representation_options_fail_early(options, message):
     """Invalid new options fail before the source is opened."""
     with pytest.raises(ValueError, match=message):
         wfdb.read_record("missing", **options)
+
+
+@pytest.mark.parametrize(
+    ("reader", "extra"),
+    [
+        (wfdb.read_record, {}),
+        (wfdb.read_signal_values, {"layout": "uniform"}),
+    ],
+)
+def test_range_errors_use_new_argument_names(reader, extra):
+    """A caller of either new reader sees start and stop in range errors."""
+    with pytest.raises(ValueError, match="stop must be greater than start"):
+        reader("missing", start=10, stop=5, **extra)
+    with pytest.raises(ValueError, match="start must be a non-negative integer"):
+        reader("missing", start=-1, **extra)
+    with pytest.raises(TypeError, match="stop must be an integer"):
+        reader("missing", stop="five", **extra)
+    with pytest.raises(ValueError, match="stop must be shorter than"):
+        reader("sample-data/100", stop=650001, **extra)
+
+
+def test_all_arguments_forward_to_legacy_reader(monkeypatch):
+    """Every new keyword reaches the matching existing reader option."""
+    calls = []
+    result = object()
+
+    def fake_rdrecord(*args, **kwargs):
+        calls.append((args, kwargs))
+        return result
+
+    monkeypatch.setattr(record_module, "rdrecord", fake_rdrecord)
+    actual = wfdb.read_record(
+        "100",
+        start=1,
+        stop=3,
+        channels=[0],
+        kind="digital",
+        layout="expanded",
+        pn_dir="demo/1.0",
+        combine_segments=False,
+        ignore_skew=True,
+        resolution=32,
+        force_channels=False,
+        channel_names=["ECG"],
+        warn_empty=True,
+    )
+
+    assert actual is result
+    assert calls == [
+        (
+            ("100",),
+            {
+                "sampfrom": 1,
+                "sampto": 3,
+                "channels": [0],
+                "physical": False,
+                "pn_dir": "demo/1.0",
+                "m2s": False,
+                "smooth_frames": False,
+                "ignore_skew": True,
+                "return_res": 32,
+                "force_channels": False,
+                "channel_names": ["ECG"],
+                "warn_empty": True,
+            },
+        )
+    ]

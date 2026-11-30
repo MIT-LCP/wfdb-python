@@ -3029,26 +3029,33 @@ def read_record(
         when a multi-segment source is combined.
 
     """
-    _check_read_signal_options(kind, layout, resolution)
-    return rdrecord(
-        path,
-        sampfrom=start,
-        sampto=stop,
-        channels=channels,
-        physical=kind == "physical",
-        pn_dir=pn_dir,
-        m2s=combine_segments,
-        smooth_frames=layout == "uniform",
-        ignore_skew=ignore_skew,
-        return_res=resolution,
-        force_channels=force_channels,
-        channel_names=channel_names,
-        warn_empty=warn_empty,
-    )
+    _check_new_read_options(kind, layout, resolution, start, stop)
+    try:
+        return rdrecord(
+            path,
+            sampfrom=start,
+            sampto=stop,
+            channels=channels,
+            physical=kind == "physical",
+            pn_dir=pn_dir,
+            m2s=combine_segments,
+            smooth_frames=layout == "uniform",
+            ignore_skew=ignore_skew,
+            return_res=resolution,
+            force_channels=force_channels,
+            channel_names=channel_names,
+            warn_empty=warn_empty,
+        )
+    except (TypeError, ValueError) as error:
+        message = str(error)
+        if message.startswith(("sampfrom ", "sampto ")):
+            message = message.replace("sampfrom", "start").replace("sampto", "stop")
+            raise type(error)(message) from error
+        raise
 
 
-def _check_read_signal_options(kind, layout, resolution):
-    """Validate signal representation options shared by the new readers."""
+def _check_new_read_options(kind, layout, resolution, start, stop):
+    """Validate representation and frame range options for new readers."""
     if kind not in ("physical", "digital"):
         raise ValueError("kind must be 'physical' or 'digital'")
     if layout not in ("uniform", "expanded"):
@@ -3057,6 +3064,17 @@ def _check_read_signal_options(kind, layout, resolution):
         raise ValueError("resolution must be 8, 16, 32, or 64")
     if kind == "physical" and resolution == 8:
         raise ValueError("resolution must be 16, 32, or 64 for physical values")
+    if not hasattr(start, "__index__"):
+        raise TypeError("start must be an integer")
+    if start < 0:
+        raise ValueError("start must be a non-negative integer")
+    if stop is not None:
+        if not hasattr(stop, "__index__"):
+            raise TypeError("stop must be an integer")
+        if stop < 0:
+            raise ValueError("stop must be a non-negative integer")
+        if stop <= start:
+            raise ValueError("stop must be greater than start")
 
 
 def read_signal_values(
@@ -3115,18 +3133,16 @@ def read_signal_values(
     """
     from wfdb.io.signal_values import _from_record
 
-    _check_read_signal_options(kind, layout, resolution)
-    record = rdrecord(
+    record = read_record(
         path,
-        sampfrom=start,
-        sampto=stop,
+        start=start,
+        stop=stop,
         channels=channels,
-        physical=kind == "physical",
+        kind=kind,
+        layout=layout,
         pn_dir=pn_dir,
-        m2s=True,
-        smooth_frames=layout == "uniform",
         ignore_skew=ignore_skew,
-        return_res=resolution,
+        resolution=resolution,
         force_channels=force_channels,
         channel_names=channel_names,
         warn_empty=warn_empty,

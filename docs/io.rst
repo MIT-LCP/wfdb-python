@@ -20,7 +20,11 @@ as ``rdrecord``. It names the selected frame range ``start`` and ``stop``
 (exclusive), uses ``kind`` and ``layout`` for the loaded signal values, and
 spells out ``combine_segments`` and ``resolution``. Its defaults match
 ``rdrecord``: physical values, uniform layout, and combined segments.
-``rdrecord`` remains available with its existing arguments and behavior.
+The uniform default is intentional: ``read_record(path)`` has the same
+values as ``rdrecord(path)``. Use ``layout="expanded"`` to keep every sample
+of a multi-frequency signal. ``read_signal_values`` instead requires an
+explicit layout. ``rdrecord`` remains available with its existing arguments
+and behavior.
 
 .. code-block:: python
 
