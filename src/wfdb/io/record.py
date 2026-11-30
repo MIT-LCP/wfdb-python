@@ -247,7 +247,11 @@ class BaseRecord:
         `s3fs`, `gcsfs`, `adlfs`). `physionet://` URIs read from PhysioNet,
         including restricted databases after `physionet login`.
     n_sig : int, optional
-        Total number of signals.
+        Declared number of signal channels. Editing it does not resize loaded
+        arrays or per-channel fields; single-segment record writers check that
+        they agree.
+    n_signals : int, optional
+        Readable alias for ``n_sig``. Both names use the same stored value.
     fs : int, float, optional
         The sampling frequency of the record.
     counter_freq : float, optional
@@ -288,11 +292,16 @@ class BaseRecord:
         sig_name=None,
         *,
         signal_names=None,
+        n_signals=None,
     ):
         if signal_names is not None:
             if sig_name is not None:
                 raise TypeError("cannot specify both sig_name and signal_names")
             sig_name = signal_names
+        if n_signals is not None:
+            if n_sig is not None:
+                raise TypeError("cannot specify both n_sig and n_signals")
+            n_sig = n_signals
 
         self.record_name = record_name
         self.n_sig = n_sig
@@ -320,6 +329,15 @@ class BaseRecord:
     @signal_names.setter
     def signal_names(self, value):
         self.sig_name = value
+
+    @property
+    def n_signals(self):
+        """Return the declared channel count, also available as ``n_sig``."""
+        return self.n_sig
+
+    @n_signals.setter
+    def n_signals(self, value):
+        self.n_sig = value
 
     def __getstate__(self):
         """Serialize records without private read provenance."""
@@ -876,7 +894,9 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
         `s3fs`, `gcsfs`, `adlfs`). `physionet://` URIs read from PhysioNet,
         including restricted databases after `physionet login`.
     n_sig : int, optional
-        Total number of signals.
+        Declared number of signal channels.
+    n_signals : int, optional
+        Readable alias for ``n_sig``.
     fs : float, optional
         The sampling frequency of the record.
     counter_freq : float, optional
@@ -979,6 +999,7 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
         source_segments=None,
         *,
         signal_names=None,
+        n_signals=None,
     ):
         # Note the lack of the 'n_seg' field. Single segment records cannot
         # have this field. Even n_seg = 1 makes the header a multi-segment
@@ -996,6 +1017,7 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
             comments=comments,
             sig_name=sig_name,
             signal_names=signal_names,
+            n_signals=n_signals,
         )
 
         self.p_signal = p_signal
@@ -1628,7 +1650,9 @@ class MultiRecord(BaseRecord, _header.MultiHeaderMixin):
         `s3fs`, `gcsfs`, `adlfs`). `physionet://` URIs read from PhysioNet,
         including restricted databases after `physionet login`.
     n_sig : int, optional
-        Total number of signals.
+        Declared number of signal channels.
+    n_signals : int, optional
+        Readable alias for ``n_sig``.
     fs : int, float, optional
         The sampling frequency of the record.
     counter_freq : float, optional
@@ -1686,6 +1710,7 @@ class MultiRecord(BaseRecord, _header.MultiHeaderMixin):
         sig_segments=None,
         *,
         signal_names=None,
+        n_signals=None,
     ):
         super().__init__(
             record_name=record_name,
@@ -1700,6 +1725,7 @@ class MultiRecord(BaseRecord, _header.MultiHeaderMixin):
             comments=comments,
             sig_name=sig_name,
             signal_names=signal_names,
+            n_signals=n_signals,
         )
 
         self.layout = layout

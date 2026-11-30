@@ -49,6 +49,14 @@ For a ``MultiRecord`` without ``sig_name``, ``signal_names`` is also ``None``;
 the channel-defining header is available through ``source_signal_header``
 after a signal read.
 
+``n_signals`` is a mutable alias for ``n_sig`` on both record classes. It is
+the declared number of channels in the current record view, including a
+header-only record. It is not recalculated when an array or channel list is
+edited. Update the count and per-channel fields together: the writers reject
+inconsistencies before writing. ``Record.metadata.n_signals`` is a snapshot
+of this declared count. Both constructors accept ``n_signals`` instead of
+``n_sig`` and reject calls that supply values for both.
+
 .. code-block:: python
 
     import wfdb
