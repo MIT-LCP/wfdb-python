@@ -1992,9 +1992,9 @@ def read_annotations(
     if annotator is not None:
         if not isinstance(annotator, str):
             raise TypeError("annotator must be a string")
-        if re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]*", annotator) is None:
+        if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", annotator) is None:
             raise ValueError(
-                "annotator must start with a letter and contain only letters, "
+                "annotator must be a non-empty extension containing only letters, "
                 "digits, underscores, or hyphens"
             )
 
@@ -2019,7 +2019,7 @@ def read_annotations(
             raise ValueError(
                 "path must include an annotation extension, or annotator must be given"
             )
-        if re.fullmatch(r"\.[A-Za-z][A-Za-z0-9_-]*", extension) is None:
+        if re.fullmatch(r"\.[A-Za-z0-9][A-Za-z0-9_-]*", extension) is None:
             raise ValueError(f"{path!r} does not have a valid annotation extension")
         if extension.lower() in {".hea", ".dat", ".mat", ".csv", ".edf", ".wav"}:
             raise ValueError(

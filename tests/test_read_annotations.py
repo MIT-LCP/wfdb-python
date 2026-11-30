@@ -87,6 +87,17 @@ def test_memory_uri_uses_full_annotation_filename():
         memory.rm(uri)
 
 
+def test_annotator_starting_with_digit(tmp_path):
+    """Numeric prefixes such as the Long-Term ST Database's 16a work."""
+    annotation_path = tmp_path / "100.16a"
+    annotation_path.write_bytes(pathlib.Path("sample-data/100.atr").read_bytes())
+    inferred = wfdb.read_annotations(annotation_path, stop=3600)
+    explicit = wfdb.read_annotations(tmp_path / "100", annotator="16a", stop=3600)
+    expected = wfdb.rdann(str(tmp_path / "100"), "16a", sampto=3600)
+    np.testing.assert_array_equal(inferred.sample, expected.sample)
+    np.testing.assert_array_equal(explicit.sample, expected.sample)
+
+
 def test_all_arguments_forward_to_rdann(monkeypatch):
     """Each public keyword maps to the matching legacy reader option."""
     calls = []
@@ -152,7 +163,7 @@ def test_record_and_other_file_extensions_are_not_inferred(extension):
 @pytest.mark.parametrize("annotator", ["", ".atr", "atr/qrs", "atr.qrs"])
 def test_invalid_annotator_is_rejected(annotator):
     """The annotator is one extension, without its leading dot."""
-    with pytest.raises(ValueError, match="annotator must start with a letter"):
+    with pytest.raises(ValueError, match="annotator must be a non-empty extension"):
         wfdb.read_annotations("sample-data/100", annotator=annotator)
 
 
@@ -160,12 +171,6 @@ def test_mismatched_filename_and_annotator_are_rejected():
     """Conflicting file suffixes must not silently form a new filename."""
     with pytest.raises(ValueError, match="path ends in .atr but annotator is 'qrs'"):
         wfdb.read_annotations("sample-data/100.atr", annotator="qrs")
-
-
-def test_numeric_data_extension_is_not_inferred():
-    """A numeric signal file suffix cannot be an inferred annotator."""
-    with pytest.raises(ValueError, match="valid annotation extension"):
-        wfdb.read_annotations("sample-data/100.16")
 
 
 def test_invalid_label_fields_use_new_name():
