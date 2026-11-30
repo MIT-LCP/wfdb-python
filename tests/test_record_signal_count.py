@@ -135,7 +135,8 @@ def test_multi_record_writer_rejects_master_count_mismatch(tmp_path, path, expec
     record = wfdb.read_record(path, stop=10, combine_segments=False)
     record.n_signals += 1
 
-    with pytest.raises(ValueError, match=expected):
+    with pytest.raises(ValueError, match=expected) as error:
         record.wrsamp(write_dir=str(tmp_path))
 
+    assert "n_sig (n_signals)" in str(error.value)
     assert not (tmp_path / f"{record.record_name}.hea").exists()

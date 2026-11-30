@@ -1895,7 +1895,7 @@ class MultiRecord(BaseRecord, _header.MultiHeaderMixin):
             layout_segment = self.segments[0] if self.segments else None
             if layout_segment is not None and layout_segment.n_sig != self.n_sig:
                 raise ValueError(
-                    "n_sig must match the layout segment's channel count "
+                    "n_sig (n_signals) must match the layout segment's channel count "
                     f"({layout_segment.n_sig})"
                 )
         else:
@@ -1903,7 +1903,7 @@ class MultiRecord(BaseRecord, _header.MultiHeaderMixin):
             for seg_num, segment in enumerate(self.segments):
                 if segment is not None and segment.n_sig != self.n_sig:
                     raise ValueError(
-                        "n_sig must match the channel count of fixed-layout "
+                        "n_sig (n_signals) must match the channel count of fixed-layout "
                         f"segment {seg_num} ({segment.n_sig})"
                     )
 
