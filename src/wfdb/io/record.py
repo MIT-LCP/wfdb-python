@@ -2920,6 +2920,83 @@ def rdrecord(
         )
 
 
+def read_signal_values(
+    path,
+    *,
+    start=0,
+    stop=None,
+    channels=None,
+    kind="physical",
+    layout="uniform",
+    pn_dir=None,
+    ignore_skew=False,
+    dtype=64,
+    force_channels=True,
+    channel_names=None,
+    warn_empty=False,
+):
+    """Read one explicit signal representation and its logical metadata.
+
+    This opt-in API uses the same file reader as ``rdrecord``. A multi-segment
+    source is combined into one returned view. The legacy ``Record`` fields
+    and reading and writing APIs remain available.
+
+    Parameters
+    ----------
+    path : str
+        Record path, cloud URI, or local ``.wfdb`` archive path.
+    start, stop : int, optional
+        First and exclusive final base frame to read.
+    channels : list of int, optional
+        Channel indices to read. ``channel_names`` takes precedence.
+    kind : {"physical", "digital"}, optional
+        Return physical floating values or digital integer values.
+    layout : {"uniform", "expanded"}, optional
+        Return one value per channel per frame, or every channel sample.
+    pn_dir : str, optional
+        PhysioNet database directory, as for ``rdrecord``.
+    ignore_skew : bool, optional
+        Ignore stored channel skew instead of aligning signal values.
+    dtype : {8, 16, 32, 64}, optional
+        Numeric resolution, as for ``rdrecord``. Physical values cannot use 8.
+    force_channels : bool, optional
+        Retain requested channels in variable-layout multi-segment records.
+    channel_names : list of str, optional
+        Channel names to read, taking precedence over ``channels``.
+    warn_empty : bool, optional
+        Warn when no requested channel is present.
+
+    Returns
+    -------
+    SignalRead
+        One ``UniformSignals`` or ``ExpandedSignals`` value and a metadata
+        snapshot of the returned selection.
+
+    """
+    from wfdb.io.signal_values import _from_record
+
+    if kind not in ("physical", "digital"):
+        raise ValueError("kind must be 'physical' or 'digital'")
+    if layout not in ("uniform", "expanded"):
+        raise ValueError("layout must be 'uniform' or 'expanded'")
+    record = rdrecord(
+        path,
+        sampfrom=start,
+        sampto=stop,
+        channels=channels,
+        physical=kind == "physical",
+        pn_dir=pn_dir,
+        m2s=True,
+        smooth_frames=layout == "uniform",
+        ignore_skew=ignore_skew,
+        return_res=dtype,
+        force_channels=force_channels,
+        channel_names=channel_names,
+        warn_empty=warn_empty,
+    )
+    return _from_record(record, kind, layout == "expanded")
+
+
 def _rdrecord(
     record_name,
     sampfrom,
