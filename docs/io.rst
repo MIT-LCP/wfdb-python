@@ -61,6 +61,20 @@ accept ``n_signals`` instead of ``n_sig`` and reject calls that supply values
 for both. The new spelling accepts non-negative integers or ``None``; the
 existing ``n_sig`` attribute retains its legacy assignment behavior.
 
+``n_frames`` is a mutable alias for ``sig_len`` on both record classes. It
+counts base sample frames in the current view, including frames in gaps of a
+multi-segment record. An expanded channel can contain several samples per
+frame, so its array length can exceed ``n_frames``. The alias does not change
+when an array is edited. Both constructors accept ``n_frames`` instead of
+``sig_len`` and reject calls that supply values for both. The new spelling
+accepts non-negative integers or ``None``; direct ``sig_len`` assignment keeps
+its legacy behavior. Each ``Record.metadata`` access snapshots the current
+frame count.
+
+``write_record`` and ``Record.write`` check a declared ``n_frames`` against
+the selected array before writing. If it is ``None``, they derive it from the
+array on a copy of the record.
+
 .. code-block:: python
 
     import wfdb
