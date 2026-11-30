@@ -3279,21 +3279,6 @@ def read_signals(
     return _from_record(record, kind, layout == "expanded")
 
 
-def read_signal_values(*args, **kwargs):
-    """Read signals using the provisional name from version 5.10.0.
-
-    Use :func:`read_signals` instead. This alias will be removed in a future
-    major release.
-
-    """
-    warnings.warn(
-        "read_signal_values is deprecated; use read_signals instead",
-        DeprecationWarning,
-        stacklevel=2,
-    )
-    return read_signals(*args, **kwargs)
-
-
 def _rdrecord(
     record_name,
     sampfrom,
