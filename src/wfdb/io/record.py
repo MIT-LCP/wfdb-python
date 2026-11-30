@@ -4639,7 +4639,6 @@ def dl_database(
     overwrite=False,
     version=None,
     verbose=True,
-    _return_files=False,
 ):
     """Download WFDB record (and optionally annotation) files from a PhysioNet database.
 
@@ -4706,6 +4705,25 @@ def dl_database(
     >>> with redirect_stdout(StringIO()):
     ...     wfdb.dl_database('mitdb', './mitdb', records=['100'],
     ...                      annotators=['atr'])
+
+    """
+    _download_database(
+        db_dir, dl_dir, records, annotators, keep_subdirs, overwrite, version, verbose
+    )
+
+
+def _download_database(
+    db_dir, dl_dir, records, annotators, keep_subdirs, overwrite, version, verbose
+):
+    """Select and download the files of WFDB records in a PhysioNet database.
+
+    This does the work of `dl_database` and `download_records`, with the same
+    parameters as `dl_database`.
+
+    Returns
+    -------
+    list of str
+        The selected files, relative to the database directory.
 
     """
     db_dir = download._versioned_database_dir(db_dir, version)
@@ -4790,7 +4808,7 @@ def dl_database(
         )
         if verbose:
             print("Finished downloading files")
-        return all_files if _return_files else None
+        return all_files
 
     dl_inputs = [
         (
@@ -4816,7 +4834,7 @@ def dl_database(
         pool.map(download.dl_pn_file, dl_inputs)
     if verbose:
         print("Finished downloading files")
-    return all_files if _return_files else None
+    return all_files
 
 
 def download_records(
@@ -4906,16 +4924,15 @@ def download_records(
             expanded_records.append(name)
     if not expanded_records:
         return []
-    selected_files = dl_database(
+    selected_files = _download_database(
         database,
         os.fspath(destination),
-        records=list(dict.fromkeys(expanded_records)),
-        annotators=annotators,
-        keep_subdirs=keep_subdirs,
-        overwrite=overwrite,
-        version=version,
-        verbose=verbose,
-        _return_files=True,
+        list(dict.fromkeys(expanded_records)),
+        annotators,
+        keep_subdirs,
+        overwrite,
+        version,
+        verbose,
     )
     output_dir = Path(destination).resolve()
     return list(
