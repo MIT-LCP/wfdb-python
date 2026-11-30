@@ -125,7 +125,8 @@ The [documentation](https://wfdb.readthedocs.io/) covers the full
 [plotting](https://wfdb.readthedocs.io/en/latest/plot.html), and
 [processing](https://wfdb.readthedocs.io/en/latest/processing.html). The
 [demo notebook](https://github.com/MIT-LCP/wfdb-python/blob/main/demo.ipynb)
-shows more examples. Report bugs or request features in the
+is an offline walkthrough using bundled sample data. Report bugs or request
+features in the
 [issue tracker](https://github.com/MIT-LCP/wfdb-python/issues).
 
 ## Contributing and citing
