@@ -127,6 +127,10 @@ class Annotation:
     chan : ndarray, optional
         A numpy array containing the signal channel associated with each
         annotation.
+    channels : ndarray, optional
+        Readable alias for ``chan``. Both names refer to the same array. The
+        new name accepts a one-dimensional NumPy array of whole numbers from
+        0 through 255, or ``None``.
     num : ndarray, optional
         A numpy array containing the labelled annotation number for each
         annotation.
@@ -172,7 +176,11 @@ class Annotation:
         description=None,
         custom_labels=None,
         contained_labels=None,
+        *,
+        channels=None,
     ):
+        if channels is not None and chan is not None:
+            raise TypeError("cannot specify both chan and channels")
         self.record_name = record_name
         self.extension = extension
 
@@ -181,6 +189,8 @@ class Annotation:
 
         self.subtype = subtype
         self.chan = chan
+        if channels is not None:
+            self.channels = channels
         self.num = num
         self.aux_note = aux_note
         self.fs = fs
@@ -194,6 +204,27 @@ class Annotation:
         self.ann_len = len(self.sample)
 
         # __label_map__: (storevalue, symbol, description) hidden attribute
+
+    @property
+    def channels(self):
+        """Return the per-annotation channel array, also available as ``chan``."""
+        return self.chan
+
+    @channels.setter
+    def channels(self, value):
+        if value is not None:
+            if not isinstance(value, np.ndarray) or value.ndim != 1:
+                raise TypeError("channels must be a one-dimensional NumPy array")
+            if value.dtype.kind not in "iufO":
+                raise TypeError("channels must contain whole numbers")
+            if value.dtype.kind == "O" and any(
+                isinstance(item, (bool, np.bool_)) for item in value
+            ):
+                raise TypeError("channels must contain whole numbers")
+            _check_whole_numbers(value, "channels")
+            if len(value) and (min(value) < 0 or max(value) > 255):
+                raise ValueError("channels must contain values from 0 through 255")
+        self.chan = value
 
     def __eq__(self, other):
         """Equal comparison operator for objects of this type.
