@@ -52,10 +52,14 @@ after a signal read.
 ``n_signals`` is a mutable alias for ``n_sig`` on both record classes. It is
 the declared number of channels in the current record view, including a
 header-only record. It is not recalculated when an array or channel list is
-edited. Update the count and per-channel fields together: the writers reject
-inconsistencies before writing. ``Record.metadata.n_signals`` is a snapshot
-of this declared count. Both constructors accept ``n_signals`` instead of
-``n_sig`` and reject calls that supply values for both.
+edited. Update the count and per-channel fields together: ``Record`` writers
+reject mismatches with the selected array, and ``MultiRecord.wrsamp`` checks
+the master count against its fixed-layout segments or variable-layout header.
+Each access to ``Record.metadata`` creates an immutable snapshot whose
+``n_signals`` is derived from the current declared count. Both constructors
+accept ``n_signals`` instead of ``n_sig`` and reject calls that supply values
+for both. The new spelling accepts non-negative integers or ``None``; the
+existing ``n_sig`` attribute retains its legacy assignment behavior.
 
 .. code-block:: python
 

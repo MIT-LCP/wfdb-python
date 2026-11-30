@@ -248,10 +248,10 @@ class BaseRecord:
         including restricted databases after `physionet login`.
     n_sig : int, optional
         Declared number of signal channels. Editing it does not resize loaded
-        arrays or per-channel fields; single-segment record writers check that
-        they agree.
+        arrays or per-channel fields; record writers check the relevant counts.
     n_signals : int, optional
-        Readable alias for ``n_sig``. Both names use the same stored value.
+        Readable alias for ``n_sig``. Both names use the same stored value. The
+        new name requires a non-negative integer or ``None`` on assignment.
     fs : int, float, optional
         The sampling frequency of the record.
     counter_freq : float, optional
@@ -301,10 +301,11 @@ class BaseRecord:
         if n_signals is not None:
             if n_sig is not None:
                 raise TypeError("cannot specify both n_sig and n_signals")
-            n_sig = n_signals
 
         self.record_name = record_name
         self.n_sig = n_sig
+        if n_signals is not None:
+            self.n_signals = n_signals
         self.fs = fs
         self.counter_freq = counter_freq
         self.base_counter = base_counter
@@ -337,7 +338,18 @@ class BaseRecord:
 
     @n_signals.setter
     def n_signals(self, value):
-        self.n_sig = value
+        if value is None:
+            self.n_sig = None
+            return
+        if isinstance(value, (bool, np.bool_)):
+            raise TypeError("n_signals must be a non-negative integer")
+        try:
+            count = operator.index(value)
+        except TypeError as error:
+            raise TypeError("n_signals must be a non-negative integer") from error
+        if count < 0:
+            raise ValueError("n_signals must be a non-negative integer")
+        self.n_sig = count
 
     def __getstate__(self):
         """Serialize records without private read provenance."""
@@ -1877,6 +1889,23 @@ class MultiRecord(BaseRecord, _header.MultiHeaderMixin):
 
         if len(self.seg_len) != self.n_seg:
             raise ValueError("Length of seg_len must match the 'n_seg' field")
+
+        if self.layout == "variable":
+            # The zero-length layout header defines the master channel set.
+            layout_segment = self.segments[0] if self.segments else None
+            if layout_segment is not None and layout_segment.n_sig != self.n_sig:
+                raise ValueError(
+                    "n_sig must match the layout segment's channel count "
+                    f"({layout_segment.n_sig})"
+                )
+        else:
+            # Fixed-layout segments all use the master header's channels.
+            for seg_num, segment in enumerate(self.segments):
+                if segment is not None and segment.n_sig != self.n_sig:
+                    raise ValueError(
+                        "n_sig must match the channel count of fixed-layout "
+                        f"segment {seg_num} ({segment.n_sig})"
+                    )
 
         for seg_num, segment in enumerate(self.segments):
             # Empty segments ('~') have no Record to check
