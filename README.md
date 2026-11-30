@@ -31,7 +31,7 @@ Read ten seconds of ECG and its beat annotations from the
 ```python
 import wfdb
 
-record = wfdb.rdrecord("physionet://mitdb/1.0.0/100", sampto=3600)
+record = wfdb.read_record("physionet://mitdb/1.0.0/100", stop=3600)
 annotation = wfdb.rdann("physionet://mitdb/1.0.0/100", "atr", sampto=3600)
 
 print(record.fs)  # Sampling frequency: 360 Hz
@@ -46,12 +46,12 @@ The `physionet://` URI reads data from PhysioNet. For files already on your
 computer, pass the path without its `.hea` or `.dat` extension instead:
 
 ```python
-record = wfdb.rdrecord("path/to/record")
+record = wfdb.read_record("path/to/record")
 annotation = wfdb.rdann("path/to/record", "atr")
 ```
 
-`record.p_signal` is a NumPy array of signals in physical units. Use
-`physical=False` with `rdrecord` to read digital values in `record.d_signal`.
+`record.p_signal` is a NumPy array of signals in physical units. Call
+`read_record(..., kind="digital")` to load digital values in `record.d_signal`.
 Annotations provide sample positions, symbols, and other label information.
 
 ## Write a record

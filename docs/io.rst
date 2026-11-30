@@ -9,10 +9,25 @@ WFDB Records
 ---------------
 
 .. automodule:: wfdb.io
-    :members: rdrecord, rdheader, read_header, read_multi_segment_headers,
+    :members: rdrecord, read_record, rdheader, read_header,
+              read_multi_segment_headers,
               read_signal_values,
               rdsamp, iter_dataframes, wrsamp, sampfreq, signame, wfdbdesc,
               wfdbtime
+
+``read_record(path)`` returns the same mutable ``Record`` or ``MultiRecord``
+as ``rdrecord``. It names the selected frame range ``start`` and ``stop``
+(exclusive), uses ``kind`` and ``layout`` for the loaded signal values, and
+spells out ``combine_segments`` and ``resolution``. Its defaults match
+``rdrecord``: physical values, uniform layout, and combined segments.
+``rdrecord`` remains available with its existing arguments and behavior.
+
+.. code-block:: python
+
+    record = wfdb.read_record(
+        "sample-data/100", start=100, stop=200, kind="digital"
+    )
+    assert record.d_signal.shape == (100, 2)
 
 ``read_header`` returns a structured, immutable description of one WFDB header.
 Its ``signals`` or ``segments`` entries describe the source file, while
@@ -432,8 +447,8 @@ Source Locations
 
 For record and annotation reads, the first argument identifies the source.
 Legacy functions call it ``record_name``; newer readers such as
-``read_header`` and ``read_signal_values`` call it ``path``. Pass a local
-record stem without ``.hea`` or ``.dat``, a supported cloud or
+``read_record``, ``read_header``, and ``read_signal_values`` call it ``path``.
+Pass a local record stem without ``.hea`` or ``.dat``, a supported cloud or
 ``physionet://`` URI, or a local ``.wfdb`` archive path. Annotation readers
 take the annotation extension separately. ``read_edf``, ``rdedfann``, and
 ``read_wav`` instead take a file path or URI *with* its extension; they do
