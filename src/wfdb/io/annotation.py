@@ -2972,6 +2972,187 @@ def rm_last(*args):
     return
 
 
+def merge_annotations(
+    first: Annotation,
+    second: Annotation,
+    *,
+    start: int = 0,
+    stop: int | None = None,
+) -> Annotation:
+    """Combine two annotations in a selected sample range.
+
+    Samples from both inputs in ``[start, stop)`` are sorted together. Equal
+    sample numbers retain their original order, with entries from ``first``
+    before entries from ``second``. Duplicates are retained. The inputs are
+    unchanged and no file is written. Use ``Annotation.write`` to save the
+    result. The legacy ``mrgann`` interface is unchanged.
+
+    Both inputs must describe the same record and sampling frequency when
+    those fields are set. They must have compatible label fields and custom
+    label definitions, so labels cannot silently change meaning. When one
+    input lacks numeric label codes, known symbols or descriptions are used
+    to fill them in.
+    Optional channel, number, subtype, and note fields that are absent from
+    one input use their WFDB defaults in the result.
+
+    Parameters
+    ----------
+    first, second : Annotation
+        Annotations to combine. The result uses the first annotation's
+        extension, or the second's if the first has none.
+    start : int, optional
+        First sample number to include, default 0.
+    stop : int, optional
+        Exclusive final sample number. If None, include all later samples.
+
+    Returns
+    -------
+    Annotation
+        A new annotation containing the selected entries from both inputs.
+
+    """
+    if not isinstance(first, Annotation) or not isinstance(second, Annotation):
+        raise TypeError("first and second must be Annotation objects")
+    record._check_new_read_range(start, stop)
+
+    for field in ("record_name", "fs"):
+        left, right = getattr(first, field), getattr(second, field)
+        if left is not None and right is not None and left != right:
+            raise ValueError(f"first and second have different {field} values")
+
+    left_labels = {
+        field for field in ann_label_fields if getattr(first, field) is not None
+    }
+    right_labels = {
+        field for field in ann_label_fields if getattr(second, field) is not None
+    }
+    if (
+        not left_labels
+        or not right_labels
+        or left_labels.symmetric_difference(right_labels) - {"label_store"}
+        or not (left_labels & right_labels)
+    ):
+        raise ValueError("first and second must have compatible label fields")
+
+    def normalized_custom_labels(annotation):
+        if annotation.custom_labels is None:
+            return None
+        temporary = copy.copy(annotation)
+        temporary.custom_labels = copy.deepcopy(annotation.custom_labels)
+        temporary.standardize_custom_labels()
+        return tuple(
+            sorted(
+                (int(row.label_store), row.symbol, row.description)
+                for row in temporary.custom_labels.itertuples(index=False)
+            )
+        )
+
+    left_custom = normalized_custom_labels(first)
+    right_custom = normalized_custom_labels(second)
+    if left_custom != right_custom:
+        raise ValueError("first and second must have the same custom labels")
+
+    label_codes = None
+    if left_labels != right_labels:
+        label_map = ann_label_table.copy()
+        if left_custom is not None:
+            for code, symbol, description in left_custom:
+                label_map.loc[code] = (code, symbol, description)
+        label_codes = {
+            field: dict(zip(label_map[field], label_map["label_store"]))
+            for field in ("symbol", "description")
+        }
+        if left_custom is not None:
+            for code, symbol, description in left_custom:
+                label_codes["symbol"][symbol] = code
+                label_codes["description"][description] = code
+
+    selections = []
+    for annotation in (first, second):
+        samples = np.asarray(annotation.sample)
+        if samples.size == 0:
+            samples = samples.astype(np.int64)
+        if samples.ndim != 1 or not np.issubdtype(samples.dtype, np.integer):
+            raise TypeError("annotation samples must be a 1D integer array")
+        if np.any(samples < 0):
+            raise ValueError("annotation samples must be non-negative")
+        if samples.size and np.max(samples) > np.iinfo(np.int64).max:
+            raise ValueError("annotation samples exceed the supported range")
+        samples = samples.astype(np.int64, copy=False)
+        for field in (*ann_label_fields, "subtype", "chan", "num", "aux_note"):
+            values = getattr(annotation, field)
+            if values is not None and (
+                np.ndim(values) != 1 or len(values) != len(samples)
+            ):
+                raise ValueError(f"{field} must have one value per annotation")
+            if values is not None and field in (
+                "label_store",
+                "subtype",
+                "chan",
+                "num",
+            ):
+                array = np.asarray(values)
+                if array.size and not np.issubdtype(array.dtype, np.integer):
+                    raise TypeError(f"{field} must contain integers")
+        selected = samples >= start
+        if stop is not None:
+            selected &= samples < stop
+        selections.append((samples, np.flatnonzero(selected)))
+
+    samples = np.concatenate([values[indices] for values, indices in selections])
+    order = np.argsort(samples, kind="stable")
+    samples = samples[order]
+
+    fields = {}
+    for field in (*ann_label_fields, "subtype", "chan", "num", "aux_note"):
+        left, right = getattr(first, field), getattr(second, field)
+        if left is None and right is None:
+            fields[field] = None
+            continue
+        numeric = field in ("label_store", "subtype", "chan", "num")
+        default = 0 if numeric else ""
+        selected_values = []
+        for annotation, values, (_, indices) in zip(
+            (first, second), (left, right), selections
+        ):
+            if values is None:
+                if field == "label_store":
+                    for index in indices:
+                        for source_field in ("symbol", "description"):
+                            source = getattr(annotation, source_field)
+                            if (
+                                source is not None
+                                and source[index] in label_codes[source_field]
+                            ):
+                                selected_values.append(
+                                    label_codes[source_field][source[index]]
+                                )
+                                break
+                        else:
+                            raise ValueError(
+                                "Cannot derive label_store from the available labels"
+                            )
+                else:
+                    selected_values.extend([default] * len(indices))
+            elif numeric:
+                selected_values.extend(np.asarray(values)[indices].tolist())
+            else:
+                selected_values.extend(values[index] for index in indices)
+        selected_values = [selected_values[index] for index in order]
+        fields[field] = (
+            np.asarray(selected_values, dtype=np.int64) if numeric else selected_values
+        )
+
+    return Annotation(
+        record_name=first.record_name or second.record_name,
+        extension=first.extension or second.extension,
+        sample=samples,
+        fs=first.fs if first.fs is not None else second.fs,
+        custom_labels=copy.deepcopy(first.custom_labels),
+        **fields,
+    )
+
+
 def mrgann(
     ann_file1,
     ann_file2,

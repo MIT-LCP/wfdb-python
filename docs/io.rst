@@ -448,7 +448,7 @@ WFDB Annotations
     :no-index:
     :members: rdann, read_annotations, wrann, write_annotations,
               show_annotation_labels, show_annotation_classes,
-              mrgann, show_ann_labels, show_ann_classes
+              merge_annotations, mrgann, show_ann_labels, show_ann_classes
 
 .. autoclass:: wfdb.io.Annotation
     :no-index:
@@ -457,6 +457,15 @@ WFDB Annotations
 ``show_annotation_labels`` and ``show_annotation_classes`` are the readable
 names for ``show_ann_labels`` and ``show_ann_classes``. Both sets of names
 work without warnings.
+
+``merge_annotations(first, second)`` combines two ``Annotation`` objects in
+memory and returns a new one. Use ``start`` and ``stop`` to select an optional
+sample range, with ``stop`` exclusive. Equal sample numbers retain their input
+order, and duplicates remain in the result. To save it, call
+``merged.write("combined.atr")``. Both inputs must have compatible record,
+sampling frequency, and label metadata. The legacy ``mrgann`` interface
+remains available for file-based merges, including ``replace1``, ``replace2``,
+``delete``, and channel remapping with ``chan1`` or ``chan2``.
 
 
 Source Locations

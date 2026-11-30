@@ -1,6 +1,7 @@
 from wfdb.io._signal import est_res, wr_dat_file
 from wfdb.io.annotation import (
     Annotation,
+    merge_annotations,
     mrgann,
     rdann,
     read_annotations,
