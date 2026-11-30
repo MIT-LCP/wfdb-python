@@ -158,7 +158,7 @@ class Annotation:
     descriptions : list, optional
         Readable alias for ``description``.
     n_annotations : int
-        Readable alias for ``ann_len``, the stored annotation count.
+        Current number of annotations, computed from ``sample``.
     custom_labels : pandas dataframe, optional
         The custom annotation labels defined in the annotation file. Maps
         the relationship between the three label fields. The data type is a
@@ -362,12 +362,8 @@ class Annotation:
 
     @property
     def n_annotations(self):
-        """Return the stored annotation count, also available as ``ann_len``."""
-        return self.ann_len
-
-    @n_annotations.setter
-    def n_annotations(self, value):
-        self.ann_len = value
+        """Return the current number of annotation sample positions."""
+        return len(self.sample)
 
     def __eq__(self, other):
         """Equal comparison operator for objects of this type.

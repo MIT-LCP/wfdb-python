@@ -577,7 +577,8 @@ WFDB Annotations
 ``sample_indices`` (``sample``), ``symbols`` (``symbol``), ``subtypes``
 (``subtype``), ``channels`` (``chan``), ``numbers`` (``num``), ``notes``
 (``aux_note``), ``label_codes`` (``label_store``), and ``descriptions``
-(``description``). ``n_annotations`` aliases the stored count ``ann_len``.
+(``description``). ``n_annotations`` is a read-only count computed from
+``sample_indices``; the existing ``ann_len`` field retains its behavior.
 ``sample_indices`` gives positions in a signal, not signal values. The
 constructor accepts either spelling for each field, but rejects values
 supplied under both spellings. Each pair refers to one stored value, including

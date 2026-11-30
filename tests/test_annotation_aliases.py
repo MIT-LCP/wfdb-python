@@ -147,8 +147,11 @@ def test_constructor_accepts_new_spellings_together():
 
     annotation.sample_indices = np.array([10])
     assert annotation.n_annotations == annotation.ann_len == 1
-    annotation.n_annotations = 3
-    assert annotation.ann_len == 3
+    annotation.sample = np.array([10, 20, 30])
+    assert annotation.n_annotations == 3
+    assert annotation.ann_len == 1
+    with pytest.raises(AttributeError):
+        annotation.n_annotations = 99
 
 
 @pytest.mark.parametrize(
@@ -175,6 +178,16 @@ def test_constructor_rejects_both_spellings(legacy, alias, values):
 def test_constructor_requires_sample_positions():
     with pytest.raises(TypeError, match="sample or sample_indices"):
         wfdb.Annotation(record_name="x", extension="atr")
+
+
+def test_n_annotations_tracks_positions_when_legacy_count_is_stale():
+    annotation = wfdb.read_annotations("sample-data/100.atr", stop=2000)
+    annotation.sample = annotation.sample[:3]
+    assert annotation.n_annotations == 3
+    annotation.ann_len = "stale"
+    assert annotation.n_annotations == 3
+    with pytest.raises(AttributeError):
+        annotation.n_annotations = 99
 
 
 @pytest.mark.parametrize(
