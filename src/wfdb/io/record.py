@@ -4239,6 +4239,116 @@ def _get_wanted_channels(wanted_sig_names, record_sig_names, pad=False):
 # ------------------- /Reading Records -------------------#
 
 
+def write_record(
+    path: str | os.PathLike[str],
+    record: Record,
+    *,
+    kind: str | None = None,
+    layout: str | None = None,
+) -> None:
+    """Write the current values of a single-segment ``Record`` to ``path``.
+
+    The destination is a local record stem, a supported cloud URI, or a local
+    ``.wfdb`` archive path. A selected or flattened record is written as its
+    current in-memory view, rather than reconstructing the source file layout.
+    The caller's record is not changed. ``MultiRecord`` writing is not yet
+    supported by this function; use ``MultiRecord.wrsamp`` for that case.
+
+    Parameters
+    ----------
+    path : str or os.PathLike
+        Output record stem without ``.hea`` or ``.dat``, or a local ``.wfdb``
+        archive path.
+    record : Record
+        The loaded, single-segment record to write.
+    kind : {"physical", "digital"}, optional
+        Signal kind to write when needed to select one loaded form.
+    layout : {"uniform", "expanded"}, optional
+        Signal layout to write when needed to select one loaded form.
+
+    Returns
+    -------
+    None
+
+    Notes
+    -----
+    Digital values are written directly. Physical values are converted to
+    digital samples and may differ after reading because of quantization.
+    This function does not promise byte-for-byte reproduction of source files.
+
+    """
+    if isinstance(record, MultiRecord):
+        raise TypeError("write_record does not yet support MultiRecord")
+    if not isinstance(record, Record):
+        raise TypeError("record must be a Record")
+    if kind not in (None, "physical", "digital"):
+        raise ValueError("kind must be 'physical' or 'digital'")
+    if layout not in (None, "uniform", "expanded"):
+        raise ValueError("layout must be 'uniform' or 'expanded'")
+
+    forms = {
+        ("physical", "uniform"): "p_signal",
+        ("digital", "uniform"): "d_signal",
+        ("physical", "expanded"): "e_p_signal",
+        ("digital", "expanded"): "e_d_signal",
+    }
+    available = [
+        (form, field)
+        for form, field in forms.items()
+        if getattr(record, field) is not None
+        and (kind is None or form[0] == kind)
+        and (layout is None or form[1] == layout)
+    ]
+    if not available:
+        raise ValueError("No loaded signal values match kind and layout")
+    if len(available) > 1:
+        raise ValueError("Multiple signal forms are loaded; specify kind and/or layout")
+    (_, selected_layout), selected_field = available[0]
+
+    path = os.fspath(path)
+    archive_path = path if is_archive_path(path) else None
+    if archive_path is not None and is_cloud_path(path):
+        raise ValueError("Writing .wfdb archives to cloud storage is unsupported")
+    stem = path[: -len(".wfdb")] if archive_path is not None else path
+    write_dir, record_name = _split_path(stem)
+    if not record_name or "." in record_name:
+        raise ValueError("path must be a record stem without a file extension")
+    check_cloud_write(write_dir, archive_path)
+
+    writable = copy.copy(record)
+    for field, value in vars(record).items():
+        if isinstance(value, list):
+            setattr(writable, field, value.copy())
+    writable.record_name = record_name
+    for field in forms.values():
+        if field != selected_field:
+            setattr(writable, field, None)
+
+    if writable.file_name is None:
+        writable.file_name = [f"{record_name}.dat"] * writable.n_sig
+    else:
+        source_files = list(
+            dict.fromkeys(name for name in writable.file_name if name != "~")
+        )
+        destinations = {
+            name: (
+                f"{record_name}.dat"
+                if len(source_files) == 1
+                else f"{record_name}_{i}.dat"
+            )
+            for i, name in enumerate(source_files)
+        }
+        writable.file_name = [
+            destinations.get(name, name) for name in writable.file_name
+        ]
+
+    writable.wrsamp(
+        expanded=selected_layout == "expanded",
+        write_dir=write_dir,
+        wfdb_archive=archive_path,
+    )
+
+
 def wrsamp(
     record_name,
     fs,

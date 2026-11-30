@@ -9,7 +9,7 @@ WFDB Records
 ---------------
 
 .. automodule:: wfdb.io
-    :members: rdrecord, read_record, rdheader, read_header,
+    :members: rdrecord, read_record, write_record, rdheader, read_header,
               read_multi_segment_headers,
               read_signal_values,
               rdsamp, iter_dataframes, wrsamp, sampfreq, signame, wfdbdesc,
@@ -25,6 +25,12 @@ values as ``rdrecord(path)``. Use ``layout="expanded"`` to keep every sample
 of a multi-frequency signal. ``read_signal_values`` instead requires an
 explicit layout. ``rdrecord`` remains available with its existing arguments
 and behavior.
+
+``write_record(path, record)`` writes the current values of a single-segment
+``Record`` to a destination stem or local ``.wfdb`` archive. It writes a
+selected or flattened read as one record. When the object holds more than one
+signal form, use ``kind`` and ``layout`` to choose which one to write. The
+original object is unchanged.
 
 .. code-block:: python
 
@@ -472,10 +478,11 @@ looks up the latest version on PhysioNet. We will keep ``pn_dir`` available
 until custom servers have an equivalent explicit source form.
 
 Legacy ``wrsamp`` and ``wrann`` put files in ``write_dir`` using the record
-name supplied to the writer. ``write_annotations(path, annotation)`` takes a
+name supplied to the writer. ``write_record(path, record)`` takes a complete
+record stem or local archive path and writes a single-segment ``Record`` as it
+currently exists in memory. ``write_annotations(path, annotation)`` takes a
 complete annotation filename and writes the supplied ``Annotation`` without
-changing it. Only ``wrsamp`` accepts ``wfdb_archive`` for writing a local
-archive. A ``SignalRead`` can instead call ``write(path)`` with a complete
+changing it. A ``SignalRead`` can instead call ``write(path)`` with a complete
 destination stem, cloud URI, or local archive path. ``physionet://`` writes
 and cloud archives are unsupported.
 
