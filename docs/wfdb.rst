@@ -26,7 +26,7 @@ WFDB Annotations
 
 .. automodule:: wfdb
     :no-index:
-    :members: rdann, wrann, merge_annotations, show_annotation_labels,
+    :members: rdann, wrann, show_annotation_labels,
               show_annotation_classes, mrgann, show_ann_labels, show_ann_classes
 
 .. autoclass:: wfdb.Annotation
