@@ -2,6 +2,7 @@ from wfdb.io.annotation import (
     Annotation,
     mrgann,
     rdann,
+    read_annotations,
     show_ann_classes,
     show_ann_labels,
     wrann,

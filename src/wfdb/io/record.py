@@ -3064,6 +3064,11 @@ def _check_new_read_options(kind, layout, resolution, start, stop):
         raise ValueError("resolution must be 8, 16, 32, or 64")
     if kind == "physical" and resolution == 8:
         raise ValueError("resolution must be 16, 32, or 64 for physical values")
+    _check_new_read_range(start, stop)
+
+
+def _check_new_read_range(start, stop):
+    """Validate the sample range used by new record and annotation readers."""
     if not hasattr(start, "__index__"):
         raise TypeError("start must be an integer")
     if start < 0:
