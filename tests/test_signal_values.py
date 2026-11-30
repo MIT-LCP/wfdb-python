@@ -50,6 +50,23 @@ def test_read_signals_matches_legacy(kind, layout):
             np.testing.assert_array_equal(actual, original)
 
 
+@pytest.mark.parametrize(
+    ("path", "samples_per_frame"),
+    [("sample-data/100", 1), ("sample-data/mixedsignals", 4)],
+)
+@pytest.mark.parametrize("layout", ["uniform", "expanded"])
+def test_one_channel_keeps_layout_shape(path, samples_per_frame, layout):
+    """Selecting one channel does not change the result container type."""
+    read = wfdb.read_signals(path, stop=4, channels=[0], layout=layout)
+    if layout == "uniform":
+        assert read.signals.values.shape == (4, 1)
+        assert read.signals.values[:, 0].shape == (4,)
+    else:
+        assert isinstance(read.signals.values, tuple)
+        assert len(read.signals.values) == 1
+        assert read.signals.values[0].shape == (4 * samples_per_frame,)
+
+
 @pytest.mark.parametrize("layout", ["uniform", "expanded"])
 def test_conversion_returns_another_view(layout):
     """A converted view has one form and does not alter the source."""
