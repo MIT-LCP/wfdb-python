@@ -1,0 +1,315 @@
+.. _migration:
+
+Migrating from the legacy API
+=============================
+
+WFDB-Python now has readable names for its functions, arguments and
+attributes, alongside the names inherited from the WFDB C tools. This page
+maps the older names to the newer ones and lists the differences that matter
+when switching.
+
+The older names keep working. Apart from ``pn_dir``, which emits a
+``FutureWarning`` (see `Remote sources`_), they do not warn. You can switch
+one call at a time.
+
+
+A first example
+---------------
+
+Reading part of a record and its annotations from PhysioNet, then writing a
+copy:
+
+.. code-block:: python
+
+    # Legacy API
+    from pathlib import Path
+
+    import wfdb
+
+    Path("output").mkdir(exist_ok=True)
+    record = wfdb.rdrecord("100", pn_dir="mitdb/1.0.0", sampto=3600)
+    annotation = wfdb.rdann("100", "atr", pn_dir="mitdb/1.0.0", sampto=3600)
+    record.wrsamp(write_dir="output")
+    annotation.wrann(write_fs=True, write_dir="output")
+
+.. code-block:: python
+
+    # Newer API
+    from pathlib import Path
+
+    import wfdb
+
+    Path("output").mkdir(exist_ok=True)
+    record = wfdb.read_record("physionet://mitdb/1.0.0/100", stop=3600)
+    annotation = wfdb.read_annotations(
+        "physionet://mitdb/1.0.0/100.atr", stop=3600
+    )
+    wfdb.write_record("output/100", record)
+    wfdb.write_annotations("output/100.atr", annotation)
+
+The newer functions take one path or URI as their first argument, use
+``start`` and an exclusive ``stop`` for sample ranges, and accept their other
+options as keywords.
+
+
+Functions
+---------
+
+.. list-table::
+   :header-rows: 1
+   :widths: 32 34 34
+
+   * - Legacy
+     - Newer
+     - Notes
+   * - ``rdrecord``
+     - ``read_record``
+     - Returns the same mutable ``Record`` or ``MultiRecord``.
+   * - ``rdsamp``
+     - ``read_signals``
+     - Returns a ``SignalRead`` with ``signals`` and ``metadata`` rather than
+       an ``(array, fields)`` pair. ``layout`` is required.
+   * - ``rdheader``
+     - ``read_header``
+     - Returns an immutable ``SingleSegmentHeader`` or
+       ``MultiSegmentHeader``. ``read_channel_header`` gives the
+       channel-defining header for both record forms, and
+       ``read_multi_segment_headers`` gives the master and channel headers of
+       a multi-segment record.
+   * - ``rdann``
+     - ``read_annotations``
+     - Takes an annotation filename such as ``"100.atr"``, or a record path
+       with ``annotator="atr"``.
+   * - ``wrsamp``, ``Record.wrsamp``
+     - ``write_record(path, record)``, ``Record.write(path)``
+     - Writes to a complete destination path or ``.wfdb`` archive, and leaves
+       the source object unchanged.
+   * - ``wrann``, ``Annotation.wrann``
+     - ``write_annotations(path, annotation)``, ``Annotation.write(path)``
+     - The path includes the annotator extension, such as ``"out/100.atr"``.
+       The newer writers store the sampling frequency by default
+       (``write_fs=True``), whereas ``Annotation.wrann`` does not. Pass
+       ``write_fs=False`` to get the legacy output.
+   * - ``mrgann``
+     - ``merge_annotations(first, second)``
+     - Merges two ``Annotation`` objects in memory and returns a new one.
+       ``mrgann`` remains for its replace, delete and channel-remapping modes.
+   * - ``dl_database``
+     - ``download_records``
+     - Downloads the files of WFDB records listed in ``RECORDS``, and returns
+       the saved paths. Annotations are included only when requested.
+   * - ``get_record_list``
+     - ``list_records``
+     - Expands nested ``RECORDS`` folders into record names.
+   * - ``get_dbs``
+     - ``list_databases``
+     - Returns ``physionet`` ``PublishedProject`` objects with each database's
+       slug, version, title, and access policy.
+   * - ``show_ann_labels``, ``show_ann_classes``
+     - ``show_annotation_labels``, ``show_annotation_classes``
+     - Same output.
+   * - ``processing.Comparitor``
+     - ``processing.Comparator``
+     - The same class under its corrected spelling.
+
+``dl_files`` has no newer name. To download a whole PhysioNet project,
+including files other than WFDB records, use ``physionet.download``.
+
+
+Reading arguments
+-----------------
+
+.. list-table::
+   :header-rows: 1
+   :widths: 34 34 32
+
+   * - Legacy
+     - Newer
+     - Notes
+   * - ``record_name`` (and ``extension`` for ``rdann``)
+     - ``path``
+     - A local path, ``.hea`` or annotation filename, URI, or local ``.wfdb``
+       archive. See `Remote sources`_.
+   * - ``sampfrom``, ``sampto``
+     - ``start``, ``stop``
+     - ``stop`` is exclusive, as ``sampto`` is.
+   * - ``physical=True`` or ``False``
+     - ``kind="physical"`` or ``"digital"``
+     -
+   * - ``smooth_frames=True`` or ``False``
+     - ``layout="uniform"`` or ``"expanded"``
+     - ``read_signals`` requires ``layout``; ``read_record`` defaults to
+       ``"uniform"``.
+   * - ``m2s``
+     - ``combine_segments``
+     - ``read_signals`` always combines segments; use
+       ``read_record(..., combine_segments=False)`` for a ``MultiRecord``.
+   * - ``return_res``
+     - ``resolution``
+     - Selects the numeric width in bits.
+   * - ``shift_samps``
+     - ``relative_samples``
+     - ``read_annotations`` only.
+   * - ``return_label_elements``
+     - ``label_fields``
+     - ``read_annotations`` only.
+   * - ``warn_empty``
+     - Removed
+     - The newer readers raise an error instead (see `Behaviour differences`_).
+   * - ``pn_dir``
+     - A ``physionet://`` or HTTP URL in ``path``
+     - See `Remote sources`_.
+
+``channels``, ``channel_names``, ``ignore_skew`` and ``force_channels`` keep
+their names.
+
+
+Record attributes
+-----------------
+
+The newer names refer to the same stored values as the older ones, so either
+can be read or assigned. Assignments through the newer names are checked, for
+example that a count is a non-negative integer or that ``formats`` contains
+known format codes; ``signal_names`` is a plain alias of ``sig_name``.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 40 60
+
+   * - Legacy
+     - Newer
+   * - ``p_signal``, ``d_signal``
+     - ``physical_signals``, ``digital_signals``
+   * - ``e_p_signal``, ``e_d_signal``
+     - ``expanded_physical_signals``, ``expanded_digital_signals``
+   * - ``sig_name``
+     - ``signal_names``
+   * - ``n_sig``
+     - ``n_signals``
+   * - ``sig_len``
+     - ``n_frames`` (base sample frames)
+   * - ``samps_per_frame``
+     - ``samples_per_frame``
+   * - ``fmt``
+     - ``formats``
+
+Some newer properties have no legacy equivalent. A ``Record`` has
+``metadata``, a snapshot of its current signals. Records read from files,
+both ``Record`` and ``MultiRecord``, have ``source_header``,
+``source_signal_header`` and ``source_selection``, which describe what was
+read. A ``MultiRecord`` also has ``segment_views``, but not ``metadata``.
+
+
+Annotation attributes
+---------------------
+
+.. list-table::
+   :header-rows: 1
+   :widths: 40 60
+
+   * - Legacy
+     - Newer
+   * - ``sample``
+     - ``sample_indices``
+   * - ``symbol``
+     - ``symbols``
+   * - ``subtype``
+     - ``subtypes``
+   * - ``chan``
+     - ``channels``
+   * - ``num``
+     - ``numbers``
+   * - ``aux_note``
+     - ``notes``
+   * - ``label_store``
+     - ``label_codes``
+   * - ``description``
+     - ``descriptions``
+   * - ``ann_len``
+     - ``n_annotations`` (read-only, always ``len(sample_indices)``)
+
+
+Processing arguments
+--------------------
+
+Processing functions accept the newer argument names alongside the older ones.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 30 40
+
+   * - Legacy
+     - Newer
+     - Where
+   * - ``sig``
+     - ``signal``
+     - ``find_peaks``, ``find_local_peaks``, ``correct_peaks``,
+       ``shift_peaks``, ``normalize_bound``, ``smooth``, ``XQRS``,
+       ``xqrs_detect``, ``gqrs_detect``
+   * - ``d_sig``
+     - ``digital_signal``
+     - ``gqrs_detect``
+   * - ``peak_inds``
+     - ``peak_indices``
+     - ``correct_peaks``, ``shift_peaks``
+   * - ``qrs_inds``
+     - ``qrs_indices``
+     - ``compute_hr``, and ``XQRS.qrs_indices`` for the detected indices
+   * - ``qrs_locs``
+     - ``qrs_locations``
+     - ``calc_rr``, whose input may be in samples or seconds
+   * - ``sig_len``
+     - ``n_samples``, ``n_frames``
+     - ``compute_hr``, ``bxb``
+
+
+Remote sources
+--------------
+
+The ``pn_dir`` argument is deprecated. Passing it emits a ``FutureWarning``
+that suggests the equivalent path when one can be formed. Put the source in
+the path instead:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 50 50
+
+   * - Legacy
+     - Newer
+   * - ``rdrecord("100", pn_dir="mitdb/1.0.0")``
+     - ``read_record("physionet://mitdb/1.0.0/100")``
+   * - ``rdrecord("100", pn_dir="mitdb")``
+     - ``read_record("physionet://mitdb/latest/100")``; pin a version for
+       reproducible results
+   * - ``set_db_index_url(url)`` with ``pn_dir``
+     - A complete HTTP URL, such as
+       ``read_record("https://mirror.example.org/files/mitdb/1.0.0/100")``
+
+See :ref:`reading-from-physionet` and :ref:`reading-from-custom-http-server`.
+Cloud storage URIs such as ``s3://`` and local ``.wfdb`` archives work the
+same way as before.
+
+
+Behaviour differences
+---------------------
+
+The newer functions are stricter in a few places, so that mistakes fail
+clearly instead of producing surprising results:
+
+- ``read_record`` and ``read_signals`` raise ``ValueError`` for channel names
+  that are not in the record, listing the available names. Pass
+  ``missing_channels="ignore"`` to skip them, as ``rdrecord`` does. Duplicate
+  channels, an empty selection, or a single name passed as a string also
+  raise errors.
+- ``read_signals`` returns the same container type whatever the number of
+  channels: a 2D array for ``layout="uniform"``, and a tuple of 1D arrays for
+  ``layout="expanded"``. For one channel, use ``values[:, 0]`` or
+  ``values[0]``.
+- ``write_record`` and ``Record.write`` check that ``n_signals``,
+  ``n_frames``, the selected signal array and the per-channel fields agree
+  before writing, and list every mismatch. To write a subset of channels,
+  select them when reading with ``read_record(..., channels=[...])``.
+- ``merge_annotations`` uses an exclusive ``stop``, whereas ``mrgann``'s
+  ``end_ann`` is inclusive.
+- ``read_annotations`` rejects record and signal filenames, such as
+  ``"100.hea"``, as annotation files.
