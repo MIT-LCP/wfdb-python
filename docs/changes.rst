@@ -7,6 +7,45 @@ This page lists recent changes in the `wfdb` package (since version 4.0.0) that 
 
 .. towncrier release notes start
 
+Version 5.13.0 (Dec 2026)
+-------------------------
+
+This release adds a header-only way to inspect channels across record forms,
+clearer segment views for multi-segment records, and a migration guide for the
+newer API. Several legacy function names now emit ``DeprecationWarning`` while
+continuing to work. Names without a complete replacement remain available
+without that warning.
+
+**Deprecate the legacy function names**
+  ``rdrecord``, ``rdsamp``, ``rdann``, ``Record.wrsamp``, ``Annotation.wrann``,
+  ``dl_database``, ``get_record_list``, ``get_dbs``, ``show_ann_labels``,
+  ``show_ann_classes`` and ``processing.Comparitor`` now emit a
+  ``DeprecationWarning`` that names the newer function to use. They keep
+  working and will be removed in a future major release. Calls made by
+  WFDB-Python itself do not warn. Names whose replacement does not yet cover
+  every use (``rdheader``, the module-level ``wrsamp`` and ``wrann``,
+  ``mrgann``, ``dl_files`` and ``MultiRecord.wrsamp``) do not warn, and nor do
+  the legacy attribute and argument names. See the migration guide.
+
+**Add a guide for migrating from the legacy API**
+  A new documentation page maps the legacy function, argument and attribute
+  names to the newer ones, shows how to replace ``pn_dir`` with explicit
+  paths, and lists the behaviour differences that matter when switching.
+
+**Read channel-defining headers with one function**
+  ``read_channel_header(path)`` returns an immutable channel-defining header
+  for single- and multi-segment records without loading samples. It uses the
+  layout header for variable layout and the first non-gap segment for fixed
+  layout, and returns ``None`` when all segments are gaps. This gives
+  header-only callers one way to inspect signal names, units, and samples per
+  frame across both record forms.
+
+**Inspect preserved multi-segment records without interpreting empty entries**
+  ``MultiRecord.segment_views`` now gives each segment's kind, name, index,
+  and frame range in the returned view. It distinguishes layout headers, gaps,
+  and data segments even when ``MultiRecord.segments`` contains ``None``.
+  Combined records' ``source_segments`` also expose ``kind`` and ``n_frames``.
+
 Version 5.12.0 (Dec 2026)
 -------------------------
 
