@@ -7,6 +7,24 @@ This page lists recent changes in the `wfdb` package (since version 4.0.0) that 
 
 .. towncrier release notes start
 
+Version 5.14.0 (Dec 2026)
+-------------------------
+
+This release adds remote reading for ``.wfdb`` archives, including selected
+signal windows, headers, annotations, and multi-segment records. It also
+clarifies how segment descriptions relate the source header to selected and
+combined record views.
+
+**Read remote WFDB archives**
+  Read ``.wfdb`` archives from HTTP URLs, supported cloud URIs, and
+  ``physionet://`` URIs, including selected signal windows and annotations.
+  HTTP servers must support byte-range requests.
+
+**Clarify multi-segment read views**
+  Document how source-header segment references, preserved segment views,
+  and combined-record source segments relate to selected frame ranges, gaps,
+  and layout headers.
+
 Version 5.13.0 (Dec 2026)
 -------------------------
 
