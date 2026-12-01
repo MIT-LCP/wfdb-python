@@ -2326,7 +2326,7 @@ def read_annotations(
     ----------
     path : str or os.PathLike
         Local annotation filename, HTTP URL, supported cloud or ``physionet://`` URI,
-        or local ``.wfdb`` archive path. A record stem is also accepted when
+        or ``.wfdb`` archive path or URI. A record stem is also accepted when
         ``annotator`` is supplied.
     annotator : str, optional
         Annotation extension, such as ``"atr"``. Required for an archive or

@@ -372,11 +372,9 @@ def test_multi_segment_archive_main_header_last(tmp_path):
     np.testing.assert_array_equal(record.p_signal, expected.p_signal)
 
 
-def test_read_archive_unsupported_locations():
+def test_archive_read_rejects_pn_dir():
     with pytest.raises(ValueError, match="pn_dir"):
         wfdb.rdrecord("100.wfdb", pn_dir="mitdb")
-    with pytest.raises(NotImplementedError, match="cloud storage"):
-        wfdb.rdrecord("s3://bucket/100.wfdb")
 
 
 def test_create_archive_compression(tmp_path):

@@ -197,7 +197,7 @@ omits the length. ``n_signals`` is the declared number of channels.
 For a multi-segment record, ``read_header`` reads the main header only; each
 ``SegmentReference`` contains a name and length. To inspect a segment's
 signal names, units, or calibration, pass its path to ``read_header`` in a
-separate call. For a local ``.wfdb`` archive, pass the archive path with
+separate call. For a ``.wfdb`` archive, pass its local path or URI with
 ``segment=reference.name`` instead. Both approaches work for a
 variable-layout record's zero-length layout segment. A ``~`` entry represents
 a gap and has no header to read.
@@ -748,7 +748,7 @@ Legacy functions call it ``record_name``; newer readers such as
 ``read_record``, ``read_signals``, ``read_annotations``, and ``read_header``
 call it ``path``.
 Pass a local record stem, a supported cloud or ``physionet://`` URI, or a
-local ``.wfdb`` archive path. ``read_record``, ``read_signals``,
+local or remote ``.wfdb`` archive path. ``read_record``, ``read_signals``,
 ``read_header``, and ``read_multi_segment_headers`` also accept a complete
 ``.hea`` filename. ``read_annotations`` takes a full annotation filename
 (such as ``100.atr``), or a record stem or archive with ``annotator="atr"``.
@@ -834,6 +834,8 @@ write a record into an archive, pass the path of the archive as the
     # Read the record back, or part of it
     record = wfdb.rdrecord("100.wfdb")
     record = wfdb.rdrecord("100.wfdb", sampfrom=1000, sampto=2000)
+    record = wfdb.read_record("s3://bucket/records/100.wfdb",
+                              start=1000, stop=2000)
 
     # Put the files of an existing record, including its annotations,
     # into an archive, and read the annotations
@@ -845,8 +847,10 @@ An archive holds a single record. For a multi-segment record, the
 archive contains the main header together with the header and signal
 files of each segment, and ``MultiRecord.wrsamp`` writes them all when
 given ``wfdb_archive``. Annotation files can be added alongside the
-record. Archives in cloud storage or on PhysioNet are not supported
-yet.
+record. Archives can be read from local files, HTTP URLs, supported cloud
+storage, and ``physionet://`` URIs. Remote archives must support seeking;
+HTTP servers must support byte-range requests. Creating an archive in cloud
+storage or on PhysioNet is not supported.
 
 .. autofunction:: wfdb.io.archive.create_archive
 

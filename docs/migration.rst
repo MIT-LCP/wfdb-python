@@ -305,7 +305,8 @@ the path instead:
 
 See :ref:`reading-from-physionet` and :ref:`reading-from-custom-http-server`.
 Cloud storage URIs such as ``s3://`` and local ``.wfdb`` archives work the
-same way as before.
+same way as before. ``.wfdb`` archives can also be read from supported cloud
+URIs, HTTP URLs with byte-range support, and ``physionet://`` URIs.
 
 
 Behaviour differences
