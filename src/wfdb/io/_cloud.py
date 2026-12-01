@@ -16,6 +16,8 @@ def is_cloud_path(path):
 
 def check_cloud_write(write_dir, wfdb_archive=None):
     """Reject unsupported cloud destinations before any remote lookup."""
+    if os.fspath(write_dir).startswith(("https://", "http://")):
+        raise ValueError("Writing to HTTP URLs is not supported")
     if os.fspath(write_dir).startswith("physionet://"):
         raise ValueError("Writing to physionet:// is not supported")
     if isinstance(wfdb_archive, (str, os.PathLike)) and is_cloud_path(wfdb_archive):

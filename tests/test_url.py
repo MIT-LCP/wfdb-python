@@ -2,10 +2,13 @@ import gzip
 import http.server
 import threading
 import time
+from pathlib import Path
 
+import numpy as np
 import pytest
 import requests
 
+import wfdb
 import wfdb.io._url
 
 
@@ -421,3 +424,52 @@ class DummyHTTPRequestHandler(http.server.BaseHTTPRequestHandler):
             self.send_header(h, v)
         self.end_headers()
         return content
+
+
+def test_explicit_http_record_path_reads_files_from_one_server():
+    """A record URL resolves its signal and annotation files on that server."""
+    files = {
+        f"/db/{name}": (Path("sample-data") / name).read_bytes()
+        for name in ("100.hea", "100.dat", "100.atr")
+    }
+    with DummyHTTPServer(files, allow_gzip=False) as server:
+        stem = server.url("db/100")
+        record = wfdb.read_record(stem, stop=4, kind="digital")
+        annotation = wfdb.read_annotations(stem + ".atr", stop=100)
+
+    local = wfdb.read_record("sample-data/100", stop=4, kind="digital")
+    np.testing.assert_array_equal(record.digital_signals, local.digital_signals)
+    assert annotation.sample_indices.size > 0
+    assert any(value is not None for value in server.ranges)
+
+
+def test_explicit_http_record_path_uses_uncompressed_byte_ranges():
+    """Gzip-capable servers still return ranges of the original signal file."""
+    files = {
+        f"/db/{name}": (Path("sample-data") / name).read_bytes()
+        for name in ("100-no-len.hea", "100.dat")
+    }
+    with DummyHTTPServer(files, allow_gzip=True) as server:
+        record = wfdb.read_record(
+            server.url("db/100-no-len"),
+            start=649990,
+            stop=650000,
+            kind="digital",
+        )
+
+    expected = wfdb.read_record(
+        "sample-data/100-no-len", start=649990, stop=650000, kind="digital"
+    )
+    np.testing.assert_array_equal(record.digital_signals, expected.digital_signals)
+    assert any(value is not None for value in server.ranges)
+
+
+def test_explicit_http_multi_segment_header_follows_relative_references():
+    """A segment header named in an HTTP master stays on the same server."""
+    source = Path("sample-data/multi-segment/041s")
+    files = {f"/db/{path.name}": path.read_bytes() for path in source.glob("*.hea")}
+    with DummyHTTPServer(files, allow_gzip=False) as server:
+        bundle = wfdb.read_multi_segment_headers(server.url("db/041s"))
+
+    assert bundle.main_header.record_name == "041s"
+    assert bundle.signal_header is not None

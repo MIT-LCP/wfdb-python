@@ -497,6 +497,8 @@ class Annotation:
         N/A
 
         """
+        check_cloud_write(write_dir)
+
         # A read may contain raw codes without a known symbol or description.
         # Resolve each available label before falling back to its raw code.
         if self.label_store is not None:
@@ -2308,7 +2310,7 @@ def read_annotations(
     Parameters
     ----------
     path : str or os.PathLike
-        Local annotation filename, supported cloud or ``physionet://`` URI,
+        Local annotation filename, HTTP URL, supported cloud or ``physionet://`` URI,
         or local ``.wfdb`` archive path. A record stem is also accepted when
         ``annotator`` is supplied.
     annotator : str, optional

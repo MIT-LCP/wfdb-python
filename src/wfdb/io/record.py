@@ -20,7 +20,7 @@ import pandas as pd
 from wfdb.io import _header, _signal, _url, download, util
 from wfdb.io._cloud import check_cloud_write, is_cloud_path, staged_cloud_write
 from wfdb.io._coreio import (
-    CLOUD_PROTOCOLS,
+    READ_URI_PROTOCOLS,
     _check_source_pn_dir,
     _fsspec_open,
     _join_path,
@@ -2752,7 +2752,7 @@ def _resolve_pn_dir(record_name, pn_dir):
 
     """
     _check_source_pn_dir(record_name, pn_dir)
-    if any(pn_dir.startswith(proto) for proto in CLOUD_PROTOCOLS):
+    if any(pn_dir.startswith(proto) for proto in READ_URI_PROTOCOLS):
         raise ValueError(
             "Cloud paths should be passed under record_name, not under pn_dir"
         )
@@ -2797,7 +2797,7 @@ def read_header(
     Parameters
     ----------
     path : str or os.PathLike
-        Local record path or supported cloud or ``physionet://`` URI, without
+        Local record path, HTTP URL, or supported cloud or ``physionet://`` URI, without
         the ``.hea`` extension, or a complete ``.hea`` filename. A local
         ``.wfdb`` archive path is also accepted.
     pn_dir : str, optional
@@ -2848,7 +2848,7 @@ def read_multi_segment_headers(
     Parameters
     ----------
     path : str or os.PathLike
-        Local record path or ``.hea`` filename, supported cloud or
+        Local record path or ``.hea`` filename, HTTP URL, supported cloud or
         ``physionet://`` URI, or local ``.wfdb`` archive path, as for
         ``read_header``.
     pn_dir : str, optional
@@ -2973,7 +2973,7 @@ def _read_header_fields(record_name, pn_dir, wfdb_archive=None):
     file_name = f"{base_record_name}.hea"
 
     # If this is a cloud path, use fsspec to open the file
-    if any(dir_name.startswith(proto) for proto in CLOUD_PROTOCOLS):
+    if any(dir_name.startswith(proto) for proto in READ_URI_PROTOCOLS):
         with _fsspec_open(_join_path(dir_name, file_name), mode="r") as f:
             header_content = f.read()
 
@@ -3233,7 +3233,7 @@ def _check_archive_read_args(record_name, pn_dir):
     """Check that a .wfdb archive is read from a supported location."""
     if pn_dir is not None:
         raise ValueError("pn_dir cannot be used to read a .wfdb archive")
-    if any(os.fspath(record_name).startswith(p) for p in CLOUD_PROTOCOLS):
+    if any(os.fspath(record_name).startswith(p) for p in READ_URI_PROTOCOLS):
         raise NotImplementedError(
             "Reading .wfdb archives from cloud storage is not supported"
         )
@@ -3456,7 +3456,7 @@ def read_record(
     Parameters
     ----------
     path : str or os.PathLike
-        Local record stem or ``.hea`` filename, supported cloud or
+        Local record stem or ``.hea`` filename, HTTP URL, supported cloud or
         ``physionet://`` URI, or local ``.wfdb`` archive path.
     start, stop : int, optional
         First and exclusive final sample frame to read.
@@ -3612,7 +3612,7 @@ def read_signals(
     Parameters
     ----------
     path : str or os.PathLike
-        Record stem or ``.hea`` filename, cloud URI, or local ``.wfdb``
+        Record stem or ``.hea`` filename, HTTP URL, cloud URI, or local ``.wfdb``
         archive path.
     start, stop : int, optional
         First and exclusive final base frame to read.
@@ -3696,7 +3696,7 @@ def _rdrecord(
 
     dir_name, base_record_name = _split_path(record_name)
     # Update the dir_name using abspath unless it is a cloud path
-    if not any(dir_name.startswith(proto) for proto in CLOUD_PROTOCOLS):
+    if not any(dir_name.startswith(proto) for proto in READ_URI_PROTOCOLS):
         dir_name = os.path.abspath(dir_name)
 
     # Read the header fields
@@ -4052,7 +4052,7 @@ def iter_dataframes(
     source_header = _read_header_fields(record_name, pn_dir)
     header = _record_from_header_fields(source_header)
     dir_name, _ = _split_path(record_name)
-    if not any(dir_name.startswith(proto) for proto in CLOUD_PROTOCOLS):
+    if not any(dir_name.startswith(proto) for proto in READ_URI_PROTOCOLS):
         dir_name = os.path.abspath(dir_name)
 
     if is_archive_path(record_name) and header.sig_len is None:
@@ -4249,7 +4249,7 @@ def rdsamp(
     _check_source_pn_dir(record_name, pn_dir)
     if pn_dir is not None:
         # check to make sure a cloud path isn't being passed under pn_dir
-        if any(pn_dir.startswith(proto) for proto in CLOUD_PROTOCOLS):
+        if any(pn_dir.startswith(proto) for proto in READ_URI_PROTOCOLS):
             raise ValueError(
                 "Cloud paths should be passed under record_name, not under pn_dir"
             )
