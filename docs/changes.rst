@@ -11,10 +11,17 @@ Version 5.12.0 (Dec 2026)
 -------------------------
 
 This release adds clearer names for record, annotation, and processing APIs,
-exposes source provenance, and supports explicit HTTP record paths. It also
-matches WFDB C rounding for smoothed multi-frequency signals and improves
-XQRS learning at high sample rates. Existing names remain available; remote
-reads using ``pn_dir`` now emit a ``FutureWarning`` with an explicit path.
+exposes source provenance, and supports explicit HTTP paths and local record
+search. It also matches WFDB C rounding for smoothed multi-frequency signals
+and improves XQRS learning at high sample rates. Existing names remain
+available; remote reads using ``pn_dir`` now emit a ``FutureWarning`` with an
+explicit path.
+
+**Find local records in an explicit search path**
+  ``find_record`` returns the first local record stem or archive found in an
+  ordered list of directories. ``wfdb_search_path`` reads simple local
+  directories from the ``WFDB`` environment variable when called explicitly.
+  Existing readers keep using only the path they are given.
 
 **Add readable annotation field aliases**
   ``Annotation`` now exposes ``sample_indices``, ``symbols``, ``subtypes``,
