@@ -2852,6 +2852,7 @@ def read_channel_header(path: str | os.PathLike[str]) -> SingleSegmentHeader | N
     path : str or os.PathLike
         Local record path or ``.hea`` filename, HTTP URL, supported cloud or
         ``physionet://`` URI, or local ``.wfdb`` archive path.
+
     Returns
     -------
     SingleSegmentHeader or None
