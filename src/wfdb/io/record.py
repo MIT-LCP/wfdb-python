@@ -27,6 +27,7 @@ from wfdb.io._coreio import (
     _split_path,
     warn_deprecated_pn_dir,
 )
+from wfdb.io._deprecation import deprecated_legacy_name
 from wfdb.io.archive import WFDBArchive, archive_for_writing, is_archive_path
 from wfdb.io.headers import (
     MultiSegmentHeader,
@@ -1393,6 +1394,7 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
         """
         write_record(path, self, kind=kind, layout=layout)
 
+    @deprecated_legacy_name("Record.wrsamp", "Record.write")
     def wrsamp(self, expanded=False, write_dir="", wfdb_archive=None):
         """Write a WFDB header file and any associated dat files from this object.
 
@@ -3358,6 +3360,7 @@ def _check_archive_read_args(record_name, pn_dir):
         )
 
 
+@deprecated_legacy_name("rdrecord", "read_record")
 @warn_deprecated_pn_dir
 def rdrecord(
     record_name,
@@ -4278,6 +4281,7 @@ def iter_dataframes(
     return chunks()
 
 
+@deprecated_legacy_name("rdsamp", "read_signals")
 @warn_deprecated_pn_dir
 def rdsamp(
     record_name,
@@ -5388,6 +5392,7 @@ def wrsamp(
     record.wrsamp(write_dir=write_dir, expanded=expanded, wfdb_archive=wfdb_archive)
 
 
+@deprecated_legacy_name("dl_database", "download_records")
 def dl_database(
     db_dir,
     dl_dir,

@@ -184,7 +184,7 @@ def test_pn_dir_rdheader_and_rdann(physionet_cache, offline):
     with pytest.warns(FutureWarning, match="pn_dir is deprecated") as caught:
         header = wfdb.rdheader("100", pn_dir="demo/1.0")
         annotation = wfdb.rdann("100", "atr", pn_dir="demo/1.0")
-    assert len(caught) == 2
+    assert len([w for w in caught if w.category is FutureWarning]) == 2
 
     assert header.sig_name == wfdb.rdheader("sample-data/100").sig_name
     expected = wfdb.rdann("sample-data/100", "atr")
@@ -258,7 +258,7 @@ def test_pn_dir_record_name_with_folders(physionet_cache, offline, versions, pn_
         header = wfdb.rdheader(record_name, pn_dir=pn_dir)
         record = wfdb.rdrecord(record_name, pn_dir=pn_dir, sampto=1000)
         annotation = wfdb.rdann(record_name, "atr", pn_dir=pn_dir, sampto=1000)
-    assert len(caught) == 3
+    assert len([w for w in caught if w.category is FutureWarning]) == 3
 
     assert header.sig_name == ["MLII", "V5"]
     expected = wfdb.rdrecord("sample-data/100", sampto=1000)

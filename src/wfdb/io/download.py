@@ -9,6 +9,7 @@ import fsspec
 import numpy as np
 
 from wfdb.io import _url
+from wfdb.io._deprecation import deprecated_legacy_name
 
 # The PhysioNet index url
 PN_INDEX_URL = "https://physionet.org/files/"
@@ -266,6 +267,7 @@ def list_databases(*, all_versions: bool = False) -> list:
     return physionet.list_projects("database", all_versions=all_versions)
 
 
+@deprecated_legacy_name("get_dbs", "list_databases")
 def get_dbs():
     """Get a list of the databases published on PhysioNet.
 
@@ -363,6 +365,7 @@ def _latest_version(db_dir):
             time.sleep(2**attempt)
 
 
+@deprecated_legacy_name("get_record_list", "list_records")
 def get_record_list(db_dir, records="all"):
     """Get a list of records belonging to a database.
 

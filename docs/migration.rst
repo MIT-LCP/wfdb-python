@@ -8,9 +8,20 @@ attributes, alongside the names inherited from the WFDB C tools. This page
 maps the older names to the newer ones and lists the differences that matter
 when switching.
 
-The older names keep working. Apart from ``pn_dir``, which emits a
-``FutureWarning`` (see `Remote sources`_), they do not warn. You can switch
-one call at a time.
+The older names keep working, so you can switch one call at a time. Calling a
+legacy function, such as ``rdrecord`` or ``Record.wrsamp``, emits a
+``DeprecationWarning`` that names its replacement. Python shows these
+warnings in scripts, notebooks and test suites, but not by default when the
+call comes from another installed package. The legacy names will be removed
+in a future major release. Names whose replacement does not yet cover every
+use do not warn: ``rdheader``, the module-level ``wrsamp`` and ``wrann``,
+``mrgann``, ``dl_files`` and ``MultiRecord.wrsamp``. Nor do the legacy
+attribute and argument names. ``pn_dir`` emits a ``FutureWarning`` instead
+(see `Remote sources`_).
+
+To find the calls that need updating, run your code or tests with
+deprecation warnings shown as errors, for example
+``python -W error::DeprecationWarning script.py``.
 
 
 A first example
@@ -75,7 +86,9 @@ Functions
        ``MultiSegmentHeader``. ``read_channel_header`` gives the
        channel-defining header for both record forms, and
        ``read_multi_segment_headers`` gives the master and channel headers of
-       a multi-segment record.
+       a multi-segment record. ``rdheader(..., rd_segments=True)``, which
+       returns a mutable ``MultiRecord`` with every segment header, has no
+       direct replacement, so ``rdheader`` does not warn.
    * - ``rdann``
      - ``read_annotations``
      - Takes an annotation filename such as ``"100.atr"``, or a record path
@@ -83,10 +96,15 @@ Functions
    * - ``wrsamp``, ``Record.wrsamp``
      - ``write_record(path, record)``, ``Record.write(path)``
      - Writes to a complete destination path or ``.wfdb`` archive, and leaves
-       the source object unchanged.
+       the source object unchanged. The module-level ``wrsamp`` takes arrays
+       and header fields directly; with the newer API, build a ``Record``
+       first, for example ``write_record(path, wfdb.Record(...))``. It does
+       not warn.
    * - ``wrann``, ``Annotation.wrann``
      - ``write_annotations(path, annotation)``, ``Annotation.write(path)``
      - The path includes the annotator extension, such as ``"out/100.atr"``.
+       The module-level ``wrann`` takes arrays directly; with the newer API,
+       build an ``Annotation`` first. It does not warn.
        The newer writers store the sampling frequency by default
        (``write_fs=True``), whereas ``Annotation.wrann`` does not. Pass
        ``write_fs=False`` to get the legacy output.
