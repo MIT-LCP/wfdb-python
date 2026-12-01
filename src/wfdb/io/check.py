@@ -1,12 +1,13 @@
-"""Check local WFDB records before sharing them."""
+"""Check WFDB records before sharing them."""
 
 import os
 from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlsplit, urlunsplit
 
-from wfdb.io import _signal
-from wfdb.io.archive import WFDBArchive
+from wfdb.io import _coreio, _signal
+from wfdb.io.archive import WFDBArchive, is_archive_path
 from wfdb.io.header import HeaderSyntaxError
 from wfdb.io.record import (
     MultiRecord,
@@ -23,16 +24,16 @@ class CheckIssue:
 
     Attributes
     ----------
-    path : pathlib.Path
+    path : pathlib.Path or str
         The header or signal file associated with the problem. For an archive,
-        this is the path of the ``.wfdb`` file.
+        this is the path or URI of the ``.wfdb`` file.
     code : str
         A stable identifier for the kind of problem.
     message : str
         A human-readable description of the problem.
     """
 
-    path: Path
+    path: Path | str
     code: str
     message: str
 
@@ -41,7 +42,7 @@ class _Source:
     """Read a record from a directory or an open .wfdb archive."""
 
     def __init__(self, path, archive=None, main_name=None):
-        self.path = path.resolve()
+        self.path = path if _is_remote(path) else path.resolve()
         self.archive = archive
         self.main_name = main_name
 
@@ -49,10 +50,15 @@ class _Source:
         return (self.path, name)
 
     def header_path(self, name):
-        return self.path if self.archive else self.path / f"{name}.hea"
+        return self.path if self.archive else self._path(f"{name}.hea")
 
     def signal_path(self, name):
-        return self.path if self.archive else self.path / name
+        return self.path if self.archive else self._path(name)
+
+    def _path(self, name):
+        if _is_remote(self.path):
+            return _coreio._join_path(self.path, name)
+        return self.path / name
 
     def header_exists(self, name):
         return self.exists(f"{name}.hea")
@@ -60,33 +66,47 @@ class _Source:
     def exists(self, name):
         if self.archive:
             return self.archive.exists(name)
-        return (self.path / name).is_file()
+        path = self._path(name)
+        if _is_remote(path):
+            remote_file = _coreio._fsspec_open(path)
+            return remote_file.fs.isfile(remote_file.path)
+        return path.is_file()
 
     def is_symlink(self, name):
         if self.archive:
             return self.archive.is_symlink(name)
-        return (self.path / name).is_symlink()
+        if _is_remote(self.path):
+            return False
+        return self._path(name).is_symlink()
 
     def file_size(self, name):
         if self.archive:
             return self.archive.file_size(name)
-        return (self.path / name).stat().st_size
+        path = self._path(name)
+        if _is_remote(path):
+            remote_file = _coreio._fsspec_open(path)
+            return remote_file.fs.size(remote_file.path)
+        return path.stat().st_size
 
     def read_header(self, name):
         if self.archive:
             archive_name = None if name == self.main_name else name
             return _parse_header_content(self.archive.read_header(archive_name))
-        return rdheader(str(self.path / name))
+        return rdheader(str(self._path(name)))
 
     def header_text(self, name):
         if self.archive:
             archive_name = None if name == self.main_name else name
             return self.archive.read_header(archive_name)
-        return (self.path / f"{name}.hea").read_text()
+        path = self.header_path(name)
+        if _is_remote(path):
+            with _coreio._fsspec_open(path, "rt") as header:
+                return header.read()
+        return path.read_text()
 
     def read_first_frame(self, name):
         if not self.archive:
-            rdrecord(str(self.path / name), sampto=1, physical=False)
+            rdrecord(str(self._path(name)), sampto=1, physical=False)
             return
         # Read a segment using the already-open archive. Passing the archive
         # path to rdrecord would only read the master's first segment.
@@ -110,13 +130,15 @@ class _Source:
     def issue(self, name, code, message, file_name=None):
         if self.archive:
             target = file_name or f"{name}.hea"
-            return CheckIssue(self.path, code, f"{target}: {message}")
+            if _is_remote(self.path):
+                message = message.replace(self.path, _display_path(self.path))
+            return CheckIssue(_display_path(self.path), code, f"{target}: {message}")
         path = self.signal_path(file_name) if file_name else self.header_path(name)
         return CheckIssue(path, code, message)
 
 
 def check_record(record_name):
-    """Check one local WFDB record and return its problems.
+    """Check one WFDB record and return its problems.
 
     The header is parsed with the normal WFDB reader. The check verifies
     record and segment names, multi-segment channel counts, fixed-layout
@@ -128,7 +150,9 @@ def check_record(record_name):
     Parameters
     ----------
     record_name : str or pathlib.Path
-        Local record path, with no extension or with ``.hea`` or ``.wfdb``.
+        Local path or remote URI, with no extension or with ``.hea`` or
+        ``.wfdb``. A URI with query parameters is supported for archives,
+        but not for ordinary records, which refer to separate files.
 
     Returns
     -------
@@ -141,6 +165,26 @@ def check_record(record_name):
     >>> wfdb.check_record("sample-data/100")
     []
     """
+    if _is_remote(record_name):
+        uri = str(record_name)
+        parts = urlsplit(uri)
+        if parts.fragment:
+            raise ValueError("URI fragments are not supported")
+        if is_archive_path(uri):
+            issues = []
+            _check_archive(uri, issues)
+            return issues
+        if parts.query or parts.fragment:
+            raise ValueError("Query parameters are only supported for .wfdb archives")
+        directory, name = _coreio._split_path(uri)
+        if name.endswith(".hea"):
+            name = name[:-4]
+        if not name or Path(name).suffix:
+            raise ValueError("Expected a record name, .hea file, or .wfdb archive")
+        issues = []
+        _check_record(_Source(directory), name, issues, {}, set())
+        return issues
+
     path = Path(record_name)
     if path.suffix == ".hea":
         path = path.with_suffix("")
@@ -221,7 +265,7 @@ def _dataset_files(directory, ignore):
 
 
 def _check_archive(path, issues):
-    if path.is_symlink():
+    if not _is_remote(path) and path.is_symlink():
         issues.append(CheckIssue(path, "symlink", "Archive is a symbolic link"))
         return
     try:
@@ -229,14 +273,30 @@ def _check_archive(path, issues):
             for entry in archive.namelist():
                 if archive.is_symlink(entry):
                     issues.append(
-                        CheckIssue(path, "symlink", f"{entry}: symbolic link")
+                        CheckIssue(
+                            _display_path(path), "symlink", f"{entry}: symbolic link"
+                        )
                     )
                     return
             name = Path(archive.header_file_name()).stem
             source = _Source(path, archive, name)
             _check_record(source, name, issues, {}, set())
     except Exception as exc:
-        issues.append(CheckIssue(path, "archive", str(exc)))
+        message = str(exc)
+        if _is_remote(path):
+            message = message.replace(path, _display_path(path))
+        issues.append(CheckIssue(_display_path(path), "archive", message))
+
+
+def _is_remote(path):
+    return str(path).startswith(tuple(_coreio.READ_URI_PROTOCOLS))
+
+
+def _display_path(path):
+    if not _is_remote(path):
+        return path
+    parts = urlsplit(path)
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, "", ""))
 
 
 def _check_record(
@@ -518,6 +578,8 @@ def _check_signal_size(source, name, file_name, header, indices, issues):
     except (IndexError, KeyError, OSError, TypeError, ValueError) as exc:
         issues.append(source.issue(name, "signal_layout", str(exc), file_name))
         return
+    if actual is None:
+        return  # Some remote servers do not report a file size.
     if actual < required:
         issues.append(
             source.issue(

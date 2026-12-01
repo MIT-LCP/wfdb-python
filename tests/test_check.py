@@ -3,11 +3,14 @@
 import struct
 import sys
 import zipfile
+from io import BytesIO
 from pathlib import Path
 
+import fsspec
 import pytest
 
 import wfdb
+from tests.test_url import DummyHTTPServer
 from wfdb.cli import main
 
 
@@ -464,3 +467,80 @@ def test_check_cli_explains_signal_path(capsys):
     with pytest.raises(SystemExit, match="2"):
         main(["check", "record.dat"])
     assert "Expected a record name" in capsys.readouterr().err
+
+
+def test_check_remote_record_and_cli(tmp_path, capsys):
+    base = f"memory://{tmp_path.name}/good"
+    with fsspec.open(base + ".hea", "wt") as output:
+        output.write("good 1 250 2\ngood.dat 16 200 11 0 0 0 0 ECG\n")
+    with fsspec.open(base + ".dat", "wb") as output:
+        output.write(struct.pack("<hh", 0, 1))
+
+    assert wfdb.check_record(base) == []
+    assert wfdb.check_record(base + ".hea") == []
+    assert main(["check", base]) == 0
+    assert "No WFDB problems found" in capsys.readouterr().out
+
+    with fsspec.open(base + ".dat", "wb") as output:
+        output.write(b"\0")
+    issues = wfdb.check_record(base)
+    assert "short_signal" in [issue.code for issue in issues]
+    assert issues[0].path == base + ".dat"
+
+
+def test_check_remote_header_and_missing_segment(tmp_path):
+    base = f"memory://{tmp_path.name}/parent"
+    with fsspec.open(base + ".hea", "wt") as output:
+        output.write("parent/1 1 250 2\nmissing 2\n")
+
+    issues = wfdb.check_record(base)
+    assert [issue.code for issue in issues] == ["missing_segment"]
+    assert issues[0].path == f"memory://{tmp_path.name}/missing.hea"
+
+    with fsspec.open(base + ".hea", "wt") as output:
+        output.write("wrong/parent 1 250 2\n")
+    issues = wfdb.check_record(base)
+    assert [issue.code for issue in issues] == ["header"]
+    assert "directory prefix" in issues[0].message
+
+
+def test_check_remote_archive(tmp_path):
+    data = BytesIO()
+    with zipfile.ZipFile(data, "w") as output:
+        output.writestr("good.hea", "good 1 250 2\ngood.dat 16 200 11 0 0 0 0 ECG\n")
+        output.writestr("good.dat", struct.pack("<hh", 0, 1))
+    uri = f"memory://{tmp_path.name}/good.wfdb"
+    with fsspec.open(uri, "wb") as output:
+        output.write(data.getvalue())
+
+    assert wfdb.check_record(uri) == []
+
+
+def test_check_remote_record_rejects_query_parameters():
+    with pytest.raises(ValueError, match="only supported for .wfdb archives"):
+        wfdb.check_record("https://example.org/100?token=secret")
+    with pytest.raises(ValueError, match="URI fragments are not supported"):
+        wfdb.check_record("https://example.org/100.wfdb#fragment")
+
+
+def test_check_http_record_and_archive():
+    header = b"good 1 250 2\ngood.dat 16 200 11 0 0 0 0 ECG\n"
+    signal = struct.pack("<hh", 0, 1)
+    data = BytesIO()
+    with zipfile.ZipFile(data, "w") as output:
+        output.writestr("good.hea", header)
+        output.writestr("good.dat", signal)
+    files = {
+        "/db/good.hea": header,
+        "/db/good.dat": signal,
+        "/db/good.wfdb": data.getvalue(),
+        "/db/bad.wfdb?token=secret": b"not an archive",
+    }
+    with DummyHTTPServer(files, allow_gzip=False) as server:
+        assert wfdb.check_record(server.url("db/good")) == []
+        assert wfdb.check_record(server.url("db/good.wfdb")) == []
+        issue = wfdb.check_record(server.url("db/bad.wfdb") + "?token=secret")[0]
+        assert issue.code == "archive"
+        assert issue.path == server.url("db/bad.wfdb")
+        assert "token=secret" not in issue.message
+        assert any(value is not None for value in server.ranges)

@@ -10,12 +10,12 @@ def main(argv=None):
     """Run the WFDB command-line interface."""
     parser = argparse.ArgumentParser(prog="wfdb")
     commands = parser.add_subparsers(dest="command", required=True)
-    check = commands.add_parser("check", help="check local WFDB records")
-    check.add_argument("path", type=Path, help="record or dataset directory")
+    check = commands.add_parser("check", help="check WFDB records")
+    check.add_argument("path", help="record path, URI, or local dataset directory")
     args = parser.parse_args(argv)
 
     try:
-        if args.path.is_dir():
+        if Path(args.path).is_dir():
             issues = check_dataset(args.path)
         else:
             issues = check_record(args.path)

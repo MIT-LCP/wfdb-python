@@ -663,12 +663,19 @@ Checking WFDB records
 ---------------------
 
 Run ``wfdb check PATH`` before sharing a record or a dataset directory. The
-command checks each local header and ``.wfdb`` archive, follows multi-segment
+command accepts a local record, a remote record URI, a local or remote
+``.wfdb`` archive, or a local dataset directory. It follows multi-segment
 references, compares segment lengths, master channel counts, and fixed-layout
 signals, verifies signal
 file references and the minimum size of uncompressed signal files, and reads
 the first frame of each segment. It exits with status 1 if it finds a problem.
 It does not scan all samples or annotation files.
+Remote dataset directories are not enumerated; pass a record or archive URI.
+
+.. code-block:: shell
+
+    wfdb check physionet://mitdb/1.0.0/100
+    wfdb check https://example.org/records/100.wfdb
 
 The same checks are available from Python:
 
