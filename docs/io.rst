@@ -9,7 +9,8 @@ WFDB Records
 ---------------
 
 .. automodule:: wfdb.io
-    :members: rdrecord, read_record, write_record, rdheader, read_header,
+    :members: rdrecord, read_record, write_record, find_record,
+              wfdb_search_path, rdheader, read_header,
               read_multi_segment_headers,
               read_signals,
               rdsamp, iter_dataframes, wrsamp, sampfreq, signame, wfdbdesc,
@@ -731,6 +732,28 @@ and :ref:`reading-from-custom-http-server`. Legacy calls using
 ``wfdb.io.download.set_db_index_url`` still work, but versionless
 ``pn_dir`` values look up the latest version on PhysioNet, even for a
 custom server.
+
+To search local directories before reading, call ``find_record`` explicitly:
+
+.. code-block:: python
+
+    path = wfdb.find_record(
+        "mitdb/100", search_path=["/data/physionet", "."]
+    )
+    record = wfdb.read_record(path)
+
+The first directory containing ``mitdb/100.hea`` or a ``.wfdb`` archive
+wins; within one directory, the header takes precedence if both exist.
+The returned path is absolute. Lookup checks for a header or archive;
+the reader still needs access to any signal files referenced by that header.
+No WFDB read function searches these directories automatically. If the
+``WFDB`` environment variable contains only local directories separated by
+the operating system's path separator, opt in with
+``search_path=wfdb.wfdb_search_path()``. This helper does not implement the
+C library's URL entries, whitespace separators, or indirect path files. If a
+path entry contains whitespace but is not an existing directory, the helper
+raises an error that suggests using the OS path separator. Pass an explicit
+URI to a reader for remote records.
 
 Legacy ``wrsamp`` and ``wrann`` put files in ``write_dir`` using the record
 name supplied to the writer. ``write_record(path, record)`` takes a complete
