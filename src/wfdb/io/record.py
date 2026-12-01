@@ -242,6 +242,33 @@ def _validated_count(value, name):
     return count
 
 
+def _validated_signal_array(value, name, dimensions, kind):
+    """Check the shape and dtype of an array assigned through a readable alias."""
+    dtype_kinds = "f" if kind == "physical" else "iu"
+    if (
+        not isinstance(value, np.ndarray)
+        or value.ndim != dimensions
+        or value.dtype.kind not in dtype_kinds
+    ):
+        numeric_kind = "floating" if kind == "physical" else "integer"
+        raise TypeError(f"{name} must be a {dimensions}D {numeric_kind} NumPy array")
+
+
+def _validated_signal_alias(value, name, *, expanded, kind):
+    """Validate a readable signal alias without changing its array values."""
+    if value is None:
+        return None
+    if not expanded:
+        _validated_signal_array(value, name, 2, kind)
+        return value
+    if not isinstance(value, (list, tuple)):
+        raise TypeError(f"{name} must be a list or tuple of 1D arrays")
+    for channel, array in enumerate(value):
+        _validated_signal_array(array, f"{name}[{channel}]", 1, kind)
+    # The existing writer requires a list for expanded values.
+    return list(value) if isinstance(value, tuple) else value
+
+
 def _positive_samples_per_frame(value, channel):
     """Return a channel's positive integer samples-per-frame value."""
     message = f"samples_per_frame[{channel}] must be a positive integer"
@@ -911,22 +938,25 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
     ----------
     p_signal : ndarray, optional
         An (MxN) 2d numpy array, where M is the signal length. Gives the
-        physical signal values intended to be written. Either p_signal or
-        d_signal must be set, but not both. If p_signal is set, this method will
-        use it to perform analogue-digital conversion, writing the resultant
-        digital values to the dat file(s). If fmt is set, gain and baseline must
-        be set or unset together. If fmt is unset, gain and baseline must both
-        be unset.
+        physical signal values. When writing a uniform record, these values
+        are converted to digital if ``d_signal`` is absent. If fmt is set,
+        gain and baseline must be set or unset together. If fmt is unset, gain
+        and baseline must both be unset.
     d_signal : ndarray, optional
         An (MxN) 2d numpy array, where M is the signal length. Gives the
-        digital signal values intended to be directly written to the dat
-        file(s). The dtype must be an integer type. Either p_signal or d_signal
-        must be set, but not both. In addition, if d_signal is set, fmt, gain
-        and baseline must also all be set.
-    e_p_signal : ndarray, optional
+        digital signal values. The dtype must be an integer type. When both
+        uniform forms are present, the writer uses these digital values. The
+        arrays are independent; editing one does not update the other.
+    e_p_signal : list of ndarray, optional
         The expanded physical conversion of the signal as a list of 1d numpy arrays.
-    e_d_signal : ndarray, optional
+    e_d_signal : list of ndarray, optional
         The expanded digital conversion of the signal as a list of 1d numpy arrays.
+    physical_signals, digital_signals : ndarray, optional
+        Readable aliases for ``p_signal`` and ``d_signal``. Each is a 2D array
+        with one value per channel per base frame.
+    expanded_physical_signals, expanded_digital_signals : list of ndarray, optional
+        Readable aliases for ``e_p_signal`` and ``e_d_signal``. Each channel has
+        its own 1D array, retaining every sample in each base frame.
     record_name : str, optional
         The name of the WFDB record to be read, without any file
         extensions. If the argument contains any path delimiter
@@ -1060,6 +1090,10 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
         n_frames=None,
         samples_per_frame=None,
         formats=None,
+        physical_signals=None,
+        digital_signals=None,
+        expanded_physical_signals=None,
+        expanded_digital_signals=None,
     ):
         # Note the lack of the 'n_seg' field. Single segment records cannot
         # have this field. Even n_seg = 1 makes the header a multi-segment
@@ -1068,6 +1102,25 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
             raise TypeError("cannot specify both samps_per_frame and samples_per_frame")
         if formats is not None and fmt is not None:
             raise TypeError("cannot specify both fmt and formats")
+        signal_aliases = (
+            ("p_signal", "physical_signals", p_signal, physical_signals),
+            ("d_signal", "digital_signals", d_signal, digital_signals),
+            (
+                "e_p_signal",
+                "expanded_physical_signals",
+                e_p_signal,
+                expanded_physical_signals,
+            ),
+            (
+                "e_d_signal",
+                "expanded_digital_signals",
+                e_d_signal,
+                expanded_digital_signals,
+            ),
+        )
+        for old_name, new_name, old_value, new_value in signal_aliases:
+            if old_value is not None and new_value is not None:
+                raise TypeError(f"cannot specify both {old_name} and {new_name}")
         super().__init__(
             record_name=record_name,
             n_sig=n_sig,
@@ -1089,6 +1142,14 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
         self.d_signal = d_signal
         self.e_p_signal = e_p_signal
         self.e_d_signal = e_d_signal
+        if physical_signals is not None:
+            self.physical_signals = physical_signals
+        if digital_signals is not None:
+            self.digital_signals = digital_signals
+        if expanded_physical_signals is not None:
+            self.expanded_physical_signals = expanded_physical_signals
+        if expanded_digital_signals is not None:
+            self.expanded_digital_signals = expanded_digital_signals
 
         self.file_name = file_name
         self.fmt = fmt
@@ -1110,6 +1171,50 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
         self.source_segments = source_segments
         # The skew already applied to the signals when they were read, if any
         self._applied_skew = None
+
+    @property
+    def physical_signals(self):
+        """Return the uniform physical values, also available as ``p_signal``."""
+        return self.p_signal
+
+    @physical_signals.setter
+    def physical_signals(self, value):
+        self.p_signal = _validated_signal_alias(
+            value, "physical_signals", expanded=False, kind="physical"
+        )
+
+    @property
+    def digital_signals(self):
+        """Return the uniform digital values, also available as ``d_signal``."""
+        return self.d_signal
+
+    @digital_signals.setter
+    def digital_signals(self, value):
+        self.d_signal = _validated_signal_alias(
+            value, "digital_signals", expanded=False, kind="digital"
+        )
+
+    @property
+    def expanded_physical_signals(self):
+        """Return expanded physical values, also available as ``e_p_signal``."""
+        return self.e_p_signal
+
+    @expanded_physical_signals.setter
+    def expanded_physical_signals(self, value):
+        self.e_p_signal = _validated_signal_alias(
+            value, "expanded_physical_signals", expanded=True, kind="physical"
+        )
+
+    @property
+    def expanded_digital_signals(self):
+        """Return expanded digital values, also available as ``e_d_signal``."""
+        return self.e_d_signal
+
+    @expanded_digital_signals.setter
+    def expanded_digital_signals(self, value):
+        self.e_d_signal = _validated_signal_alias(
+            value, "expanded_digital_signals", expanded=True, kind="digital"
+        )
 
     @property
     def formats(self):

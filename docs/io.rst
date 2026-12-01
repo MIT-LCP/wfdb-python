@@ -100,6 +100,23 @@ channel; it leaves the original record's list unchanged. For the number of
 values currently loaded, inspect the selected signal array. Expanded writes
 check that every multiplier is positive, including after in-place list edits.
 
+``Record`` also has readable names for its four loaded signal arrays:
+``physical_signals`` and ``digital_signals`` are uniform 2D arrays, while
+``expanded_physical_signals`` and ``expanded_digital_signals`` are lists of 1D
+arrays with every channel sample. They refer to ``p_signal``, ``d_signal``,
+``e_p_signal``, and ``e_d_signal``, respectively. Either spelling can be used
+in the constructor or for assignment. Both spellings share the same object;
+there is no extra copy or synchronization. Several forms can be present, and
+editing one form does not update the others. ``Record.write`` requires a
+``kind`` or ``layout`` choice when it cannot select a unique form. For an
+explicit result containing exactly one form, use ``read_signals``.
+Assignments through the readable names check that uniform values are 2D
+NumPy arrays and expanded values are per-channel 1D arrays. Physical arrays
+must have a floating dtype and digital arrays an integer dtype. Expanded
+values may be a list or tuple; a tuple is stored as a list of the same arrays
+because the existing writer requires a list. Assignments through the older
+names retain their existing behavior.
+
 .. code-block:: python
 
     import wfdb
@@ -327,6 +344,58 @@ every sample. Choose ``kind="physical"`` for floating values or
 ``i`` has ``n_frames * samples_per_frame[i]`` values and a sample frequency
 of ``metadata.fs * samples_per_frame[i]``. The metadata describes the selected
 view, not necessarily the whole source header.
+The expanded arrays on a mutable ``Record`` are lists; ``read_signals`` returns
+a tuple of arrays within ``ExpandedSignals``.
+
+The result shape depends on ``layout``, not the number of selected channels.
+Even with one channel, expanded values remain a tuple containing one 1D array,
+and uniform values remain a 2D array with one column. To obtain a single
+channel's 1D values:
+
+.. code-block:: python
+
+    expanded = wfdb.read_signals(
+        "sample-data/mixedsignals", channels=[0], layout="expanded"
+    )
+    channel = expanded.signals.values[0]
+
+    uniform = wfdb.read_signals(
+        "sample-data/mixedsignals", channels=[0], layout="uniform"
+    )
+    channel = uniform.signals.values[:, 0]
+
+The legacy read options map to the new reader as follows:
+
+.. list-table:: Legacy and explicit signal read options
+   :header-rows: 1
+   :widths: 36 28 36
+
+   * - ``rdrecord`` or ``rdsamp``
+     - ``read_signals``
+     - Notes
+   * - ``smooth_frames=True`` or ``False`` on ``rdrecord``
+     - ``layout="uniform"`` or ``"expanded"``
+     - ``rdsamp`` always returns uniform values.
+   * - ``physical=True`` or ``False`` on ``rdrecord``
+     - ``kind="physical"`` or ``"digital"``
+     - ``rdsamp`` always returns physical values.
+   * - ``return_res=N``
+     - ``resolution=N``
+     - The value selects numeric width in bits.
+   * - ``sampfrom`` and ``sampto``
+     - ``start`` and ``stop``
+     - ``stop`` is exclusive, as ``sampto`` is.
+   * - ``m2s=True`` on ``rdrecord``
+     - Automatic
+     - ``read_signals`` always combines segments.
+   * - ``m2s=False`` on ``rdrecord``
+     - No equivalent
+     - Use ``read_record(combine_segments=False)`` for a ``MultiRecord``.
+
+``read_signals`` always returns a ``SignalRead``; unlike ``rdsamp``, it does
+not return an ``(array, fields)`` pair. ``read_record`` remains available when
+the mutable ``Record`` or an uncombined ``MultiRecord`` is needed.
+``channels``, ``channel_names``, and ``ignore_skew`` keep their names.
 
 Conversions return a new result with independent arrays, even when the values
 already have the requested kind. They preserve the layout and leave the
