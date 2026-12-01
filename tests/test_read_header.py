@@ -209,6 +209,33 @@ def test_read_multi_segment_headers_needs_only_two_headers(tmp_path):
     assert pickle.loads(pickle.dumps(headers)) == headers
 
 
+def test_read_channel_header_has_one_type_for_single_and_variable_layout(tmp_path):
+    """Header-only callers get channel details without opening signal files."""
+    single = wfdb.read_channel_header("sample-data/100")
+    assert isinstance(single, wfdb.SingleSegmentHeader)
+    assert single == wfdb.read_header("sample-data/100")
+    assert single.signals[0].units == "mV"
+    assert single.signals[0].samples_per_frame == 1
+
+    source = Path("sample-data/multi-segment/s25047")
+    name = "s25047-2704-05-04-10-44"
+    for header in (name, "3234460_layout"):
+        (tmp_path / f"{header}.hea").write_bytes(
+            (source / f"{header}.hea").read_bytes()
+        )
+    variable = wfdb.read_channel_header(tmp_path / name)
+    assert isinstance(variable, wfdb.SingleSegmentHeader)
+    assert variable.record_name == "3234460_layout"
+    assert [signal.name for signal in variable.signals] == ["II", "V", "ABP"]
+    assert sorted(path.suffix for path in tmp_path.iterdir()) == [".hea", ".hea"]
+
+
+def test_read_channel_header_requires_one_explicit_path():
+    """The new reader does not accept the deprecated remote-location argument."""
+    with pytest.raises(TypeError, match="pn_dir"):
+        wfdb.read_channel_header("100", pn_dir="mitdb/1.0.0")
+
+
 def test_read_multi_segment_headers_skips_fixed_layout_gap(tmp_path):
     """The first real data segment defines fixed-layout signal metadata."""
     (tmp_path / "m.hea").write_text("m/2 1 100 4\n~ 2\ns 2\n")
@@ -221,6 +248,11 @@ def test_read_multi_segment_headers_skips_fixed_layout_gap(tmp_path):
     assert headers.signal_header.record_name == "s"
     assert headers.signal_header.signals[0].name == "I"
 
+    signal_header = wfdb.read_channel_header(tmp_path / "m")
+    assert signal_header == headers.signal_header
+    assert signal_header.signals[0].units == "mV"
+    assert signal_header.signals[0].samples_per_frame == 1
+
 
 def test_read_multi_segment_headers_with_only_gaps(tmp_path):
     """No channel-defining header is invented when all segments are gaps."""
@@ -231,6 +263,7 @@ def test_read_multi_segment_headers_with_only_gaps(tmp_path):
     assert headers.main_header.segments == (wfdb.SegmentReference("~", 2),)
     assert headers.signal_reference is None
     assert headers.signal_header is None
+    assert wfdb.read_channel_header(tmp_path / "m") is None
 
 
 def test_read_multi_segment_headers_rejects_missing_layout(tmp_path):
@@ -265,6 +298,7 @@ def test_read_multi_segment_headers_from_archive(tmp_path):
     assert headers.signal_reference.name == "3269321_layout"
     assert headers.signal_header.n_frames == 0
     assert len(headers.signal_header.signals) == headers.main_header.n_signals
+    assert wfdb.read_channel_header(path) == headers.signal_header
 
 
 def test_read_multi_segment_headers_requires_multi_segment_record(tmp_path):

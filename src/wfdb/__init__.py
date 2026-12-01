@@ -48,6 +48,7 @@ from wfdb.io.record import (
     rdheader,
     rdrecord,
     rdsamp,
+    read_channel_header,
     read_header,
     read_multi_segment_headers,
     read_record,

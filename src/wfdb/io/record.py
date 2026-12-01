@@ -2837,6 +2837,35 @@ def read_header(
     return _from_parsed_header(parsed)
 
 
+def read_channel_header(path: str | os.PathLike[str]) -> SingleSegmentHeader | None:
+    """Read the source header that defines a record's signal channels.
+
+    For a single-segment record, return its header. For a variable-layout
+    multi-segment record, return its zero-length layout header. For a
+    fixed-layout record, return the first non-gap segment header. Return
+    ``None`` when all segments are gaps. Only the master and channel-defining
+    headers are read; signal samples are not loaded. Calibration and file
+    layout describe that one source header, not necessarily every segment.
+
+    Parameters
+    ----------
+    path : str or os.PathLike
+        Local record path or ``.hea`` filename, HTTP URL, supported cloud or
+        ``physionet://`` URI, or local ``.wfdb`` archive path.
+
+    Returns
+    -------
+    SingleSegmentHeader or None
+        The channel-defining source header, or ``None`` if there is none.
+
+    """
+    path = _normalize_header_filename(path)
+    main = read_header(path)
+    if isinstance(main, SingleSegmentHeader):
+        return main
+    return _multi_segment_headers(path, main, None).signal_header
+
+
 @warn_deprecated_pn_dir
 def read_multi_segment_headers(
     path: str | os.PathLike[str], *, pn_dir: str | None = None
@@ -2876,6 +2905,11 @@ def read_multi_segment_headers(
     main = read_header(path, pn_dir=pn_dir)
     if not isinstance(main, MultiSegmentHeader):
         raise ValueError(f"{path!s} is not a multi-segment record")
+    return _multi_segment_headers(path, main, pn_dir)
+
+
+def _multi_segment_headers(path, main, pn_dir):
+    """Read one channel-defining header for an already parsed master header."""
     if main.layout == "variable" and main.segments[0].name == "~":
         raise ValueError("Variable-layout record has no layout header")
 
