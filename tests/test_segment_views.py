@@ -29,9 +29,21 @@ def test_header_only_fixed_layout_segment_views():
 
 def test_selected_variable_layout_distinguishes_layout_gap_and_data():
     """Offsets in both result forms refer to the returned frame selection."""
+    header = wfdb.read_header(VARIABLE)
+    bundle = wfdb.read_multi_segment_headers(VARIABLE)
     multi = wfdb.read_record(VARIABLE, start=25735, stop=25750, combine_segments=False)
     combined = wfdb.read_record(VARIABLE, start=25735, stop=25750)
 
+    assert [(ref.name, ref.n_frames) for ref in header.segments[:3]] == [
+        ("3234460_layout", 0),
+        ("~", 25740),
+        ("3234460_0001", 28637),
+    ]
+    assert bundle.signal_reference == header.segments[0]
+    assert bundle.signal_header.n_frames == 0
+    assert multi.source_selection == combined.source_selection
+    assert combined.source_selection.start == 25735
+    assert combined.source_selection.stop == 25750
     assert [
         (view.kind, view.name, view.start, view.stop) for view in multi.segment_views
     ] == [
@@ -50,6 +62,40 @@ def test_selected_variable_layout_distinguishes_layout_gap_and_data():
     assert [
         (view.name, view.start, view.stop) for view in multi.segment_views[1:]
     ] == list(combined.source_segments)
+
+
+def test_fixed_layout_descriptors_relate_source_and_selected_frames():
+    """Header references keep source lengths while both result views clip them."""
+    path = "sample-data/multi-segment/041s/041s"
+    header = wfdb.read_header(path)
+    bundle = wfdb.read_multi_segment_headers(path)
+    preserved = wfdb.read_record(path, start=900, stop=1100, combine_segments=False)
+    combined = wfdb.read_record(path, start=900, stop=1100)
+    signals = wfdb.read_signals(path, start=900, stop=1100, layout="uniform")
+
+    assert [(ref.name, ref.n_frames) for ref in header.segments] == [
+        ("041s01", 1000),
+        ("041s02", 1000),
+    ]
+    assert bundle.signal_reference == header.segments[0]
+    assert bundle.signal_header.record_name == "041s01"
+    assert preserved.source_selection == combined.source_selection
+    assert combined.source_selection.start == 900
+    assert combined.source_selection.stop == 1100
+    assert [
+        (view.kind, view.name, view.start, view.stop)
+        for view in preserved.segment_views
+    ] == [
+        ("data", "041s01", 0, 100),
+        ("data", "041s02", 100, 200),
+    ]
+    assert [
+        (part.name, part.start, part.stop) for part in combined.source_segments
+    ] == [
+        ("041s01", 0, 100),
+        ("041s02", 100, 200),
+    ]
+    assert tuple(combined.source_segments) == signals.source_segments
 
 
 def test_unloaded_data_segment_is_not_called_a_gap():

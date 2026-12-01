@@ -510,31 +510,68 @@ so it can use substantial memory for a large record.
 Multi-segment reads
 -------------------
 
-``rdrecord`` combines a multi-segment recording into one continuous ``Record``
-by default (``m2s=True``). Its signal arrays contain the selected frames in
-time order. With ``m2s=False``, it returns a ``MultiRecord`` with a
-``segments`` list instead. An entry is ``None`` for a ``"~"`` gap or when a
-nonempty segment contains none of the requested channels. Its ``seg_name``
+``read_record`` combines a multi-segment recording into one continuous
+``Record`` by default (``combine_segments=True``). Its signal arrays contain
+the selected frames in time order. With ``combine_segments=False``, it
+returns a ``MultiRecord`` with a ``segments`` list instead. An entry is
+``None`` for a ``"~"`` gap or when a nonempty segment contains none of the
+requested channels. Its ``seg_name``
 and ``seg_len`` entries still retain that segment's name and length. In a
 variable-layout record, the zero-length first segment describes the channel
 layout and contains no samples.
 
-``MultiRecord.segment_views`` combines the current segment names and lengths
-into read-only descriptors with ``index``, ``kind``, ``start``, ``stop``, and
-``n_frames``. ``kind`` is ``"layout"``, ``"gap"``, or ``"data"`` and does not
-depend on whether ``segments[index]`` has a loaded ``Record``. Frame offsets
-are relative to the returned view; the layout header occupies no frames.
-The property returns ``None`` if the segment lists are incomplete while a
-manually constructed record is being edited; check for ``None`` before
-iterating in that case. It does not read any files.
+The three segment descriptors answer different questions:
 
-The combined ``Record.source_segments`` lists the source name and frame range
-of every segment whose time range overlaps the returned selection, including
-``"~"`` gaps and segments with no selected channel values. ``start`` is
-inclusive and ``stop`` is exclusive. These offsets start at zero in the
-*returned* record, even when ``sampfrom`` selected a later part of the source.
-Each entry also has ``kind`` (``"gap"`` or ``"data"``) and ``n_frames``.
-An ordinary single-segment ``Record`` has
+.. list-table::
+   :header-rows: 1
+   :widths: 28 30 42
+
+   * - Descriptor
+     - Coordinates
+     - Entries
+   * - ``read_header(path).segments``: ``SegmentReference``
+     - Full source record; each entry gives its declared ``n_frames``.
+     - Every reference in the main header, including the zero-length layout
+       entry and ``"~"`` gaps. No segment files are read.
+   * - ``read_record(path, combine_segments=False).segment_views``:
+       ``SegmentView``
+     - Selected result; ``start`` and exclusive ``stop`` begin at zero.
+     - Every segment in the preserved result, including the layout entry,
+       gaps, and data segments whose values were not loaded.
+   * - ``read_record(path).source_segments``: ``SourceSegment``
+     - Combined result; ``start`` and exclusive ``stop`` begin at zero.
+     - Every segment contributing frames, including gaps and data segments
+       with no selected channel values. Zero-length layout entries are absent.
+
+For either loaded form, ``source_selection.start`` and ``.stop`` retain the
+requested frame range in the *source* record. This lets you relate a selected
+view back to the unselected header. A layout entry defines channels but
+contributes no frames; a gap contributes frames but has no signal file. A
+data segment can have no loaded ``Record`` when it has none of the requested
+channels, without becoming a gap.
+
+To inspect channel names and calibration without loading samples, use
+``read_multi_segment_headers``. It reads the main header and one header that
+defines channels: the layout header for variable layout, or the first
+non-gap segment for fixed layout. Other segments can have different
+calibration; inspect their headers separately when those details matter.
+
+Use ``read_signals`` when only the selected signal values and metadata are
+needed. It returns a ``SignalRead`` for either a single-segment source or a
+combined multi-segment source; the latter retains ``source_segments`` for
+provenance. A preserved segment sequence is available through
+``read_record(..., combine_segments=False)``.
+
+``MultiRecord.segment_views`` is a read-only snapshot derived from the current
+``seg_name`` and ``seg_len`` lists. Each descriptor also has an ``index``,
+``kind``, and ``n_frames``. The property returns ``None`` if the segment lists
+are incomplete while a manually constructed record is being edited; check
+for ``None`` before iterating in that case. It does not read any files. On a
+header-only result from ``rdheader``, its offsets describe the full source
+because no frame selection was made.
+
+Each ``SourceSegment`` also has ``kind`` (``"gap"`` or ``"data"``) and
+``n_frames``. An ordinary single-segment ``Record`` has
 ``source_segments=None``. Combining changes the in-memory view; it does not
 rewrite or join the source files.
 
@@ -550,17 +587,18 @@ segments have no samples for them.
     import wfdb
 
     path = "sample-data/multi-segment/s25047/s25047-2704-05-04-10-44"
-    record = wfdb.rdrecord(
-        path, sampfrom=25735, sampto=25750, force_channels=True
+    record = wfdb.read_record(
+        path, start=25735, stop=25750, force_channels=True
     )
-    assert record.sig_len == 15
+    assert record.n_frames == 15
     assert [(s.name, s.start, s.stop) for s in record.source_segments] == [
         ("~", 0, 5),
         ("3234460_0001", 5, 15),
     ]
 
-    segments = wfdb.rdrecord(
-        path, sampfrom=25735, sampto=25750, force_channels=True, m2s=False
+    segments = wfdb.read_record(
+        path, start=25735, stop=25750,
+        force_channels=True, combine_segments=False,
     )
     assert isinstance(segments, wfdb.MultiRecord)
     assert segments.segments[1] is None
@@ -570,16 +608,16 @@ segments have no samples for them.
         ("data", 5, 15),
     ]
 
-    abp = wfdb.rdrecord(
-        path, sampfrom=25740, sampto=25750,
+    abp = wfdb.read_record(
+        path, start=25740, stop=25750,
         channel_names=["ABP"], force_channels=True,
     )
     assert [(s.name, s.start, s.stop) for s in abp.source_segments] == [
         ("3234460_0001", 0, 10),
     ]
-    abp_segments = wfdb.rdrecord(
-        path, sampfrom=25740, sampto=25750,
-        channel_names=["ABP"], force_channels=True, m2s=False,
+    abp_segments = wfdb.read_record(
+        path, start=25740, stop=25750,
+        channel_names=["ABP"], force_channels=True, combine_segments=False,
     )
     assert abp_segments.seg_name[1] == "3234460_0001"
     assert abp_segments.segments[1] is None  # No ABP values in this segment.
