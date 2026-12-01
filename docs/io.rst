@@ -110,6 +110,12 @@ there is no extra copy or synchronization. Several forms can be present, and
 editing one form does not update the others. ``Record.write`` requires a
 ``kind`` or ``layout`` choice when it cannot select a unique form. For an
 explicit result containing exactly one form, use ``read_signals``.
+Assignments through the readable names check that uniform values are 2D
+NumPy arrays and expanded values are per-channel 1D arrays. Physical arrays
+must have a floating dtype and digital arrays an integer dtype. Expanded
+values may be a list or tuple; a tuple is stored as a list of the same arrays
+because the existing writer requires a list. Assignments through the older
+names retain their existing behavior.
 
 .. code-block:: python
 
@@ -338,6 +344,8 @@ every sample. Choose ``kind="physical"`` for floating values or
 ``i`` has ``n_frames * samples_per_frame[i]`` values and a sample frequency
 of ``metadata.fs * samples_per_frame[i]``. The metadata describes the selected
 view, not necessarily the whole source header.
+The expanded arrays on a mutable ``Record`` are lists; ``read_signals`` returns
+a tuple of arrays within ``ExpandedSignals``.
 
 The result shape depends on ``layout``, not the number of selected channels.
 Even with one channel, expanded values remain a tuple containing one 1D array,
@@ -374,6 +382,9 @@ The legacy read options map to the new reader as follows:
    * - ``return_res=N``
      - ``resolution=N``
      - The value selects numeric width in bits.
+   * - ``sampfrom`` and ``sampto``
+     - ``start`` and ``stop``
+     - ``stop`` is exclusive, as ``sampto`` is.
    * - ``m2s=True`` on ``rdrecord``
      - Automatic
      - ``read_signals`` always combines segments.
@@ -384,6 +395,7 @@ The legacy read options map to the new reader as follows:
 ``read_signals`` always returns a ``SignalRead``; unlike ``rdsamp``, it does
 not return an ``(array, fields)`` pair. ``read_record`` remains available when
 the mutable ``Record`` or an uncombined ``MultiRecord`` is needed.
+``channels``, ``channel_names``, and ``ignore_skew`` keep their names.
 
 Conversions return a new result with independent arrays, even when the values
 already have the requested kind. They preserve the layout and leave the

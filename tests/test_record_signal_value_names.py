@@ -55,6 +55,53 @@ def test_constructor_accepts_either_signal_name(old_name, new_name, values):
         wfdb.Record(**{old_name: values, new_name: values})
 
 
+@pytest.mark.parametrize(
+    ("new_name", "invalid"),
+    [
+        ("physical_signals", [[1.0, 2.0]]),
+        ("physical_signals", np.array([1.0, 2.0])),
+        ("physical_signals", np.array([[1, 2]])),
+        ("digital_signals", np.array([[1.0, 2.0]])),
+        ("digital_signals", np.array([1, 2])),
+        ("expanded_physical_signals", np.array([[1.0, 2.0]])),
+        ("expanded_physical_signals", [np.array([[1.0, 2.0]])]),
+        ("expanded_digital_signals", [np.array([1.0, 2.0])]),
+    ],
+)
+def test_new_signal_names_reject_invalid_values(new_name, invalid):
+    with pytest.raises(TypeError, match=new_name):
+        wfdb.Record(**{new_name: invalid})
+
+    record = wfdb.Record()
+    with pytest.raises(TypeError, match=new_name):
+        setattr(record, new_name, invalid)
+    assert getattr(record, new_name) is None
+
+
+def test_legacy_signal_names_keep_their_assignment_behavior():
+    record = wfdb.Record()
+    invalid = [[1.0, 2.0]]
+    record.p_signal = invalid
+    assert record.physical_signals is invalid
+
+
+def test_expanded_tuple_is_stored_as_a_writable_list(tmp_path):
+    record = wfdb.read_record(
+        "sample-data/mixedsignals", stop=4, kind="digital", layout="expanded"
+    )
+    values = tuple(record.expanded_digital_signals)
+    record.expanded_digital_signals = values
+    assert isinstance(record.e_d_signal, list)
+    assert all(
+        current is original for current, original in zip(record.e_d_signal, values)
+    )
+    record.write(tmp_path / "copy", kind="digital", layout="expanded")
+
+    constructed = wfdb.Record(expanded_digital_signals=values)
+    assert isinstance(constructed.e_d_signal, list)
+    assert constructed.e_d_signal[0] is values[0]
+
+
 def test_all_signal_forms_can_coexist_and_remain_independent():
     record = wfdb.Record(
         physical_signals=np.array([[1.0]]),

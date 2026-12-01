@@ -242,6 +242,33 @@ def _validated_count(value, name):
     return count
 
 
+def _validated_signal_array(value, name, dimensions, kind):
+    """Check the shape and dtype of an array assigned through a readable alias."""
+    dtype_kinds = "f" if kind == "physical" else "iu"
+    if (
+        not isinstance(value, np.ndarray)
+        or value.ndim != dimensions
+        or value.dtype.kind not in dtype_kinds
+    ):
+        numeric_kind = "floating" if kind == "physical" else "integer"
+        raise TypeError(f"{name} must be a {dimensions}D {numeric_kind} NumPy array")
+
+
+def _validated_signal_alias(value, name, *, expanded, kind):
+    """Validate a readable signal alias without changing its array values."""
+    if value is None:
+        return None
+    if not expanded:
+        _validated_signal_array(value, name, 2, kind)
+        return value
+    if not isinstance(value, (list, tuple)):
+        raise TypeError(f"{name} must be a list or tuple of 1D arrays")
+    for channel, array in enumerate(value):
+        _validated_signal_array(array, f"{name}[{channel}]", 1, kind)
+    # The existing writer requires a list for expanded values.
+    return list(value) if isinstance(value, tuple) else value
+
+
 def _positive_samples_per_frame(value, channel):
     """Return a channel's positive integer samples-per-frame value."""
     message = f"samples_per_frame[{channel}] must be a positive integer"
@@ -1111,18 +1138,18 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
             n_frames=n_frames,
         )
 
-        self.p_signal = physical_signals if physical_signals is not None else p_signal
-        self.d_signal = digital_signals if digital_signals is not None else d_signal
-        self.e_p_signal = (
-            expanded_physical_signals
-            if expanded_physical_signals is not None
-            else e_p_signal
-        )
-        self.e_d_signal = (
-            expanded_digital_signals
-            if expanded_digital_signals is not None
-            else e_d_signal
-        )
+        self.p_signal = p_signal
+        self.d_signal = d_signal
+        self.e_p_signal = e_p_signal
+        self.e_d_signal = e_d_signal
+        if physical_signals is not None:
+            self.physical_signals = physical_signals
+        if digital_signals is not None:
+            self.digital_signals = digital_signals
+        if expanded_physical_signals is not None:
+            self.expanded_physical_signals = expanded_physical_signals
+        if expanded_digital_signals is not None:
+            self.expanded_digital_signals = expanded_digital_signals
 
         self.file_name = file_name
         self.fmt = fmt
@@ -1152,7 +1179,9 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
 
     @physical_signals.setter
     def physical_signals(self, value):
-        self.p_signal = value
+        self.p_signal = _validated_signal_alias(
+            value, "physical_signals", expanded=False, kind="physical"
+        )
 
     @property
     def digital_signals(self):
@@ -1161,7 +1190,9 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
 
     @digital_signals.setter
     def digital_signals(self, value):
-        self.d_signal = value
+        self.d_signal = _validated_signal_alias(
+            value, "digital_signals", expanded=False, kind="digital"
+        )
 
     @property
     def expanded_physical_signals(self):
@@ -1170,7 +1201,9 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
 
     @expanded_physical_signals.setter
     def expanded_physical_signals(self, value):
-        self.e_p_signal = value
+        self.e_p_signal = _validated_signal_alias(
+            value, "expanded_physical_signals", expanded=True, kind="physical"
+        )
 
     @property
     def expanded_digital_signals(self):
@@ -1179,7 +1212,9 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
 
     @expanded_digital_signals.setter
     def expanded_digital_signals(self, value):
-        self.e_d_signal = value
+        self.e_d_signal = _validated_signal_alias(
+            value, "expanded_digital_signals", expanded=True, kind="digital"
+        )
 
     @property
     def formats(self):
