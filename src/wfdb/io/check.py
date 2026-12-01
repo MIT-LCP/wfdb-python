@@ -1,12 +1,15 @@
-"""Check local WFDB records before sharing them."""
+"""Check WFDB records before sharing them."""
 
 import os
 from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlsplit, urlunsplit
 
-from wfdb.io import _signal
-from wfdb.io.archive import WFDBArchive
+import requests
+
+from wfdb.io import _coreio, _signal
+from wfdb.io.archive import WFDBArchive, is_archive_path
 from wfdb.io.header import HeaderSyntaxError
 from wfdb.io.record import (
     MultiRecord,
@@ -23,16 +26,16 @@ class CheckIssue:
 
     Attributes
     ----------
-    path : pathlib.Path
+    path : pathlib.Path or str
         The header or signal file associated with the problem. For an archive,
-        this is the path of the ``.wfdb`` file.
+        this is the path or URI of the ``.wfdb`` file.
     code : str
         A stable identifier for the kind of problem.
     message : str
         A human-readable description of the problem.
     """
 
-    path: Path
+    path: Path | str
     code: str
     message: str
 
@@ -41,7 +44,7 @@ class _Source:
     """Read a record from a directory or an open .wfdb archive."""
 
     def __init__(self, path, archive=None, main_name=None):
-        self.path = path.resolve()
+        self.path = path if _is_remote(path) else path.resolve()
         self.archive = archive
         self.main_name = main_name
 
@@ -49,10 +52,15 @@ class _Source:
         return (self.path, name)
 
     def header_path(self, name):
-        return self.path if self.archive else self.path / f"{name}.hea"
+        return self.path if self.archive else self._path(f"{name}.hea")
 
     def signal_path(self, name):
-        return self.path if self.archive else self.path / name
+        return self.path if self.archive else self._path(name)
+
+    def _path(self, name):
+        if _is_remote(self.path):
+            return _coreio._join_path(self.path, name)
+        return self.path / name
 
     def header_exists(self, name):
         return self.exists(f"{name}.hea")
@@ -60,33 +68,63 @@ class _Source:
     def exists(self, name):
         if self.archive:
             return self.archive.exists(name)
-        return (self.path / name).is_file()
+        path = self._path(name)
+        if _is_remote(path):
+            if path.startswith(("http://", "https://")):
+                # fsspec's isfile() turns every HTTP error into False. Read
+                # only response headers, so 404 remains distinct from errors.
+                with requests.get(
+                    path,
+                    headers={"Range": "bytes=0-0", "Accept-Encoding": "identity"},
+                    stream=True,
+                    timeout=(5, 30),
+                ) as response:
+                    if response.status_code == 404:
+                        return False
+                    if response.status_code == 416:
+                        # An empty file cannot satisfy a one-byte range.
+                        return True
+                    response.raise_for_status()
+                    return True
+            remote_file = _coreio._fsspec_open(path)
+            return remote_file.fs.isfile(remote_file.path)
+        return path.is_file()
 
     def is_symlink(self, name):
         if self.archive:
             return self.archive.is_symlink(name)
-        return (self.path / name).is_symlink()
+        if _is_remote(self.path):
+            return False
+        return self._path(name).is_symlink()
 
     def file_size(self, name):
         if self.archive:
             return self.archive.file_size(name)
-        return (self.path / name).stat().st_size
+        path = self._path(name)
+        if _is_remote(path):
+            remote_file = _coreio._fsspec_open(path)
+            return remote_file.fs.size(remote_file.path)
+        return path.stat().st_size
 
     def read_header(self, name):
         if self.archive:
             archive_name = None if name == self.main_name else name
             return _parse_header_content(self.archive.read_header(archive_name))
-        return rdheader(str(self.path / name))
+        return rdheader(str(self._path(name)))
 
     def header_text(self, name):
         if self.archive:
             archive_name = None if name == self.main_name else name
             return self.archive.read_header(archive_name)
-        return (self.path / f"{name}.hea").read_text()
+        path = self.header_path(name)
+        if _is_remote(path):
+            with _coreio._fsspec_open(path, "rt") as header:
+                return header.read()
+        return path.read_text()
 
     def read_first_frame(self, name):
         if not self.archive:
-            rdrecord(str(self.path / name), sampto=1, physical=False)
+            rdrecord(str(self._path(name)), sampto=1, physical=False)
             return
         # Read a segment using the already-open archive. Passing the archive
         # path to rdrecord would only read the master's first segment.
@@ -110,13 +148,27 @@ class _Source:
     def issue(self, name, code, message, file_name=None):
         if self.archive:
             target = file_name or f"{name}.hea"
-            return CheckIssue(self.path, code, f"{target}: {message}")
+            if _is_remote(self.path):
+                message = message.replace(self.path, _display_path(self.path))
+            return CheckIssue(_display_path(self.path), code, f"{target}: {message}")
         path = self.signal_path(file_name) if file_name else self.header_path(name)
         return CheckIssue(path, code, message)
 
+    def missing_is_definite(self):
+        return (
+            bool(self.archive)
+            or not _is_remote(self.path)
+            or self.path.startswith(("http://", "https://"))
+        )
+
+    def missing_message(self, subject):
+        if self.missing_is_definite():
+            return f"{subject} is missing"
+        return f"{subject} is missing or could not be read"
+
 
 def check_record(record_name):
-    """Check one local WFDB record and return its problems.
+    """Check one WFDB record and return its problems.
 
     The header is parsed with the normal WFDB reader. The check verifies
     record and segment names, multi-segment channel counts, fixed-layout
@@ -128,7 +180,9 @@ def check_record(record_name):
     Parameters
     ----------
     record_name : str or pathlib.Path
-        Local record path, with no extension or with ``.hea`` or ``.wfdb``.
+        Local path or remote URI, with no extension or with ``.hea`` or
+        ``.wfdb``. A URI with query parameters is supported for archives,
+        but not for ordinary records, which refer to separate files.
 
     Returns
     -------
@@ -141,6 +195,26 @@ def check_record(record_name):
     >>> wfdb.check_record("sample-data/100")
     []
     """
+    if _is_remote(record_name):
+        uri = str(record_name)
+        parts = urlsplit(uri)
+        if parts.fragment:
+            raise ValueError("URI fragments are not supported")
+        if is_archive_path(uri):
+            issues = []
+            _check_archive(uri, issues)
+            return issues
+        if parts.query:
+            raise ValueError("Query parameters are only supported for .wfdb archives")
+        directory, name = _coreio._split_path(uri)
+        if name.endswith(".hea"):
+            name = name[:-4]
+        if not name or Path(name).suffix:
+            raise ValueError("Expected a record name, .hea file, or .wfdb archive")
+        issues = []
+        _check_record(_Source(directory), name, issues, {}, set())
+        return issues
+
     path = Path(record_name)
     if path.suffix == ".hea":
         path = path.with_suffix("")
@@ -221,7 +295,7 @@ def _dataset_files(directory, ignore):
 
 
 def _check_archive(path, issues):
-    if path.is_symlink():
+    if not _is_remote(path) and path.is_symlink():
         issues.append(CheckIssue(path, "symlink", "Archive is a symbolic link"))
         return
     try:
@@ -229,14 +303,38 @@ def _check_archive(path, issues):
             for entry in archive.namelist():
                 if archive.is_symlink(entry):
                     issues.append(
-                        CheckIssue(path, "symlink", f"{entry}: symbolic link")
+                        CheckIssue(
+                            _display_path(path), "symlink", f"{entry}: symbolic link"
+                        )
                     )
                     return
             name = Path(archive.header_file_name()).stem
             source = _Source(path, archive, name)
             _check_record(source, name, issues, {}, set())
+    except FileNotFoundError:
+        issues.append(
+            CheckIssue(
+                _display_path(path),
+                "archive",
+                "Archive was not found or could not be accessed",
+            )
+        )
     except Exception as exc:
-        issues.append(CheckIssue(path, "archive", str(exc)))
+        message = str(exc)
+        if _is_remote(path):
+            message = message.replace(path, _display_path(path))
+        issues.append(CheckIssue(_display_path(path), "archive", message))
+
+
+def _is_remote(path):
+    return str(path).startswith(tuple(_coreio.READ_URI_PROTOCOLS))
+
+
+def _display_path(path):
+    if not _is_remote(path):
+        return path
+    parts = urlsplit(path)
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, "", ""))
 
 
 def _check_record(
@@ -257,9 +355,21 @@ def _check_record(
             )
         return header
 
-    if not source.header_exists(name):
-        code = "missing_segment" if is_segment else "header"
-        issues.append(source.issue(name, code, "Header file is missing"))
+    missing_code = "missing_segment" if is_segment else "header"
+    unavailable_code = "segment_unavailable" if is_segment else "header"
+    try:
+        header_exists = source.header_exists(name)
+    except Exception as exc:
+        issues.append(
+            source.issue(
+                name, unavailable_code, f"Header file could not be read: {exc}"
+            )
+        )
+        checked[key] = None
+        return None
+    if not header_exists:
+        code = missing_code if source.missing_is_definite() else unavailable_code
+        issues.append(source.issue(name, code, source.missing_message("Header file")))
         checked[key] = None
         return None
     if source.is_symlink(f"{name}.hea"):
@@ -314,7 +424,7 @@ def _describe_header_error(source, name, error):
             for number, line in enumerate(source.header_text(name).splitlines(), 1)
             if line.strip() and not line.lstrip().startswith("#")
         ]
-    except (OSError, UnicodeError, ValueError):
+    except Exception:
         return str(error)
     if not lines:
         return str(error)
@@ -357,7 +467,7 @@ def _describe_signal_paths(source, signal_lines):
         (
             file_name
             for _, file_name in signal_lines
-            if source.exists(Path(file_name).name)
+            if _hint_exists(source, Path(file_name).name)
         ),
         signal_lines[0][1],
     )
@@ -372,9 +482,17 @@ def _describe_signal_paths(source, signal_lines):
         f"{'reference contains' if len(signal_lines) == 1 else 'references contain'} a "
         f"directory prefix (e.g. {example_file!r}); "
     )
-    if source.exists(basename):
+    if _hint_exists(source, basename):
         return message + f"{basename!r} is beside the header; remove the prefix"
     return message + f"use {basename!r} if the file is beside the header"
+
+
+def _hint_exists(source, name):
+    """Do not lose the original header error if an optional lookup fails."""
+    try:
+        return source.exists(name)
+    except Exception:
+        return False
 
 
 def _check_segment_length(source, name, header, expected_len, issues):
@@ -463,12 +581,30 @@ def _check_signals(source, name, header, issues):
 
     readable = bool(channels)
     for file_name, indices in sorted(channels.items()):
-        if not source.exists(file_name):
+        try:
+            signal_exists = source.exists(file_name)
+        except Exception as exc:
             issues.append(
                 source.issue(
                     name,
-                    "missing_signal",
-                    "Referenced signal file is missing",
+                    "signal_unavailable",
+                    f"Referenced signal file could not be read: {exc}",
+                    file_name,
+                )
+            )
+            readable = False
+            continue
+        if not signal_exists:
+            code = (
+                "missing_signal"
+                if source.missing_is_definite()
+                else "signal_unavailable"
+            )
+            issues.append(
+                source.issue(
+                    name,
+                    code,
+                    source.missing_message("Referenced signal file"),
                     file_name,
                 )
             )
@@ -514,10 +650,17 @@ def _check_signal_size(source, name, file_name, header, indices, issues):
         required = offsets.pop() + _signal._required_byte_num(
             "read", fmt, header.sig_len * samples_per_frame
         )
-        actual = source.file_size(file_name)
     except (IndexError, KeyError, OSError, TypeError, ValueError) as exc:
         issues.append(source.issue(name, "signal_layout", str(exc), file_name))
         return
+    try:
+        actual = source.file_size(file_name)
+    except Exception as exc:
+        code = "signal_unavailable" if _is_remote(source.path) else "signal_layout"
+        issues.append(source.issue(name, code, str(exc), file_name))
+        return
+    if actual is None:
+        return  # Some remote servers do not report a file size.
     if actual < required:
         issues.append(
             source.issue(
