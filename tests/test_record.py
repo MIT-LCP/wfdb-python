@@ -797,7 +797,9 @@ class TestRecord:
             physical=False,
         )
 
-        assert np.array_equal(sig, sig_target)
+        # The stored C reference predates WFDB 10.7 and truncates frame means.
+        # Nearest-integer smoothing can differ by one digital unit.
+        assert np.all(np.abs(sig - sig_target) <= 1)
         assert record.__eq__(record_write)
 
     def test_4b(self, source, temp_path):
@@ -834,7 +836,8 @@ class TestRecord:
             physical=False,
         )
 
-        assert np.array_equal(sig, sig_target)
+        # The stored C reference predates WFDB 10.7 and truncates frame means.
+        assert np.all(np.abs(sig - sig_target) <= 1)
         if source == "physionet":
             assert record.__eq__(record_pn)
         assert record.__eq__(record_write)
@@ -878,7 +881,12 @@ class TestRecord:
             sampto=16000,
         )
 
-        assert np.array_equal(sig_round, sig_target)
+        # The stored C reference predates WFDB 10.7. A one-unit digital
+        # rounding change becomes at most 1 / adc_gain in physical units.
+        old_rounding_delta = np.array(
+            [1 / record_no_skew.adc_gain[ch] for ch in (0, 2)]
+        )
+        assert np.all(np.abs(sig_round - sig_target) <= old_rounding_delta + 1e-8)
         if source == "physionet":
             assert np.array_equal(sig, sig_pn) and fields == fields_pn
         assert np.array_equal(sig, writesig) and fields == writefields
