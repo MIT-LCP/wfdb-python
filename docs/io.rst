@@ -918,7 +918,7 @@ Downloading
 .. automodule:: wfdb.io
     :no-index:
     :members: download_records, list_records, dl_files, dl_database,
-              get_dbs, get_record_list, set_db_index_url
+              list_databases, get_dbs, get_record_list, set_db_index_url
 
 ``download_records`` downloads the files needed for WFDB records listed in a
 database's ``RECORDS`` file. ``list_records`` expands nested folder entries
@@ -928,6 +928,15 @@ without a version they use the latest one. For a whole PhysioNet project,
 including PDFs, CSVs, and other files, use
 ``physionet.download``. The existing ``dl_database`` and ``get_record_list``
 names remain available.
+
+``list_databases()`` lists the databases published on PhysioNet as
+``physionet.api.PublishedProject`` objects, with each database's ``slug``,
+``version``, ``title``, and ``access_policy``. It uses
+``physionet.list_projects("database")``. The list includes databases that
+need credentials or an agreement to access, and databases without WFDB
+records; only those with a ``RECORDS`` file work with ``list_records`` and
+``download_records``. Pass ``all_versions=True`` to list every version.
+``get_dbs()`` keeps returning ``[slug, title]`` pairs.
 
 ``download_records`` selects all records and no annotations by default. Pass
 ``annotators="all"`` to include every annotation type, or a list such as
