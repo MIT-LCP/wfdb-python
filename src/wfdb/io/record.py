@@ -201,6 +201,40 @@ class SourceSegment(typing.NamedTuple):
     start: int
     stop: int
 
+    @property
+    def n_frames(self) -> int:
+        """Return the number of frames contributed to the returned record."""
+        return self.stop - self.start
+
+    @property
+    def kind(self) -> typing.Literal["gap", "data"]:
+        """Distinguish a gap from a source segment with signal data."""
+        return "gap" if self.name == "~" else "data"
+
+
+@dataclass(frozen=True)
+class SegmentView:
+    """Describe one segment in a preserved multi-segment record view.
+
+    Frame offsets are relative to the returned ``MultiRecord``, with an
+    exclusive ``stop``. A layout header has kind ``"layout"``;
+    an empty ``"~"`` segment has kind ``"gap"``. A non-gap segment remains
+    kind ``"data"`` even if its ``Record`` was not loaded because the selected
+    channels are absent. The descriptor is a snapshot of the current segment
+    name and length fields; it does not load a segment or its samples.
+    """
+
+    index: int
+    name: str
+    start: int
+    stop: int
+    kind: typing.Literal["layout", "gap", "data"]
+
+    @property
+    def n_frames(self) -> int:
+        """Return the number of frames in this segment of the view."""
+        return self.stop - self.start
+
 
 @dataclass(frozen=True)
 class SourceSelection:
@@ -1950,6 +1984,53 @@ class MultiRecord(BaseRecord, _header.MultiHeaderMixin):
             self.n_seg = len(segments)
             if not seg_len:
                 self.seg_len = [segment.sig_len for segment in segments]
+
+    @property
+    def segment_views(self) -> tuple[SegmentView, ...] | None:
+        """Return descriptors for the current preserved segment sequence.
+
+        Each descriptor gives a segment's name, kind, and frame range in this
+        ``MultiRecord``. The first segment is a layout header when the record
+        has variable layout; if layout is unknown, a zero-length first
+        segment is treated as a layout header. ``"~"`` denotes a gap. A data
+        segment remains kind ``"data"`` even when ``segments[index]`` is
+        ``None`` because no selected channel was loaded. The result is a
+        snapshot derived from ``seg_name`` and
+        ``seg_len`` and does not read files. It is ``None`` if those lists are
+        absent or temporarily inconsistent during an edit, so property access
+        remains safe for inspection tools. Check for ``None`` before iterating
+        when working with manually constructed records.
+        """
+        names, lengths = self.seg_name, self.seg_len
+        if names is None or lengths is None:
+            return None
+        if isinstance(names, (str, bytes)):
+            return None
+        try:
+            if len(names) != len(lengths):
+                return None
+            views = []
+            start = 0
+            for index, (name, raw_length) in enumerate(zip(names, lengths)):
+                length = operator.index(raw_length)
+                if not isinstance(name, str) or isinstance(raw_length, bool):
+                    return None
+                if length < 0:
+                    return None
+                if name == "~":
+                    kind = "gap"
+                elif index == 0 and (
+                    self.layout == "variable" or (self.layout is None and length == 0)
+                ):
+                    kind = "layout"
+                else:
+                    kind = "data"
+                stop = start + length
+                views.append(SegmentView(index, name, start, stop, kind))
+                start = stop
+        except (TypeError, ValueError):
+            return None
+        return tuple(views)
 
     def wrsamp(self, expanded=False, write_dir="", wfdb_archive=None):
         """Write a multi-segment header and the headers and dat files of its segments.
