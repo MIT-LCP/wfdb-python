@@ -43,9 +43,11 @@ def find_record(
     relative = Path(name)
     if relative == Path(".") or relative.is_absolute() or ".." in relative.parts:
         raise ValueError("record_name must stay within each search directory")
-    if isinstance(search_path, (str, os.PathLike)):
+    if isinstance(search_path, (str, bytes, os.PathLike)):
         raise TypeError("search_path must be an iterable of directories")
     roots = tuple(os.fspath(directory) for directory in search_path)
+    if any(not isinstance(root, str) for root in roots):
+        raise TypeError("search_path entries must be strings or path-like objects")
     if any("://" in root for root in roots):
         raise ValueError("search_path must contain local directories")
     directories = tuple(Path(directory).expanduser().absolute() for directory in roots)
@@ -75,8 +77,9 @@ def wfdb_search_path() -> tuple[str, ...]:
 
     This supports the OS path separator and empty components, which mean the
     current directory. The C library also supports URLs, whitespace-separated
-    paths, and indirect path files; those forms are not parsed here. Calling
-    this function is optional and does not change where WFDB readers search.
+    paths, and indirect path files; those forms are not parsed here. An entry
+    containing whitespace must name an existing local directory. Calling this
+    function is optional and does not change where WFDB readers search.
 
     Returns
     -------
@@ -97,4 +100,13 @@ def wfdb_search_path() -> tuple[str, ...]:
             "WFDB contains an indirect path or URL; pass local directories "
             "explicitly to find_record"
         )
-    return tuple(part or "." for part in value.split(os.pathsep))
+    directories = tuple(part or "." for part in value.split(os.pathsep))
+    if any(
+        any(char.isspace() for char in directory) and not Path(directory).is_dir()
+        for directory in directories
+    ):
+        raise ValueError(
+            "WFDB may contain whitespace-separated entries; use os.pathsep "
+            "or pass directories explicitly to find_record"
+        )
+    return directories
