@@ -1,3 +1,4 @@
+import zipfile
 from pathlib import Path
 
 import fsspec
@@ -6,8 +7,9 @@ import pandas as pd
 import pytest
 
 import wfdb
+from tests.test_url import DummyHTTPServer
 from wfdb.io import _cloud
-from wfdb.io.archive import WFDBArchive
+from wfdb.io.archive import WFDBArchive, create_archive
 
 SAMPLE_DATA = Path("sample-data")
 
@@ -27,6 +29,132 @@ def upload(fs, pattern):
         if path.is_file():
             name = path.relative_to(SAMPLE_DATA).as_posix()
             fs.pipe(f"/wfdb-test/{name}", path.read_bytes())
+
+
+def test_read_remote_archive(memory_fs, tmp_path):
+    """Record, header, signals, and annotations read from a cloud archive."""
+    archive_path = tmp_path / "100.wfdb"
+    create_archive(
+        [SAMPLE_DATA / "100.hea", SAMPLE_DATA / "100.dat", SAMPLE_DATA / "100.atr"],
+        archive_path,
+    )
+    memory_fs.pipe("/wfdb-test/100.wfdb", archive_path.read_bytes())
+    uri = "memory://wfdb-test/100.wfdb"
+
+    expected = wfdb.rdrecord(archive_path, sampfrom=100, sampto=200)
+    record = wfdb.rdrecord(uri, sampfrom=100, sampto=200)
+    np.testing.assert_array_equal(record.p_signal, expected.p_signal)
+    assert wfdb.read_header(uri) == wfdb.read_header(archive_path)
+
+    signals = wfdb.read_signals(uri, start=100, stop=200, layout="uniform")
+    np.testing.assert_array_equal(signals.signals.values, expected.p_signal)
+    modern_record = wfdb.read_record(uri, start=100, stop=200)
+    np.testing.assert_array_equal(modern_record.p_signal, expected.p_signal)
+
+    annotation = wfdb.read_annotations(uri, annotator="atr", stop=1000)
+    expected_annotation = wfdb.rdann(archive_path, "atr", sampto=1000)
+    np.testing.assert_array_equal(annotation.sample, expected_annotation.sample)
+    assert annotation.symbol == expected_annotation.symbol
+
+
+def test_remote_archive_read_is_partial(memory_fs, tmp_path, monkeypatch):
+    """A short signal window does not read the entire remote archive."""
+    archive_path = tmp_path / "100.wfdb"
+    create_archive([SAMPLE_DATA / "100.hea", SAMPLE_DATA / "100.dat"], archive_path)
+    memory_fs.pipe("/wfdb-test/100.wfdb", archive_path.read_bytes())
+    uri = "memory://wfdb-test/100.wfdb"
+
+    class CountedFile:
+        def __init__(self, source):
+            self.source = source
+            self.bytes_read = 0
+            self.was_closed = False
+
+        def read(self, size=-1):
+            data = self.source.read(size)
+            self.bytes_read += len(data)
+            return data
+
+        def __getattr__(self, name):
+            return getattr(self.source, name)
+
+        def close(self):
+            self.was_closed = True
+            self.source.close()
+
+    opened = []
+
+    def open_counted(path):
+        counted = CountedFile(memory_fs.open(path, "rb"))
+        opened.append(counted)
+        return counted
+
+    monkeypatch.setattr("wfdb.io._coreio._open_input_file", open_counted)
+    record = wfdb.rdrecord(uri, sampfrom=100, sampto=200)
+
+    assert record.p_signal.shape == (100, 2)
+    assert len(opened) == 1
+    assert opened[0].bytes_read < archive_path.stat().st_size // 2
+    assert opened[0].was_closed
+
+
+def test_read_http_archive_with_ranges(tmp_path):
+    """HTTP archives use byte ranges, including signed-style URL queries."""
+    archive_path = tmp_path / "100.wfdb"
+    create_archive([SAMPLE_DATA / "100.hea", SAMPLE_DATA / "100.dat"], archive_path)
+    with zipfile.ZipFile(archive_path, "a") as archive:
+        archive.writestr("padding.bin", bytes(16 * 1024 * 1024))
+    remote_path = "/100.wfdb?token=demo"
+
+    with DummyHTTPServer(
+        {remote_path: archive_path.read_bytes()}, allow_gzip=False
+    ) as server:
+        uri = server.url(remote_path)
+        record = wfdb.read_record(uri, start=100, stop=200)
+        assert wfdb.read_header(uri).record_name == "100"
+
+    expected = wfdb.read_record(archive_path, start=100, stop=200)
+    np.testing.assert_array_equal(record.p_signal, expected.p_signal)
+    assert server.ranges
+    assert all(request is not None for request in server.ranges)
+    assert server.bytes_served < 2 * 1024 * 1024
+
+
+def test_http_archive_requires_ranges(tmp_path):
+    """An HTTP server without byte ranges gives a useful error."""
+    archive_path = tmp_path / "100.wfdb"
+    create_archive([SAMPLE_DATA / "100.hea", SAMPLE_DATA / "100.dat"], archive_path)
+
+    with DummyHTTPServer(
+        {"/100.wfdb": archive_path.read_bytes()},
+        allow_gzip=False,
+        allow_range=False,
+    ) as server:
+        with pytest.raises(ValueError, match="range requests"):
+            wfdb.read_record(server.url("100.wfdb"), stop=100)
+
+
+def test_read_remote_multi_segment_archive(memory_fs, tmp_path):
+    """A remote archive resolves its segment headers and signal files."""
+    directory = SAMPLE_DATA / "multi-segment/fixed1"
+    archive_path = tmp_path / "v102s.wfdb"
+    create_archive(list(directory.iterdir()), archive_path)
+    memory_fs.pipe("/wfdb-test/v102s.wfdb", archive_path.read_bytes())
+    uri = "memory://wfdb-test/v102s.wfdb"
+
+    expected = wfdb.read_record(archive_path, stop=100)
+    result = wfdb.read_record(uri, stop=100)
+    np.testing.assert_array_equal(result.p_signal, expected.p_signal)
+    headers = wfdb.read_multi_segment_headers(uri)
+    assert headers.main_header.record_name == "v102s"
+    assert wfdb.read_header(uri, segment="v102s_1").record_name == "v102s_1"
+
+
+def test_invalid_remote_archive(memory_fs):
+    """An invalid remote ZIP reports the archive path."""
+    memory_fs.pipe("/wfdb-test/bad.wfdb", b"not a ZIP archive")
+    with pytest.raises(ValueError, match="Not a valid WFDB archive"):
+        wfdb.read_header("memory://wfdb-test/bad.wfdb")
 
 
 @pytest.mark.parametrize(

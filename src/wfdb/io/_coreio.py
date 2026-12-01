@@ -168,7 +168,7 @@ def _split_path(record_name):
     return os.path.split(path)
 
 
-def _open_input_file(path):
+def _open_input_file(path, **kwargs):
     """Open a local file or remote URI to read in binary mode.
 
     A file at a cloud URI, such as a `physionet://` URI, is read as it is
@@ -180,6 +180,8 @@ def _open_input_file(path):
     ----------
     path : str or os.PathLike
         The path of a local file, or a cloud URI.
+    kwargs : dict, optional
+        Options passed to `fsspec.open` for remote files.
 
     Returns
     -------
@@ -189,7 +191,7 @@ def _open_input_file(path):
     """
     path = os.fspath(path)
     if any(path.startswith(proto) for proto in READ_URI_PROTOCOLS):
-        return _fsspec_open(path, "rb").open()
+        return _fsspec_open(path, "rb", **kwargs).open()
     return open(path, "rb")
 
 

@@ -308,6 +308,8 @@ class DummyHTTPServer(http.server.HTTPServer):
         request (to simulate a server that does not respond).
     ranges : list
         The Range header (or None) of each GET request the server received.
+    bytes_served : int
+        Number of response body bytes served to GET requests.
     server_address : tuple (str, int), optional
         A tuple specifying the address and port number where the
         server should listen for connections.  If the port is 0, an
@@ -330,6 +332,7 @@ class DummyHTTPServer(http.server.HTTPServer):
         self.allow_range = allow_range
         self.delay = delay
         self.ranges = []
+        self.bytes_served = 0
 
     def url(self, path="/"):
         """Generate a URL that points to a file on this server.
@@ -419,6 +422,8 @@ class DummyHTTPRequestHandler(http.server.BaseHTTPRequestHandler):
                 headers["Content-Range"] = resp_range
 
         headers["Content-Length"] = len(content)
+        if self.command == "GET":
+            self.server.bytes_served += len(content)
         self.send_response(status)
         for h, v in sorted(headers.items()):
             self.send_header(h, v)

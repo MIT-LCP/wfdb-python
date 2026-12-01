@@ -2874,7 +2874,7 @@ def read_header(
     ``segments``. This function reads only the requested header file. It does
     not load signal samples or follow multi-segment references. Read a
     referenced segment header separately to obtain its signal metadata. For
-    a local ``.wfdb`` archive, pass the segment name in ``segment``. This
+    a ``.wfdb`` archive, pass the segment name in ``segment``. This
     function does not replace ``rdheader(..., rd_segments=True)``. Values
     include WFDB header defaults, but ``n_frames`` stays ``None`` if the
     header omits the signal length; it is not inferred from a signal file.
@@ -2889,7 +2889,7 @@ def read_header(
         PhysioNet database directory, as for ``rdheader``. An explicit
         ``physionet://`` URI is preferred for new code.
     segment : str, optional
-        Name of a segment or layout header inside a local ``.wfdb`` archive,
+        Name of a segment or layout header inside a ``.wfdb`` archive,
         without the ``.hea`` extension. Requires an archive path. If omitted,
         the archive's main header is read.
 
@@ -2911,7 +2911,7 @@ def read_header(
     path = _normalize_header_filename(path)
     if segment is not None:
         if not is_archive_path(path):
-            raise ValueError("segment requires a local .wfdb archive path")
+            raise ValueError("segment requires a .wfdb archive path")
         _check_archive_read_args(path, pn_dir)
         with WFDBArchive(path, mode="r") as archive:
             parsed = _header._parse_header_fields(archive.read_header(segment))
@@ -2934,7 +2934,7 @@ def read_channel_header(path: str | os.PathLike[str]) -> SingleSegmentHeader | N
     ----------
     path : str or os.PathLike
         Local record path or ``.hea`` filename, HTTP URL, supported cloud or
-        ``physionet://`` URI, or local ``.wfdb`` archive path.
+        ``physionet://`` URI, or ``.wfdb`` archive path or URI.
 
     Returns
     -------
@@ -2964,7 +2964,7 @@ def read_multi_segment_headers(
     ----------
     path : str or os.PathLike
         Local record path or ``.hea`` filename, HTTP URL, supported cloud or
-        ``physionet://`` URI, or local ``.wfdb`` archive path, as for
+        ``physionet://`` URI, or ``.wfdb`` archive path or URI, as for
         ``read_header``.
     pn_dir : str, optional
         PhysioNet database directory, as for ``read_header``.
@@ -3351,13 +3351,9 @@ def _record_from_header_fields(parsed):
 
 
 def _check_archive_read_args(record_name, pn_dir):
-    """Check that a .wfdb archive is read from a supported location."""
+    """Reject ambiguous legacy source arguments for a .wfdb archive."""
     if pn_dir is not None:
         raise ValueError("pn_dir cannot be used to read a .wfdb archive")
-    if any(os.fspath(record_name).startswith(p) for p in READ_URI_PROTOCOLS):
-        raise NotImplementedError(
-            "Reading .wfdb archives from cloud storage is not supported"
-        )
 
 
 @deprecated_legacy_name("rdrecord", "read_record")
@@ -3581,7 +3577,7 @@ def read_record(
     ----------
     path : str or os.PathLike
         Local record stem or ``.hea`` filename, HTTP URL, supported cloud or
-        ``physionet://`` URI, or local ``.wfdb`` archive path.
+        ``physionet://`` URI, or ``.wfdb`` archive path or URI.
     start, stop : int, optional
         First and exclusive final sample frame to read.
     channels : sequence of int or 1D ndarray, optional
@@ -3737,8 +3733,8 @@ def read_signals(
     Parameters
     ----------
     path : str or os.PathLike
-        Record stem or ``.hea`` filename, HTTP URL, cloud URI, or local ``.wfdb``
-        archive path.
+        Record stem or ``.hea`` filename, HTTP URL, cloud URI, or ``.wfdb``
+        archive path or URI.
     start, stop : int, optional
         First and exclusive final base frame to read.
     channels : sequence of int or 1D ndarray, optional
@@ -4139,7 +4135,7 @@ def iter_dataframes(
     ----------
     record_name : str
         Local path or cloud URI of the record, without a file extension.
-        A local .wfdb archive path is also accepted.
+        A local or remote .wfdb archive path is also accepted.
     chunk_size : int
         Maximum number of sample frames in each DataFrame.
     sampfrom : int, optional

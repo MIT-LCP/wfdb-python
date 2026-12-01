@@ -13,6 +13,7 @@ made by other tools may compress their files, and can still be read.
 import contextlib
 import hashlib
 import os
+import posixpath
 import re
 import secrets
 import stat
@@ -20,14 +21,16 @@ import time
 import weakref
 import zipfile
 from contextlib import contextmanager
+from urllib.parse import urlsplit, urlunsplit
 
-from wfdb.io import header
+from wfdb.io import _coreio, header
 
 ARCHIVE_EXTENSION = ".wfdb"
 
 # Largest header file that will be read from an archive. Headers are
 # small, so anything bigger is treated as a damaged or malicious file.
 MAX_HEADER_SIZE = 1024 * 1024
+HTTP_BLOCK_SIZE = 256 * 1024
 
 # The name of a file at the top level of an archive: an ASCII WFDB name made of
 # letters, digits, hyphens and underscores, with an extension
@@ -40,7 +43,10 @@ _HEADER_NAME = re.compile(r"[-\w]+\.hea", re.ASCII)
 class WFDBArchive:
     """A .wfdb archive opened for reading or writing.
 
-    In read mode the archive must already exist. In write mode a new
+    In read mode the archive must already exist. Local files, HTTP URLs,
+    supported cloud URIs, and ``physionet://`` URIs can be read. Remote
+    files must support seeking; HTTP servers must support byte ranges.
+    In write mode a new
     archive is built in a temporary file next to the target path and
     only moved into place when the archive is closed without an error,
     so an existing archive is either fully replaced or left untouched.
@@ -64,8 +70,9 @@ class WFDBArchive:
     Parameters
     ----------
     path : str or os.PathLike
-        The path of the archive. The .wfdb extension is added if it is
-        missing (the extension is not case-sensitive).
+        The path or URI of the archive. The .wfdb extension is added if it is
+        missing (the extension is not case-sensitive). Writing requires a
+        local path.
     mode : str, optional
         'r' to read an existing archive (default), or 'w' to write a new
         one.
@@ -88,23 +95,52 @@ class WFDBArchive:
 
         path = os.fspath(path)
         if not is_archive_path(path):
-            path += ARCHIVE_EXTENSION
+            if path.startswith(tuple(_coreio.READ_URI_PROTOCOLS)):
+                parts = urlsplit(path)
+                if parts.path:
+                    parts = parts._replace(path=parts.path + ARCHIVE_EXTENSION)
+                else:
+                    parts = parts._replace(netloc=parts.netloc + ARCHIVE_EXTENSION)
+                path = urlunsplit(parts)
+            else:
+                path += ARCHIVE_EXTENSION
         self.path = path
         self.mode = mode
         self._tmp_path = None
+        self._source_file = None
         # In write mode: the content of the header files written, and a digest of
         # every file written
         self._headers = {}
         self._digests = {}
 
         if mode == "r":
-            if not os.path.isfile(path):
+            remote = path.startswith(tuple(_coreio.READ_URI_PROTOCOLS))
+            if not remote and not os.path.isfile(path):
                 raise FileNotFoundError(f"Archive not found: {path}")
             try:
-                self._zipfile = zipfile.ZipFile(path, mode="r")
+                if remote:
+                    options = (
+                        {"block_size": HTTP_BLOCK_SIZE}
+                        if path.startswith(("http://", "https://", "physionet://"))
+                        else {}
+                    )
+                    self._source_file = _coreio._open_input_file(path, **options)
+                self._zipfile = zipfile.ZipFile(
+                    self._source_file if remote else path, mode="r"
+                )
             except zipfile.BadZipFile as e:
+                if self._source_file is not None:
+                    self._source_file.close()
                 raise ValueError(f"Not a valid WFDB archive: {path}") from e
+            except BaseException:
+                if self._source_file is not None:
+                    self._source_file.close()
+                raise
         else:
+            if path.startswith(tuple(_coreio.READ_URI_PROTOCOLS)):
+                raise ValueError(
+                    "Writing .wfdb archives to remote storage is unsupported"
+                )
             self._tmp_path = _create_temp_file(path)
             try:
                 # Files dated before 1980 (which ZIP can't represent) get the
@@ -119,7 +155,7 @@ class WFDBArchive:
         # Close the archive, and remove an unsaved temporary file, if the
         # object is discarded without being closed
         self._finalizer = weakref.finalize(
-            self, _discard, self._zipfile, self._tmp_path
+            self, _discard, self._zipfile, self._tmp_path, self._source_file
         )
 
     def __enter__(self):
@@ -134,7 +170,12 @@ class WFDBArchive:
     @property
     def record_name(self):
         """The record name implied by the archive file name."""
-        return os.path.basename(self.path)[: -len(ARCHIVE_EXTENSION)]
+        if self.path.startswith(tuple(_coreio.READ_URI_PROTOCOLS)):
+            parts = urlsplit(self.path)
+            name = posixpath.basename(parts.path or parts.netloc)
+        else:
+            name = os.path.basename(self.path)
+        return name[: -len(ARCHIVE_EXTENSION)]
 
     def namelist(self):
         """Return the names of the files in the archive."""
@@ -301,6 +342,8 @@ class WFDBArchive:
         self._finalizer.detach()
         try:
             self._zipfile.close()
+            if self._source_file is not None:
+                self._source_file.close()
             if self._tmp_path is not None:
                 # A new archive has the default permissions for new files. A
                 # replaced archive keeps its permissions.
@@ -312,11 +355,12 @@ class WFDBArchive:
                     os.chmod(self._tmp_path, mode)
                 os.replace(self._tmp_path, self.path)
         except BaseException:
-            _discard(self._zipfile, self._tmp_path)
+            _discard(self._zipfile, self._tmp_path, self._source_file)
             raise
         finally:
             self._zipfile = None
             self._tmp_path = None
+            self._source_file = None
 
     def abort(self):
         """Close the archive without saving it.
@@ -328,6 +372,7 @@ class WFDBArchive:
         self._finalizer()
         self._zipfile = None
         self._tmp_path = None
+        self._source_file = None
 
     def _getinfo(self, file_name):
         self._require_open()
@@ -456,7 +501,7 @@ def _file_digest(path):
     return digest.digest()
 
 
-def _discard(zip_file, tmp_path):
+def _discard(zip_file, tmp_path, source_file=None):
     """Close a zip file and remove its temporary file, if there is one.
 
     The temporary file is removed even if closing the zip file fails.
@@ -465,9 +510,13 @@ def _discard(zip_file, tmp_path):
         if zip_file is not None:
             zip_file.close()
     finally:
-        if tmp_path is not None:
-            with contextlib.suppress(FileNotFoundError):
-                os.remove(tmp_path)
+        try:
+            if source_file is not None:
+                source_file.close()
+        finally:
+            if tmp_path is not None:
+                with contextlib.suppress(FileNotFoundError):
+                    os.remove(tmp_path)
 
 
 def _create_temp_file(path):
@@ -525,7 +574,11 @@ def is_archive_path(record_name):
 
     The extension is not case-sensitive, so 'record.WFDB' is an archive too.
     """
-    return os.fspath(record_name).lower().endswith(ARCHIVE_EXTENSION)
+    path = os.fspath(record_name)
+    if path.startswith(tuple(_coreio.READ_URI_PROTOCOLS)):
+        parts = urlsplit(path)
+        path = parts.path or parts.netloc
+    return path.lower().endswith(ARCHIVE_EXTENSION)
 
 
 @contextmanager
