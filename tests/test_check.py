@@ -616,3 +616,14 @@ def test_check_http_unreachable_host_is_not_reported_missing():
     assert issue.code == "header"
     assert "could not be read" in issue.message
     assert "missing" not in issue.message
+
+
+def test_check_http_empty_signal_matches_local(tmp_path):
+    header = b"empty 1 250 0\nempty.dat 16 200 11 0 0 0 0 ECG\n"
+    (tmp_path / "empty.hea").write_bytes(header)
+    (tmp_path / "empty.dat").write_bytes(b"")
+    assert wfdb.check_record(tmp_path / "empty") == []
+
+    files = {"/db/empty.hea": header, "/db/empty.dat": b""}
+    with DummyHTTPServer(files, allow_gzip=False) as server:
+        assert wfdb.check_record(server.url("db/empty")) == []

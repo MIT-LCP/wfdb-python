@@ -81,6 +81,9 @@ class _Source:
                 ) as response:
                     if response.status_code == 404:
                         return False
+                    if response.status_code == 416:
+                        # An empty file cannot satisfy a one-byte range.
+                        return True
                     response.raise_for_status()
                     return True
             remote_file = _coreio._fsspec_open(path)
