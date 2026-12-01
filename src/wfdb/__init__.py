@@ -40,6 +40,7 @@ from wfdb.io.metadata import LogicalSignalMetadata, RecordMetadata
 from wfdb.io.record import (
     MultiRecord,
     Record,
+    SegmentView,
     SourceSegment,
     SourceSelection,
     dl_database,

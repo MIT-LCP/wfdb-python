@@ -41,6 +41,7 @@ from wfdb.io.record import (
     SIGNAL_CLASSES,
     MultiRecord,
     Record,
+    SegmentView,
     SourceSegment,
     SourceSelection,
     dl_database,

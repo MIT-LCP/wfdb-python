@@ -503,11 +503,20 @@ and ``seg_len`` entries still retain that segment's name and length. In a
 variable-layout record, the zero-length first segment describes the channel
 layout and contains no samples.
 
+``MultiRecord.segment_views`` combines the current segment names and lengths
+into read-only descriptors with ``index``, ``kind``, ``start``, ``stop``, and
+``n_frames``. ``kind`` is ``"layout"``, ``"gap"``, or ``"data"`` and does not
+depend on whether ``segments[index]`` has a loaded ``Record``. Frame offsets
+are relative to the returned view; the layout header occupies no frames.
+The property returns ``None`` if the segment lists are incomplete while a
+manually constructed record is being edited. It does not read any files.
+
 The combined ``Record.source_segments`` lists the source name and frame range
 of every segment whose time range overlaps the returned selection, including
 ``"~"`` gaps and segments with no selected channel values. ``start`` is
 inclusive and ``stop`` is exclusive. These offsets start at zero in the
 *returned* record, even when ``sampfrom`` selected a later part of the source.
+Each entry also has ``kind`` (``"gap"`` or ``"data"``) and ``n_frames``.
 An ordinary single-segment ``Record`` has
 ``source_segments=None``. Combining changes the in-memory view; it does not
 rewrite or join the source files.
@@ -538,6 +547,11 @@ segments have no samples for them.
     )
     assert isinstance(segments, wfdb.MultiRecord)
     assert segments.segments[1] is None
+    assert [(s.kind, s.start, s.stop) for s in segments.segment_views] == [
+        ("layout", 0, 0),
+        ("gap", 0, 5),
+        ("data", 5, 15),
+    ]
 
     abp = wfdb.rdrecord(
         path, sampfrom=25740, sampto=25750,
@@ -577,10 +591,13 @@ headers are reused within one iterator, including for remote records:
 
 .. autoclass:: wfdb.io.MultiRecord
     :no-index:
-    :members: get_frame_number, get_elapsed_time, get_absolute_time,
+    :members: segment_views, get_frame_number, get_elapsed_time, get_absolute_time,
               multi_to_single, contained_ranges, contained_combined_ranges
 
 .. autoclass:: wfdb.io.SourceSegment
+    :no-index:
+
+.. autoclass:: wfdb.io.SegmentView
     :no-index:
 
 
