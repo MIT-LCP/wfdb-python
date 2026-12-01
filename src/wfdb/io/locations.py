@@ -41,13 +41,14 @@ def find_record(
     if "://" in name:
         raise ValueError("record_name must be a relative local path")
     relative = Path(name)
-    if relative.is_absolute() or ".." in relative.parts:
+    if relative == Path(".") or relative.is_absolute() or ".." in relative.parts:
         raise ValueError("record_name must stay within each search directory")
     if isinstance(search_path, (str, os.PathLike)):
         raise TypeError("search_path must be an iterable of directories")
-    directories = tuple(
-        Path(directory).expanduser().absolute() for directory in search_path
-    )
+    roots = tuple(os.fspath(directory) for directory in search_path)
+    if any("://" in root for root in roots):
+        raise ValueError("search_path must contain local directories")
+    directories = tuple(Path(directory).expanduser().absolute() for directory in roots)
     if not directories:
         raise ValueError("search_path must contain at least one directory")
 

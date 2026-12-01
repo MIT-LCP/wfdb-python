@@ -57,6 +57,8 @@ def test_find_record_rejects_ambiguous_paths(tmp_path):
         wfdb.find_record("100", search_path=str(tmp_path))
     with pytest.raises(ValueError, match="within each search directory"):
         wfdb.find_record("../100", search_path=[tmp_path])
+    with pytest.raises(ValueError, match="local directories"):
+        wfdb.find_record("100", search_path=["s3://bucket/records"])
     with pytest.raises(ValueError, match="at least one directory"):
         wfdb.find_record("100", search_path=[])
 
