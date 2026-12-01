@@ -80,8 +80,21 @@ def test_segment_views_snapshot_follows_mutable_master_fields():
 
     multi.seg_name.append("b")
     assert multi.segment_views is None
+    assert hasattr(multi, "segment_views")
     multi.seg_len.append(1)
     assert multi.segment_views[-1] == wfdb.SegmentView(2, "b", 7, 8, "data")
+
+
+def test_declared_layout_takes_precedence_over_zero_length():
+    """A declared fixed layout does not turn a zero-length part into layout."""
+    multi = wfdb.MultiRecord(seg_name=["a", "b"], seg_len=[0, 5], layout="fixed")
+    assert [view.kind for view in multi.segment_views] == ["data", "data"]
+
+    multi.layout = "variable"
+    assert [view.kind for view in multi.segment_views] == ["layout", "data"]
+
+    multi.layout = None
+    assert [view.kind for view in multi.segment_views] == ["layout", "data"]
 
 
 @pytest.mark.parametrize(

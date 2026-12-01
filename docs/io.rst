@@ -509,7 +509,8 @@ into read-only descriptors with ``index``, ``kind``, ``start``, ``stop``, and
 depend on whether ``segments[index]`` has a loaded ``Record``. Frame offsets
 are relative to the returned view; the layout header occupies no frames.
 The property returns ``None`` if the segment lists are incomplete while a
-manually constructed record is being edited. It does not read any files.
+manually constructed record is being edited; check for ``None`` before
+iterating in that case. It does not read any files.
 
 The combined ``Record.source_segments`` lists the source name and frame range
 of every segment whose time range overlaps the returned selection, including

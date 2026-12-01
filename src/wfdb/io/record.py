@@ -217,7 +217,7 @@ class SegmentView:
     """Describe one segment in a preserved multi-segment record view.
 
     Frame offsets are relative to the returned ``MultiRecord``, with an
-    exclusive ``stop``. A zero-length layout header has kind ``"layout"``;
+    exclusive ``stop``. A layout header has kind ``"layout"``;
     an empty ``"~"`` segment has kind ``"gap"``. A non-gap segment remains
     kind ``"data"`` even if its ``Record`` was not loaded because the selected
     channels are absent. The descriptor is a snapshot of the current segment
@@ -1990,12 +1990,16 @@ class MultiRecord(BaseRecord, _header.MultiHeaderMixin):
         """Return descriptors for the current preserved segment sequence.
 
         Each descriptor gives a segment's name, kind, and frame range in this
-        ``MultiRecord``. The first zero-length segment is a layout header;
-        ``"~"`` denotes a gap. A data segment remains kind ``"data"`` even
-        when ``segments[index]`` is ``None`` because no selected channel was
-        loaded. The result is a snapshot derived from ``seg_name`` and
+        ``MultiRecord``. The first segment is a layout header when the record
+        has variable layout; if layout is unknown, a zero-length first
+        segment is treated as a layout header. ``"~"`` denotes a gap. A data
+        segment remains kind ``"data"`` even when ``segments[index]`` is
+        ``None`` because no selected channel was loaded. The result is a
+        snapshot derived from ``seg_name`` and
         ``seg_len`` and does not read files. It is ``None`` if those lists are
-        absent or temporarily inconsistent during an edit.
+        absent or temporarily inconsistent during an edit, so property access
+        remains safe for inspection tools. Check for ``None`` before iterating
+        when working with manually constructed records.
         """
         names, lengths = self.seg_name, self.seg_len
         if names is None or lengths is None:
@@ -2015,7 +2019,9 @@ class MultiRecord(BaseRecord, _header.MultiHeaderMixin):
                     return None
                 if name == "~":
                     kind = "gap"
-                elif index == 0 and length == 0:
+                elif index == 0 and (
+                    self.layout == "variable" or (self.layout is None and length == 0)
+                ):
                     kind = "layout"
                 else:
                     kind = "data"
