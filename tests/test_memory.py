@@ -1,3 +1,4 @@
+import zipfile
 from pathlib import Path
 
 import fsspec
@@ -101,6 +102,8 @@ def test_read_http_archive_with_ranges(tmp_path):
     """HTTP archives use byte ranges, including signed-style URL queries."""
     archive_path = tmp_path / "100.wfdb"
     create_archive([SAMPLE_DATA / "100.hea", SAMPLE_DATA / "100.dat"], archive_path)
+    with zipfile.ZipFile(archive_path, "a") as archive:
+        archive.writestr("padding.bin", bytes(16 * 1024 * 1024))
     remote_path = "/100.wfdb?token=demo"
 
     with DummyHTTPServer(
@@ -114,6 +117,7 @@ def test_read_http_archive_with_ranges(tmp_path):
     np.testing.assert_array_equal(record.p_signal, expected.p_signal)
     assert server.ranges
     assert all(request is not None for request in server.ranges)
+    assert server.bytes_served < 2 * 1024 * 1024
 
 
 def test_http_archive_requires_ranges(tmp_path):

@@ -30,6 +30,7 @@ ARCHIVE_EXTENSION = ".wfdb"
 # Largest header file that will be read from an archive. Headers are
 # small, so anything bigger is treated as a damaged or malicious file.
 MAX_HEADER_SIZE = 1024 * 1024
+HTTP_BLOCK_SIZE = 256 * 1024
 
 # The name of a file at the top level of an archive: an ASCII WFDB name made of
 # letters, digits, hyphens and underscores, with an extension
@@ -118,7 +119,12 @@ class WFDBArchive:
                 raise FileNotFoundError(f"Archive not found: {path}")
             try:
                 if remote:
-                    self._source_file = _coreio._open_input_file(path)
+                    options = (
+                        {"block_size": HTTP_BLOCK_SIZE}
+                        if path.startswith(("http://", "https://", "physionet://"))
+                        else {}
+                    )
+                    self._source_file = _coreio._open_input_file(path, **options)
                 self._zipfile = zipfile.ZipFile(
                     self._source_file if remote else path, mode="r"
                 )
