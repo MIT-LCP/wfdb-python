@@ -141,6 +141,30 @@ When several arrays are loaded, ``kind`` and ``layout`` select the one whose
 channel count is checked. If ``n_sig`` is unset, the writer fills it on its
 copy from that array.
 
+For a read/write round trip, pass the loaded ``Record`` to ``write_record``:
+
+.. code-block:: python
+
+    from pathlib import Path
+
+    import numpy as np
+    import wfdb
+
+    Path("output").mkdir(exist_ok=True)
+    original = wfdb.read_record("sample-data/100", kind="digital")
+    wfdb.write_record("output/100-copy", original)
+    restored = wfdb.read_record("output/100-copy", kind="digital")
+    np.testing.assert_array_equal(restored.digital_signals, original.digital_signals)
+
+This preserves the logical digital samples and record metadata needed for
+the selected view, rather than promising identical file bytes or storage
+layout. Physical values may change slightly when encoded and read again.
+The legacy ``rdsamp`` result is an array and a small fields dictionary;
+passing that dictionary to ``wrsamp`` does not work directly because it
+contains fields such as ``sig_len`` that ``wrsamp`` does not accept, and it
+does not retain the source signal format. Use ``read_record`` and
+``write_record`` when you want to write a loaded record.
+
 .. code-block:: python
 
     record = wfdb.read_record(
@@ -699,12 +723,14 @@ extension; they do not read ``.wfdb`` archives.
 
 There is no automatic fallback from a missing local file to PhysioNet. A
 remote read needs a URI or the legacy ``pn_dir`` argument. Passing both a
-URI and ``pn_dir`` raises ``ValueError``. ``pn_dir`` remains supported for
-custom index servers set with ``wfdb.io.download.set_db_index_url``; an
-explicit ``physionet://`` URI always uses PhysioNet. For a custom server,
-include the database version in ``pn_dir``: a versionless ``pn_dir`` still
-looks up the latest version on PhysioNet. We will keep ``pn_dir`` available
-until custom servers have an equivalent explicit source form.
+URI and ``pn_dir`` raises ``ValueError``. ``pn_dir`` is deprecated, but
+existing calls still work and emit a ``FutureWarning`` with an explicit
+replacement when one can be formed. Use ``physionet://`` for PhysioNet or a
+complete HTTP URL for a custom server; see :ref:`reading-from-physionet`
+and :ref:`reading-from-custom-http-server`. Legacy calls using
+``wfdb.io.download.set_db_index_url`` still work, but versionless
+``pn_dir`` values look up the latest version on PhysioNet, even for a
+custom server.
 
 Legacy ``wrsamp`` and ``wrann`` put files in ``write_dir`` using the record
 name supplied to the writer. ``write_record(path, record)`` takes a complete
@@ -878,6 +904,8 @@ source matters. If the database index URL has been changed with
 ``wfdb.io.download.set_db_index_url``, legacy calls read from that server,
 but a versionless lookup still asks PhysioNet. Specify a version when using
 a custom server, or pass a complete HTTP URL as shown below.
+
+.. _reading-from-custom-http-server:
 
 Reading From a Custom HTTP Server
 ---------------------------------
