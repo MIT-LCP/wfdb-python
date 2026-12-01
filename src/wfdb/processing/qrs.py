@@ -269,12 +269,11 @@ class XQRS:
         The learning works as follows:
         - Find all local maxima (largest sample within `qrs_radius`
           samples) of the filtered signal.
-        - Inspect the local maxima until `n_calib_beats` beats are
-          found:
-          - Calculate the cross-correlation between a Ricker wavelet of
-            length `qrs_width`, and the filtered signal segment centered
-            around the local maximum.
-          - If the cross-correlation exceeds 0.6, classify it as a beat.
+        - Inspect the local maxima until `n_calib_beats` beats are found.
+          Correlate each filtered signal segment with a Ricker wavelet whose
+          width scales with the expected QRS duration. If the narrow wavelet
+          finds too few beats, try a slightly broader one. A correlation
+          above 0.6 classifies the peak as a beat.
         - Use the beats to initialize the previously described
           parameters.
         - If the system fails to find enough beats, the default
@@ -294,13 +293,6 @@ class XQRS:
         if self.verbose:
             print("Learning initial signal parameters...")
 
-        last_qrs_ind = -self.rr_max
-        qrs_inds = []
-        qrs_amps = []
-        noise_amps = []
-
-        ricker_wavelet = ricker(self.qrs_radius * 2, 4).reshape(-1, 1)
-
         # Find the local peaks of the signal.
         peak_inds_f = find_local_peaks(self.sig_f, self.qrs_radius)
 
@@ -315,29 +307,34 @@ class XQRS:
             self._set_default_init_params()
             return
 
-        # Go through the peaks and find QRS peaks and noise peaks.
-        # only inspect peaks with at least qrs_radius around either side
-        for peak_num in range(peak_nums_r[0], peak_nums_l[-1]):
-            i = peak_inds_f[peak_num]
-            # Calculate cross-correlation between the filtered signal
-            # segment and a Ricker wavelet
+        # A width of qrs_width / 9 is the old four-sample wavelet at 360 Hz
+        # with the default 0.1-second QRS width. Scale it for other sample
+        # rates. Broad complexes get a second chance with qrs_width / 8.
+        for width in (self.qrs_width / 9, self.qrs_width / 8):
+            ricker_wavelet = ricker(self.qrs_radius * 2, max(width, 1))
+            last_qrs_ind = -self.rr_max
+            qrs_inds = []
+            qrs_amps = []
+            noise_amps = []
 
-            # Question: should the signal be squared? Case for inverse QRS
-            # complexes
-            sig_segment = normalize(
-                self.sig_f[i - self.qrs_radius : i + self.qrs_radius]
-            )
+            # Only inspect peaks with a full QRS segment on either side.
+            for peak_num in range(peak_nums_r[0], peak_nums_l[-1]):
+                i = peak_inds_f[peak_num]
+                # Question: should the signal be squared for inverse QRS?
+                sig_segment = normalize(
+                    self.sig_f[i - self.qrs_radius : i + self.qrs_radius]
+                )
+                xcorr = np.correlate(sig_segment, ricker_wavelet)[0]
 
-            xcorr = np.correlate(sig_segment, ricker_wavelet[:, 0])
+                if xcorr > 0.6 and i - last_qrs_ind > self.rr_min:
+                    last_qrs_ind = i
+                    qrs_inds.append(i)
+                    qrs_amps.append(self.sig_i[i])
+                else:
+                    noise_amps.append(self.sig_i[i])
 
-            # Classify as QRS if xcorr is large enough
-            if xcorr > 0.6 and i - last_qrs_ind > self.rr_min:
-                last_qrs_ind = i
-                qrs_inds.append(i)
-                qrs_amps.append(self.sig_i[i])
-            else:
-                noise_amps.append(self.sig_i[i])
-
+                if len(qrs_inds) == n_calib_beats:
+                    break
             if len(qrs_inds) == n_calib_beats:
                 break
 
