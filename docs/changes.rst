@@ -7,6 +7,152 @@ This page lists recent changes in the `wfdb` package (since version 4.0.0) that 
 
 .. towncrier release notes start
 
+Version 5.12.0 (Dec 2026)
+-------------------------
+
+This release adds clearer names for record, annotation, and processing APIs,
+exposes source provenance, and supports explicit HTTP record paths. It also
+matches WFDB C rounding for smoothed multi-frequency signals and improves
+XQRS learning at high sample rates. Existing names remain available; remote
+reads using ``pn_dir`` now emit a ``FutureWarning`` with an explicit path.
+
+**Add readable annotation field aliases**
+  ``Annotation`` now exposes ``sample_indices``, ``symbols``, ``subtypes``,
+  ``channels``, ``numbers``, ``notes``, ``label_codes``, ``descriptions``, and
+  ``n_annotations`` alongside the existing field names. The constructor
+  accepts the new per-annotation names. Each value alias shares its stored
+  value with the existing name; ``n_annotations`` is a read-only count of
+  sample positions. Assignments through new names validate the field; direct
+  assignments through existing names keep their behavior.
+
+**Check multi-segment channel counts**
+  ``wfdb check``, ``check_record``, and ``check_dataset`` now report when a
+  multi-segment master header declares a different number of channels from
+  its fixed-layout segments or variable-layout header.
+
+**Refresh the demo notebook**
+  The demo notebook now runs through bundled examples without network access,
+  uses the current reading and writing APIs, and writes copies only to a
+  temporary directory. Saved outputs and obsolete examples have been removed.
+
+**Warn about remote reads using pn_dir**
+  Passing ``pn_dir`` to WFDB readers now emits a ``FutureWarning`` with an
+  explicit URI to use instead when one can be formed. The existing calls keep
+  working. Use ``physionet://`` for PhysioNet or a full HTTP URL for a custom
+  server.
+
+**Round smoothed frames to the nearest sample**
+  Uniform reads of multi-frequency records now match WFDB C low-resolution
+  mode: digital frame averages are rounded to the nearest integer, with exact
+  ties rounded up, instead of truncated toward zero. This also changes
+  physical reads derived from those digital values by up to one ADC unit.
+
+**Clarify remote paths and record round trips**
+  The I/O guide now shows explicit HTTP URLs for custom servers and a
+  ``read_record`` to ``write_record`` round trip, including its limits.
+
+**Read records from explicit HTTP URLs**
+  Read WFDB records, headers, signals, and annotations from explicit HTTP or
+  HTTPS URLs. This gives custom servers a single-path alternative to
+  ``set_db_index_url`` and ``pn_dir`` without changing the legacy calls.
+
+**Validate channel counts before legacy record writes**
+  ``Record.wrsamp`` now reports mismatches between its selected signal array,
+  ``n_sig``, and retained per-channel header fields before conversion or file
+  creation. This replaces NumPy broadcasting errors for sliced arrays with a
+  message identifying the fields that need updating. Some mismatches that
+  previously raised ``IndexError`` now raise ``ValueError``. An unset ``n_sig``
+  also raises a clear ``ValueError`` instead of a later ``TypeError``.
+
+**List PhysioNet databases with their versions**
+  ``list_databases()`` lists the databases published on PhysioNet as
+  ``PublishedProject`` objects from the ``physionet`` package, with each
+  database's slug, version, title, and access policy. Pass
+  ``all_versions=True`` to list every version. ``get_dbs()`` keeps returning
+  ``[slug, title]`` pairs. WFDB-Python now requires ``physionet`` 0.11.0 or
+  newer.
+
+**Fix mrgann paths containing dots**
+  ``mrgann`` now accepts annotation paths with dots in directory or URI
+  components, as well as ``pathlib.Path`` inputs and output paths.
+
+**Add readable processing argument names**
+  Processing functions and QRS detectors that take ``sig`` now also accept
+  ``signal``. ``correct_peaks`` and ``shift_peaks`` accept ``peak_indices``;
+  ``compute_hr`` accepts ``qrs_indices`` and ``n_samples``; ``calc_rr`` accepts
+  ``qrs_locations``; ``bxb`` accepts ``n_frames``; and ``gqrs_detect`` accepts
+  ``digital_signal``. ``XQRS.signal`` and ``XQRS.qrs_indices`` alias its input
+  signal and detected indices. Existing positional calls and keywords keep
+  working without warnings.
+
+**Add the correctly spelled annotation comparator**
+  ``processing.Comparator`` is the class used by
+  ``processing.compare_annotations``. The existing ``processing.Comparitor``
+  name remains an alias to the same class.
+
+**Add a readable record format alias**
+  ``Record`` now exposes ``formats`` as a mutable alias for the per-channel
+  ``fmt`` list and accepts it as a constructor keyword. Both names share the
+  same list, including after reads, copies, and writes. The new spelling
+  accepts known WFDB format codes; direct ``fmt`` assignment keeps its
+  existing behavior.
+
+**Add a readable frame count alias on records**
+  ``Record`` and ``MultiRecord`` now expose ``n_frames`` as a mutable alias for
+  ``sig_len``. It counts base sample frames, including when expanded channels
+  contain more samples. Their constructors accept either spelling. Assignment
+  through the new name requires a non-negative integer or ``None``; direct
+  ``sig_len`` assignment keeps its legacy behavior.
+  ``write_record`` and ``Record.write`` now reject a declared frame count
+  that disagrees with the selected signal values before writing files.
+
+**Add a readable samples-per-frame alias**
+  ``Record`` now exposes ``samples_per_frame`` as a mutable alias for
+  ``samps_per_frame`` and accepts it as a constructor keyword. The two names
+  share one list. The new spelling accepts ``None`` or a list of positive
+  integers; direct ``samps_per_frame`` assignment keeps its legacy behavior.
+  Expanded writes now report a clear error for invalid in-place edits to this
+  list. A uniform read can retain the source frame layout in the list even
+  though its loaded array has one value per frame.
+
+**Add a readable signal count alias on records**
+  ``Record`` and ``MultiRecord`` now expose ``n_signals`` as a mutable alias
+  for the declared ``n_sig`` count. Their constructors accept either spelling.
+  The new spelling requires a non-negative integer or ``None``; the existing
+  ``n_sig`` assignment remains unchanged. ``MultiRecord.wrsamp`` now rejects
+  a master channel count that disagrees with its fixed-layout segments or
+  variable-layout header before writing files.
+
+**Add a readable signal names alias on records**
+  ``Record`` and ``MultiRecord`` now expose a mutable ``signal_names`` alias
+  for ``sig_name``. Their constructors also accept the new keyword. Both
+  spellings use the same underlying list, and the existing name continues
+  to work without warnings.
+
+**Add readable aliases for loaded signal arrays**
+  Add readable ``Record`` aliases for the four loaded signal arrays:
+  ``physical_signals``, ``digital_signals``, ``expanded_physical_signals``, and
+  ``expanded_digital_signals``. The existing names and behavior remain available.
+
+**Expose source provenance on loaded records**
+  ``Record``, ``MultiRecord``, and ``SignalRead`` now provide read-only
+  ``source_header``, ``source_signal_header``, and ``source_selection`` views
+  after a signal read. These describe the original header, the header defining
+  channel indices, and the selected source frame and channel coordinates.
+  Copies retain them, while in-memory and unpickled records return ``None``.
+
+**Validate channel counts before writing records**
+  ``write_record`` and ``Record.write`` now reject mismatches between a stated
+  ``n_sig``, the selected signal array, and retained per-channel header fields
+  before writing any files. The error lists every mismatched field and suggests
+  ``read_record(..., channels=[...])`` for a subset. An unset ``n_sig`` is
+  inferred from the selected array on the writer's copy.
+
+**Improve XQRS learning at high sampling rates**
+  XQRS now scales its calibration wavelets with the expected QRS duration
+  and retries with a broader wavelet when needed. This improves learning
+  from 1000 Hz ECG signals without changing the public API.
+
 Version 5.11.0 (Nov 2026)
 -------------------------
 
