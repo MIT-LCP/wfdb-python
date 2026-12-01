@@ -10,7 +10,7 @@ import fsspec
 import pytest
 
 import wfdb
-from tests.test_url import DummyHTTPServer
+from tests.test_url import DummyHTTPRequestHandler, DummyHTTPServer
 from wfdb.cli import main
 
 
@@ -494,8 +494,9 @@ def test_check_remote_header_and_missing_segment(tmp_path):
         output.write("parent/1 1 250 2\nmissing 2\n")
 
     issues = wfdb.check_record(base)
-    assert [issue.code for issue in issues] == ["missing_segment"]
+    assert [issue.code for issue in issues] == ["segment_unavailable"]
     assert issues[0].path == f"memory://{tmp_path.name}/missing.hea"
+    assert "missing or could not be read" in issues[0].message
 
     with fsspec.open(base + ".hea", "wt") as output:
         output.write("wrong/parent 1 250 2\n")
@@ -544,3 +545,74 @@ def test_check_http_record_and_archive():
         assert issue.path == server.url("db/bad.wfdb")
         assert "token=secret" not in issue.message
         assert any(value is not None for value in server.ranges)
+
+
+class _StatusHTTPHandler(DummyHTTPRequestHandler):
+    def send_head(self):
+        status = self.server.statuses.get(self.path)
+        if status is not None:
+            self.send_error(status)
+            return b""
+        return super().send_head()
+
+
+def test_check_http_distinguishes_missing_from_access_failures(capsys):
+    files = {
+        "/db/signal.hea": (b"signal 1 250 2\nsignal.dat 16 200 11 0 0 0 0 ECG\n"),
+        "/db/lost.hea": b"lost 1 250 2\nlost.dat 16 200 11 0 0 0 0 ECG\n",
+        "/db/bad.hea": (b"dir/bad 1 250 2\ndir/bad.dat 16 200 11 0 0 0 0 ECG\n"),
+    }
+    server = DummyHTTPServer(files, allow_gzip=False)
+    server.statuses = {
+        "/db/denied.hea": 401,
+        "/db/failure.hea": 500,
+        "/db/signal.dat": 401,
+        "/db/bad.dat": 401,
+        "/db/denied.wfdb?token=secret": 401,
+    }
+    server.RequestHandlerClass = _StatusHTTPHandler
+    with server:
+        missing = wfdb.check_record(server.url("db/missing"))[0]
+        assert missing.code == "header"
+        assert missing.message == "Header file is missing"
+
+        for name, status in (("denied", 401), ("failure", 500)):
+            issue = wfdb.check_record(server.url(f"db/{name}"))[0]
+            assert issue.code == "header"
+            assert "could not be read" in issue.message
+            assert str(status) in issue.message
+
+        signal = wfdb.check_record(server.url("db/signal"))[0]
+        assert signal.code == "signal_unavailable"
+        assert "could not be read" in signal.message
+        assert "401" in signal.message
+
+        lost = wfdb.check_record(server.url("db/lost"))[0]
+        assert lost.code == "missing_signal"
+        assert lost.message == "Referenced signal file is missing"
+
+        bad_header = wfdb.check_record(server.url("db/bad"))[0]
+        assert bad_header.code == "header"
+        assert "directory prefix" in bad_header.message
+
+        archive_uri = server.url("db/denied.wfdb") + "?token=secret"
+        archive = wfdb.check_record(archive_uri)[0]
+        assert archive.code == "archive"
+        assert archive.message == "Archive was not found or could not be accessed"
+        assert archive.path == server.url("db/denied.wfdb")
+        assert main(["check", archive_uri]) == 1
+        assert "token=secret" not in capsys.readouterr().out
+
+        missing_archive = wfdb.check_record(
+            server.url("db/missing.wfdb") + "?token=secret"
+        )[0]
+        assert (
+            missing_archive.message == "Archive was not found or could not be accessed"
+        )
+
+
+def test_check_http_unreachable_host_is_not_reported_missing():
+    issue = wfdb.check_record("http://127.0.0.1:9/db/good")[0]
+    assert issue.code == "header"
+    assert "could not be read" in issue.message
+    assert "missing" not in issue.message
