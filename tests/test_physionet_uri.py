@@ -3,6 +3,7 @@
 import importlib
 import io
 import shutil
+import warnings
 from pathlib import Path
 
 import fsspec
@@ -185,6 +186,58 @@ def test_pn_dir_rdheader_and_rdann(physionet_cache, offline):
     assert header.sig_name == wfdb.rdheader("sample-data/100").sig_name
     expected = wfdb.rdann("sample-data/100", "atr")
     np.testing.assert_array_equal(annotation.sample, expected.sample)
+
+
+@pytest.mark.parametrize(
+    ("reader", "kwargs"),
+    [
+        (wfdb.read_header, {}),
+        (wfdb.rdheader, {}),
+        (wfdb.read_record, {"stop": 4}),
+        (wfdb.read_signals, {"stop": 4, "layout": "uniform"}),
+        (wfdb.rdrecord, {"sampto": 4}),
+        (wfdb.rdsamp, {"sampto": 4}),
+    ],
+)
+def test_pn_dir_warns_once_with_explicit_uri(physionet_cache, offline, reader, kwargs):
+    """Legacy and new readers give one copyable migration path per call."""
+    cache_sample_files(physionet_cache, "demo", ["100.hea", "100.dat"])
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always", FutureWarning)
+        reader("100", pn_dir="demo/1.0", **kwargs)
+    notices = [item for item in caught if item.category is FutureWarning]
+    assert len(notices) == 1
+    assert "physionet://demo/1.0/100" in str(notices[0].message)
+
+
+@pytest.mark.parametrize(
+    ("reader", "kwargs"),
+    [(wfdb.read_annotations, {"annotator": "atr"}), (wfdb.rdann, {"extension": "atr"})],
+)
+def test_pn_dir_annotation_warning_names_file(physionet_cache, offline, reader, kwargs):
+    cache_sample_files(physionet_cache, "demo", ["100.hea", "100.atr"])
+    with pytest.warns(FutureWarning, match="physionet://demo/1.0/100.atr"):
+        reader("100", pn_dir="demo/1.0", **kwargs)
+
+
+def test_custom_index_pn_dir_warning_names_http_url(monkeypatch):
+    """A custom server gets a copyable URL instead of a PhysioNet URI."""
+    opened = []
+
+    def openurl(url, mode="r", **kwargs):
+        opened.append(url)
+        return io.BytesIO((SAMPLE_DATA / "100.hea").read_bytes())
+
+    monkeypatch.setattr(wfdb.io._url, "openurl", openurl)
+    wfdb.io.download.set_db_index_url("https://mirror.example.org/files/")
+    try:
+        with pytest.warns(
+            FutureWarning, match="https://mirror.example.org/files/demo/1.0/100"
+        ):
+            wfdb.read_header("100", pn_dir="demo/1.0")
+    finally:
+        wfdb.io.download.set_db_index_url()
+    assert opened == ["https://mirror.example.org/files/demo/1.0/100.hea"]
 
 
 @pytest.mark.parametrize("pn_dir", ["demo/1.0", "demo/1.0/files", "demo"])
@@ -385,9 +438,12 @@ def test_download_records_selects_wfdb_files(demo_database, tmp_path, capsys, re
     """The readable name keeps WFDB record selection and PhysioNet transfer."""
     out = tmp_path / "out"
 
-    saved = wfdb.download_records(
-        "demo", out, version="1.0", records=records, annotators="atr"
-    )
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always", FutureWarning)
+        saved = wfdb.download_records(
+            "demo", out, version="1.0", records=records, annotators="atr"
+        )
+    assert not [item for item in caught if item.category is FutureWarning]
 
     [(args, kwargs)] = demo_database
     assert args == ("demo", "1.0")

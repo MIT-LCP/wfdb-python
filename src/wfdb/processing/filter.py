@@ -4,9 +4,11 @@ import numpy as np
 import pandas as pd
 
 from wfdb.io import annotation, download
+from wfdb.io._coreio import warn_deprecated_pn_dir
 from wfdb.io.record import rdrecord
 
 
+@warn_deprecated_pn_dir
 def sigavg(
     record_name,
     extension,

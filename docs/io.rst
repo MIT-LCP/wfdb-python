@@ -850,8 +850,8 @@ newest one.
 
     import wfdb
 
-    record = wfdb.rdrecord("physionet://mitdb/1.0.0/100", sampto=3600)
-    ann = wfdb.rdann("physionet://mitdb/1.0.0/100", "atr")
+    record = wfdb.read_record("physionet://mitdb/1.0.0/100", stop=3600)
+    ann = wfdb.read_annotations("physionet://mitdb/1.0.0/100.atr")
 
 Files are read with HTTP range requests: open databases from the AWS open
 data mirror, and restricted ones from PhysioNet. For signal files, only the
@@ -878,6 +878,12 @@ PhysioNet once per database and used until the program ends. If the database
 index URL has been changed with ``wfdb.io.download.set_db_index_url``, the
 files are read from that server, but the version lookup still asks PhysioNet.
 Specify the version in ``pn_dir`` when reading from a custom server.
+The ``pn_dir`` argument is deprecated. Passing it emits a ``FutureWarning``
+with an explicit replacement URI when one can be formed without another
+network request. Existing calls continue to work. For a database without a
+specified version, the warning uses ``latest``; pin a version when a stable
+source matters. A custom server with no version in ``pn_dir`` needs a version
+in its replacement URL.
 
 Reading From a Custom HTTP Server
 ---------------------------------
@@ -904,7 +910,7 @@ HTTP URLs with query strings, such as signed URLs, are not supported: record
 reads also need to locate related files beside the header.
 For custom servers, the complete URL replaces the combination of
 ``set_db_index_url(...)``, a record name, and ``pn_dir``. The older calls
-remain available.
+remain available with a migration warning.
 
 
 Reading From Memory

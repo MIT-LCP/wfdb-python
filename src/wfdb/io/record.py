@@ -25,6 +25,7 @@ from wfdb.io._coreio import (
     _fsspec_open,
     _join_path,
     _split_path,
+    warn_deprecated_pn_dir,
 )
 from wfdb.io.archive import WFDBArchive, archive_for_writing, is_archive_path
 from wfdb.io.headers import (
@@ -2777,6 +2778,7 @@ def _normalize_header_filename(path: str | os.PathLike[str]) -> str:
     return path
 
 
+@warn_deprecated_pn_dir
 def read_header(
     path: str | os.PathLike[str],
     *,
@@ -2835,6 +2837,7 @@ def read_header(
     return _from_parsed_header(parsed)
 
 
+@warn_deprecated_pn_dir
 def read_multi_segment_headers(
     path: str | os.PathLike[str], *, pn_dir: str | None = None
 ) -> MultiSegmentHeaderBundle:
@@ -2891,6 +2894,7 @@ def read_multi_segment_headers(
     return MultiSegmentHeaderBundle(main, reference, signal)
 
 
+@warn_deprecated_pn_dir
 def rdheader(record_name, pn_dir=None, rd_segments=False):
     """Read a WFDB header file and return a `Record` or `MultiRecord`.
 
@@ -3239,6 +3243,7 @@ def _check_archive_read_args(record_name, pn_dir):
         )
 
 
+@warn_deprecated_pn_dir
 def rdrecord(
     record_name,
     sampfrom=0,
@@ -3430,6 +3435,7 @@ def _read_record_with_channel_policy(
         )
 
 
+@warn_deprecated_pn_dir
 def read_record(
     path: str | os.PathLike[str],
     *,
@@ -3588,6 +3594,7 @@ def _check_new_read_range(start, stop):
             raise ValueError("stop must be greater than start")
 
 
+@warn_deprecated_pn_dir
 def read_signals(
     path,
     *,
@@ -3984,6 +3991,7 @@ def _record_sig_len(record, dir_name, pn_dir, wfdb_archive):
     )
 
 
+@warn_deprecated_pn_dir
 def iter_dataframes(
     record_name,
     chunk_size,
@@ -4155,6 +4163,7 @@ def iter_dataframes(
     return chunks()
 
 
+@warn_deprecated_pn_dir
 def rdsamp(
     record_name,
     sampfrom=0,
@@ -4289,6 +4298,7 @@ def rdsamp(
     return signals, fields
 
 
+@warn_deprecated_pn_dir
 def sampfreq(record_name, pn_dir=None):
     """Read a WFDB header file and return the sampling frequency of each signal.
 
@@ -4344,6 +4354,7 @@ def sampfreq(record_name, pn_dir=None):
         print(f"{sig}\t{samp}")
 
 
+@warn_deprecated_pn_dir
 def signame(record_name, pn_dir=None, sig_nums=[]):
     """Read a WFDB record file and return the signal names.
 
@@ -4403,6 +4414,7 @@ def signame(record_name, pn_dir=None, sig_nums=[]):
         print(*record.sig_name, sep="\n")
 
 
+@warn_deprecated_pn_dir
 def wfdbdesc(record_name, pn_dir=None):
     """Reads specifications for the signals described in the header file for a record.
 
@@ -4530,6 +4542,7 @@ def wfdbdesc(record_name, pn_dir=None):
             print(f" Checksum: {record.checksum[i]}")
 
 
+@warn_deprecated_pn_dir
 def wfdbtime(record_name, input_times, pn_dir=None):
     """Convert times to sample numbers, elapsed times and absolute times.
 

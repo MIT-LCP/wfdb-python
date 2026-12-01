@@ -3,6 +3,7 @@ import posixpath
 import numpy as np
 
 from wfdb.io import download
+from wfdb.io._coreio import warn_deprecated_pn_dir
 from wfdb.io.annotation import is_qrs, rdann, wrann
 from wfdb.processing._api_aliases import keyword_alias
 
@@ -179,6 +180,7 @@ def calc_mean_hr(rr, fs=None, min_rr=None, max_rr=None, rr_units="samples"):
     return mean_hr
 
 
+@warn_deprecated_pn_dir
 def ann2rr(
     record_name,
     extension,
