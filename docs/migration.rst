@@ -30,6 +30,7 @@ copy:
     record = wfdb.rdrecord("100", pn_dir="mitdb/1.0.0", sampto=3600)
     annotation = wfdb.rdann("100", "atr", pn_dir="mitdb/1.0.0", sampto=3600)
     record.wrsamp(write_dir="output")
+    annotation.wrann(write_fs=True, write_dir="output")
 
 .. code-block:: python
 
@@ -44,6 +45,7 @@ copy:
         "physionet://mitdb/1.0.0/100.atr", stop=3600
     )
     wfdb.write_record("output/100", record)
+    wfdb.write_annotations("output/100.atr", annotation)
 
 The newer functions take one path or URI as their first argument, use
 ``start`` and an exclusive ``stop`` for sample ranges, and accept their other
@@ -85,6 +87,9 @@ Functions
    * - ``wrann``, ``Annotation.wrann``
      - ``write_annotations(path, annotation)``, ``Annotation.write(path)``
      - The path includes the annotator extension, such as ``"out/100.atr"``.
+       The newer writers store the sampling frequency by default
+       (``write_fs=True``), whereas ``Annotation.wrann`` does not. Pass
+       ``write_fs=False`` to get the legacy output.
    * - ``mrgann``
      - ``merge_annotations(first, second)``
      - Merges two ``Annotation`` objects in memory and returns a new one.
@@ -188,9 +193,11 @@ known format codes; ``signal_names`` is a plain alias of ``sig_name``.
    * - ``fmt``
      - ``formats``
 
-Records read with the newer functions also have ``metadata``,
-``source_header``, ``source_signal_header`` and ``source_selection``, and a
-``MultiRecord`` has ``segment_views``. These have no legacy equivalent.
+Some newer properties have no legacy equivalent. A ``Record`` has
+``metadata``, a snapshot of its current signals. Records read from files,
+both ``Record`` and ``MultiRecord``, have ``source_header``,
+``source_signal_header`` and ``source_selection``, which describe what was
+read. A ``MultiRecord`` also has ``segment_views``, but not ``metadata``.
 
 
 Annotation attributes
