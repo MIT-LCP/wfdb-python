@@ -53,11 +53,11 @@ after a signal read.
 To inspect channel definitions without loading signal samples, call
 ``read_channel_header(path)``. It returns a ``SingleSegmentHeader`` for both
 single- and multi-segment records, or ``None`` if every segment is a gap.
-On an already loaded record, ``source_signal_header`` provides the same kind
-of source header for that read's selected channels.
 For variable layout it reads the layout header; for fixed layout it reads the
 first non-gap segment header. Its file layout and calibration describe that
-source header, so they may differ in later segments. For example:
+source header, so they may differ in later segments. On a loaded record,
+``source_signal_header`` gives the complete header used for that read; for
+fixed layout it may be a later segment's header. For example:
 
 .. code-block:: python
 
