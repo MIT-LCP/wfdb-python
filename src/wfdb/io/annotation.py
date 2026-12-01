@@ -3332,12 +3332,13 @@ def mrgann(
     record_only=True,
     verbose=False,
 ):
-    """Merge two annotation files of a record into a third annotation file.
+    """Merge two annotation files, returning an Annotation by default.
 
     This function reads a pair of annotation files (specified by `ann_file1` and
-    `ann_file2`) for the specified record and writes a third annotation file (specified
-    by `out_file_name`) for the same record. The header (.hea) file should be included
-    in the same directory as each annotation file so that the sampling rate can be read.
+    `ann_file2`) for the specified record. Set `record_only=False` to write a
+    third annotation file at `out_file_name`. The header (.hea) file should be
+    included in the same directory as each annotation file so that the sampling
+    rate can be read.
     Typical applications of `mrgann` include combining annotation files that apply to
     different signals within a multi-signal record, and replacing a segment of an
     annotation file with annotations from another file. For example, setting
@@ -3349,11 +3350,11 @@ def mrgann(
 
     Parameters
     ----------
-    ann_file1 : string
+    ann_file1 : str or os.PathLike
         The file path of the first annotation file (with extension included).
-    ann_file2 : string
+    ann_file2 : str or os.PathLike
         The file path of the second annotation file (with extension included).
-    out_file_name : string
+    out_file_name : str or os.PathLike
         The name of the output file name (with extension included). The
         default is 'merged_ann.atr'.
     merge_method : string, optional
@@ -3400,8 +3401,13 @@ def mrgann(
         output. Else, create the WFDB-formatted annotation file.
 
     """
-    ann1 = rdann(ann_file1.split(".")[0], ann_file1.split(".")[1])
-    ann2 = rdann(ann_file2.split(".")[0], ann_file2.split(".")[1])
+    first_stem, first_extension = _split_annotation_filename(os.fspath(ann_file1))
+    second_stem, second_extension = _split_annotation_filename(os.fspath(ann_file2))
+    output_stem, output_extension = _split_annotation_filename(os.fspath(out_file_name))
+    output_dir, output_record = os.path.split(output_stem)
+
+    ann1 = rdann(first_stem, first_extension)
+    ann2 = rdann(second_stem, second_extension)
     if ann1.fs != ann2.fs:
         raise Exception(
             "Annotation sample rates do not match up: samples "
@@ -3619,8 +3625,8 @@ def mrgann(
         if verbose:
             print("Returning Annotation object")
         return Annotation(
-            record_name=out_file_name.split(".")[0],
-            extension=out_file_name.split(".")[1],
+            record_name=output_record,
+            extension=output_extension,
             sample=both_sample,
             symbol=ann_attr["symbol"],
             subtype=ann_attr["subtype"],
@@ -3634,8 +3640,8 @@ def mrgann(
         if verbose:
             print(f"Creating annotation file called: {out_file_name}")
         wrann(
-            out_file_name.split(".")[0],
-            out_file_name.split(".")[1],
+            output_record,
+            output_extension,
             sample=both_sample,
             symbol=ann_attr["symbol"],
             subtype=ann_attr["subtype"],
@@ -3644,6 +3650,7 @@ def mrgann(
             aux_note=ann_attr["aux_note"],
             label_store=ann_attr["label_store"],
             fs=ann1.fs,
+            write_dir=output_dir,
         )
 
 
