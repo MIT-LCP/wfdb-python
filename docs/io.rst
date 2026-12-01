@@ -551,10 +551,13 @@ data segment can have no loaded ``Record`` when it has none of the requested
 channels, without becoming a gap.
 
 To inspect channel names and calibration without loading samples, use
-``read_multi_segment_headers``. It reads the main header and one header that
-defines channels: the layout header for variable layout, or the first
-non-gap segment for fixed layout. Other segments can have different
-calibration; inspect their headers separately when those details matter.
+``read_channel_header(path)``. It works for single- and multi-segment records
+and returns the channel-defining header. If you also need the multi-segment
+master header and its references, use ``read_multi_segment_headers(path)``.
+For variable layout, the channel-defining header is the layout header; for
+fixed layout, it is the first non-gap segment header. Other segments can
+have different calibration; inspect their headers separately when those
+details matter.
 
 Use ``read_signals`` when only the selected signal values and metadata are
 needed. It returns a ``SignalRead`` for either a single-segment source or a
