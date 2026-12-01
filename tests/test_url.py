@@ -443,6 +443,27 @@ def test_explicit_http_record_path_reads_files_from_one_server():
     assert any(value is not None for value in server.ranges)
 
 
+def test_explicit_http_record_path_uses_uncompressed_byte_ranges():
+    """Gzip-capable servers still return ranges of the original signal file."""
+    files = {
+        f"/db/{name}": (Path("sample-data") / name).read_bytes()
+        for name in ("100-no-len.hea", "100.dat")
+    }
+    with DummyHTTPServer(files, allow_gzip=True) as server:
+        record = wfdb.read_record(
+            server.url("db/100-no-len"),
+            start=649990,
+            stop=650000,
+            kind="digital",
+        )
+
+    expected = wfdb.read_record(
+        "sample-data/100-no-len", start=649990, stop=650000, kind="digital"
+    )
+    np.testing.assert_array_equal(record.digital_signals, expected.digital_signals)
+    assert any(value is not None for value in server.ranges)
+
+
 def test_explicit_http_multi_segment_header_follows_relative_references():
     """A segment header named in an HTTP master stays on the same server."""
     source = Path("sample-data/multi-segment/041s")

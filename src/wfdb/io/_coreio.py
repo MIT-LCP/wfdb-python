@@ -40,6 +40,13 @@ def _fsspec_open(path, mode="rb", **kwargs):
     """
     if os.fspath(path).startswith("physionet://"):
         kwargs = {**download.PHYSIONET_OPEN_OPTIONS, **kwargs}
+    elif os.fspath(path).startswith(("https://", "http://")):
+        # Byte ranges refer to the uncompressed file, even when the server
+        # would otherwise gzip its response.
+        kwargs["headers"] = {
+            **kwargs.get("headers", {}),
+            "Accept-Encoding": "identity",
+        }
     return fsspec.open(path, mode, **kwargs)
 
 

@@ -41,3 +41,14 @@ def test_explicit_http_paths_read_record_and_annotation(monkeypatch, scheme):
         wfdb.read_header(base + "/100", pn_dir="mitdb")
     with pytest.raises(ValueError, match="Writing to HTTP URLs"):
         record.write(base + "/copy")
+
+
+def test_legacy_annotation_writers_reject_http_destinations():
+    """Both annotation write entry points fail before touching a URL."""
+    annotation = wfdb.read_annotations("sample-data/100.atr", stop=100)
+    destination = "https://mirror.example.org/files"
+
+    with pytest.raises(ValueError, match="Writing to HTTP URLs"):
+        annotation.wrann(write_dir=destination)
+    with pytest.raises(ValueError, match="Writing to HTTP URLs"):
+        wfdb.wrann("100", "atr", np.array([0]), symbol=["N"], write_dir=destination)

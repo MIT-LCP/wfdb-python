@@ -900,6 +900,8 @@ HTTP reads use range requests for signal files. The server must support byte
 ranges to read part of a signal file efficiently. These URLs do not use the
 ``physionet`` package's saved sign-in; use ``physionet://`` for restricted
 PhysioNet records. Writing to HTTP URLs is unsupported.
+HTTP URLs with query strings, such as signed URLs, are not supported: record
+reads also need to locate related files beside the header.
 For custom servers, the complete URL replaces the combination of
 ``set_db_index_url(...)``, a record name, and ``pn_dir``. The older calls
 remain available.
