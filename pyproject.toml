@@ -38,7 +38,7 @@ changelog = "https://wfdb.readthedocs.io/en/latest/changes.html"
 dev = [
     "pytest >= 8.0.0",
     "pytest-xdist >= 3.5.0",
-    "ruff == 0.17.3",
+    "ruff==0.17.6",
     "towncrier == 26.9.0",
 ]
 # Heavy dependencies are mocked in docs/conf.py, so the project itself is not needed
