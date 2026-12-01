@@ -35,6 +35,7 @@ from wfdb.io.headers import (
     SignalHeader,
     SingleSegmentHeader,
 )
+from wfdb.io.locations import find_record, wfdb_search_path
 from wfdb.io.metadata import LogicalSignalMetadata, RecordMetadata
 from wfdb.io.record import (
     SIGNAL_CLASSES,
