@@ -24,6 +24,7 @@ from wfdb.io.download import (
     dl_files,
     get_dbs,
     get_record_list,
+    list_databases,
     list_records,
     set_db_index_url,
 )

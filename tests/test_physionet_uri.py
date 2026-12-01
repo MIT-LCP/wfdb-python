@@ -652,58 +652,77 @@ def test_dl_files_overwrite_removes_nothing_itself(demo_database, tmp_path):
     assert kwargs["files"] == {"100.hea": "100.hea", "999.hea": "999.hea"}
 
 
-def test_get_dbs_lists_the_latest_version_of_each_database(monkeypatch):
-    """get_dbs lists databases from PhysioNet's API, once each, sorted by slug."""
+@pytest.fixture
+def published_databases(monkeypatch):
+    """Databases returned by physionet.list_projects, with the calls recorded."""
     import physionet
-    from physionet.api.endpoints import ProjectsAPI
 
-    def project(slug, version, title, resource_type="Database", latest=True):
-        return physionet.api.models.PublishedProject.from_dict(
+    def project(slug, version, title):
+        return physionet.api.PublishedProject.from_dict(
             {
                 "slug": slug,
                 "version": version,
                 "title": title,
-                "resource_type": resource_type,
-                "is_latest_version": latest,
+                "resource_type": "Database",
+                "is_latest_version": True,
             }
         )
 
     projects = [
-        project("mitdb", "1.0.0", "MIT-BIH Arrhythmia Database"),
-        project("ludb", "1.0.0", "Old title", latest=False),
         project("ludb", "1.0.1", "Lobachevsky University Database"),
-        project("wfdb-python", "4.0.0", "WFDB Python Package", "Software"),
-        project("challenge-2015", "1.0.0", "Reducing False Alarms", "Challenge"),
+        project("mitdb", "1.0.0", "MIT-BIH Arrhythmia Database"),
     ]
-    monkeypatch.setattr(ProjectsAPI, "list_published", lambda self: projects)
-    closed = []
-    monkeypatch.setattr(
-        physionet.PhysioNetClient, "close", lambda self: closed.append(self)
-    )
+    calls = []
+
+    def list_projects(*args, **kwargs):
+        calls.append((args, kwargs))
+        return projects
+
+    monkeypatch.setattr(physionet, "list_projects", list_projects)
+    return projects, calls
+
+
+@pytest.mark.parametrize("all_versions", [False, True])
+def test_list_databases_uses_physionet_list_projects(published_databases, all_versions):
+    """list_databases returns the physionet package's database projects."""
+    projects, calls = published_databases
+
+    assert wfdb.list_databases(all_versions=all_versions) is projects
+    assert wfdb.io.list_databases is wfdb.list_databases
+    assert calls == [(("database",), {"all_versions": all_versions})]
+
+
+def test_get_dbs_keeps_slug_and_title_pairs(published_databases):
+    """get_dbs keeps its legacy return value, built from the latest databases."""
+    _, calls = published_databases
 
     assert wfdb.get_dbs() == [
         ["ludb", "Lobachevsky University Database"],
         ["mitdb", "MIT-BIH Arrhythmia Database"],
     ]
-    assert len(closed) == 1
+    assert calls == [(("database",), {"all_versions": False})]
 
 
-def test_get_dbs_closes_its_session_after_an_error(monkeypatch):
+def test_list_databases_passes_on_connection_errors(monkeypatch):
     import physionet
-    from physionet.api.endpoints import ProjectsAPI
 
-    def list_published(self):
+    def list_projects(*args, **kwargs):
         raise ConnectionError("PhysioNet is unavailable")
 
-    monkeypatch.setattr(ProjectsAPI, "list_published", list_published)
-    closed = []
-    monkeypatch.setattr(
-        physionet.PhysioNetClient, "close", lambda self: closed.append(self)
-    )
-
+    monkeypatch.setattr(physionet, "list_projects", list_projects)
+    with pytest.raises(ConnectionError):
+        wfdb.list_databases()
     with pytest.raises(ConnectionError):
         wfdb.get_dbs()
-    assert len(closed) == 1
+
+
+@pytest.mark.network
+def test_list_databases_from_physionet():
+    databases = wfdb.list_databases()
+    mitdb = next(db for db in databases if db.slug == "mitdb")
+    assert mitdb.title == "MIT-BIH Arrhythmia Database"
+    assert mitdb.version
+    assert len({db.slug for db in databases}) == len(databases)
 
 
 @pytest.mark.network

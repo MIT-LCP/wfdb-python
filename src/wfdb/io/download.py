@@ -232,13 +232,47 @@ def _stream_annotation(file_name, pn_dir):
     return ann_data
 
 
+def list_databases(*, all_versions: bool = False) -> list:
+    """List the databases published on PhysioNet.
+
+    This uses ``physionet.list_projects("database")``. The list includes every
+    database on PhysioNet, including those that need credentials or a signed
+    data use agreement to access, and databases that have no WFDB records.
+    Only databases with a ``RECORDS`` file work with ``list_records`` and
+    ``download_records``.
+
+    Parameters
+    ----------
+    all_versions : bool, optional
+        List every published version of each database, instead of only the
+        latest.
+
+    Returns
+    -------
+    list of physionet.api.PublishedProject
+        Each database's ``slug``, ``version``, ``title``, ``access_policy``, and
+        other metadata, sorted by slug and then by publication date.
+
+    Examples
+    --------
+    >>> import wfdb
+    >>> databases = wfdb.list_databases()
+    >>> mitdb = next(db for db in databases if db.slug == 'mitdb')
+    >>> records = wfdb.list_records(mitdb.slug, version=mitdb.version)
+
+    """
+    import physionet
+
+    return physionet.list_projects("database", all_versions=all_versions)
+
+
 def get_dbs():
     """Get a list of the databases published on PhysioNet.
 
-    The list comes from PhysioNet's API, through the ``physionet`` package. It
-    includes every database on PhysioNet, including those that need
+    The list includes every database on PhysioNet, including those that need
     credentials or a signed data use agreement to access, but not software,
-    models or challenges.
+    models or challenges. ``list_databases`` returns the same databases with
+    their versions and other metadata.
 
     Parameters
     ----------
@@ -257,17 +291,7 @@ def get_dbs():
     True
 
     """
-    import physionet
-
-    with physionet.PhysioNetClient() as client:
-        projects = client.projects.list_published()
-    # The API lists every version of each project, with the title of each
-    titles = {
-        project.slug: project.title
-        for project in projects
-        if project.resource_type == "Database" and project.is_latest_version
-    }
-    return [[slug, title] for slug, title in sorted(titles.items())]
+    return [[database.slug, database.title] for database in list_databases()]
 
 
 # ---- Helper functions for downloading PhysioNet files ------- #
