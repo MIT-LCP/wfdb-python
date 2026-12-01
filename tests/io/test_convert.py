@@ -467,7 +467,8 @@ class TestEdfToWfdb:
             return read_edf(record_name, **kwargs)
 
         monkeypatch.setattr("wfdb.io.convert.edf.read_edf", read_local_file)
-        rdedfann(str(local_file), pn_dir="example")
+        with pytest.warns(FutureWarning, match="pn_dir is deprecated"):
+            rdedfann(str(local_file), pn_dir="example")
         assert not local_file.exists()
 
     def test_edf_uniform(self):

@@ -829,10 +829,8 @@ files while an upload is in progress. ``physionet://`` destinations and
 
 .. note::
 
-    When reading, pass cloud URIs as ``record_name``, not ``pn_dir``.
-    The ``pn_dir`` parameter is reserved for PhysioNet database names
-    (e.g., ``"mitdb"`` or ``"mimic4wdb/0.1.0"``), which are resolved
-    against the configured PhysioNet index URL.
+    Pass cloud URIs as the first path argument when reading. ``pn_dir`` is a
+    deprecated way to locate PhysioNet records; see below for migration.
 
 
 .. _reading-from-physionet:
@@ -866,24 +864,20 @@ and have signed in, by running ``physionet login`` once in a terminal (or
 setting ``PHYSIONET_TOKEN``). See the `physionet package
 <https://github.com/MIT-LCP/physionet>`_ for details.
 
-The ``pn_dir`` argument reads files the same way, so
-``wfdb.rdrecord("100", pn_dir="mitdb")`` and
-``wfdb.rdrecord("physionet://mitdb/1.0.0/100")`` read the same files. For a
-record in a folder of the database, the folders can be given in either
-argument, so ``wfdb.rdrecord("files/p1000/p10000032/s40689238/40689238",
-pn_dir="mimic-iv-ecg/1.0")`` and ``wfdb.rdrecord("40689238",
-pn_dir="mimic-iv-ecg/1.0/files/p1000/p10000032/s40689238")`` read the same
-record. When ``pn_dir`` has no version, the latest version is looked up on
-PhysioNet once per database and used until the program ends. If the database
-index URL has been changed with ``wfdb.io.download.set_db_index_url``, the
-files are read from that server, but the version lookup still asks PhysioNet.
-Specify the version in ``pn_dir`` when reading from a custom server.
-The ``pn_dir`` argument is deprecated. Passing it emits a ``FutureWarning``
-with an explicit replacement URI when one can be formed without another
-network request. Existing calls continue to work. For a database without a
-specified version, the warning uses ``latest``; pin a version when a stable
-source matters. A custom server with no version in ``pn_dir`` needs a version
-in its replacement URL.
+For records in subfolders, include the whole path in the URI, for example
+``physionet://mimic-iv-ecg/1.0/files/p1000/p10000032/s40689238/40689238``.
+
+The legacy ``pn_dir`` argument still works, but is deprecated. For example,
+``wfdb.rdrecord("100", pn_dir="mitdb/1.0.0")`` reads the same record as
+``wfdb.rdrecord("physionet://mitdb/1.0.0/100")``. Passing ``pn_dir`` emits a
+``FutureWarning`` with an explicit replacement URI when one can be formed
+without another network request. When ``pn_dir`` has no version, the latest
+version is looked up on PhysioNet once per database and used until the
+program ends; the warning suggests ``latest``. Pin a version when a stable
+source matters. If the database index URL has been changed with
+``wfdb.io.download.set_db_index_url``, legacy calls read from that server,
+but a versionless lookup still asks PhysioNet. Specify a version when using
+a custom server, or pass a complete HTTP URL as shown below.
 
 Reading From a Custom HTTP Server
 ---------------------------------

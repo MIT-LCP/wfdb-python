@@ -333,21 +333,22 @@ def test_all_arguments_forward_to_reader(monkeypatch):
         return result
 
     monkeypatch.setattr(record_module, "_read_record_with_channel_policy", fake_reader)
-    actual = wfdb.read_record(
-        "100",
-        start=1,
-        stop=3,
-        channels=None,
-        kind="digital",
-        layout="expanded",
-        pn_dir="demo/1.0",
-        combine_segments=False,
-        ignore_skew=True,
-        resolution=32,
-        force_channels=False,
-        channel_names=["ECG"],
-        missing_channels="ignore",
-    )
+    with pytest.warns(FutureWarning, match="pn_dir is deprecated"):
+        actual = wfdb.read_record(
+            "100",
+            start=1,
+            stop=3,
+            channels=None,
+            kind="digital",
+            layout="expanded",
+            pn_dir="demo/1.0",
+            combine_segments=False,
+            ignore_skew=True,
+            resolution=32,
+            force_channels=False,
+            channel_names=["ECG"],
+            missing_channels="ignore",
+        )
 
     assert actual is result
     assert calls == [

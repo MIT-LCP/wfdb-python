@@ -107,16 +107,17 @@ def test_all_arguments_forward_to_rdann(monkeypatch):
         return object()
 
     monkeypatch.setattr(annotation_module, "rdann", fake_rdann)
-    result = wfdb.read_annotations(
-        "100",
-        annotator="atr",
-        start=10,
-        stop=20,
-        relative_samples=True,
-        pn_dir="mitdb",
-        label_fields=["description"],
-        summarize_labels=True,
-    )
+    with pytest.warns(FutureWarning, match="pn_dir is deprecated"):
+        result = wfdb.read_annotations(
+            "100",
+            annotator="atr",
+            start=10,
+            stop=20,
+            relative_samples=True,
+            pn_dir="mitdb",
+            label_fields=["description"],
+            summarize_labels=True,
+        )
     assert result is not None
     assert calls == [
         (
