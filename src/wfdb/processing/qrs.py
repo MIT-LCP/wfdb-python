@@ -307,11 +307,11 @@ class XQRS:
             self._set_default_init_params()
             return
 
-        # A width of qrs_width / 9 is the old four-sample wavelet at 360 Hz
-        # with the default 0.1-second QRS width. Scale it for other sample
-        # rates. Broad complexes get a second chance with qrs_width / 8.
-        for width in (self.qrs_width / 9, self.qrs_width / 8):
-            ricker_wavelet = ricker(self.qrs_radius * 2, max(width, 1))
+        # Preserve the old four-sample wavelet at lower sample rates. At
+        # higher rates, scale with QRS duration. If the first width finds too
+        # few beats, retry with a slightly broader wavelet.
+        for width in (max(4, self.qrs_width / 9), max(4.5, self.qrs_width / 8)):
+            ricker_wavelet = ricker(self.qrs_radius * 2, width)
             last_qrs_ind = -self.rr_max
             qrs_inds = []
             qrs_amps = []

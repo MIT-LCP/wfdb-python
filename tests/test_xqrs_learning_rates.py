@@ -3,6 +3,7 @@
 import numpy as np
 import pytest
 
+import wfdb
 from wfdb import processing
 
 
@@ -34,3 +35,23 @@ def test_xqrs_learns_noisy_1000_hz_signal():
 
     assert detector.learned_init_params
     np.testing.assert_allclose(detector.qrs_indices / fs, np.arange(1, 19), atol=0.02)
+
+
+@pytest.mark.parametrize(
+    ("record_name", "expected_beats"),
+    [
+        ("multi-segment/s00001/3975656_0001", 64),
+        ("multi-segment/s25047/3234460_0017", 61),
+    ],
+)
+def test_xqrs_preserves_125_hz_ecg_detection(record_name, expected_beats):
+    """Narrow calibration wavelets must not lose beats at lower rates."""
+    record = wfdb.rdrecord(f"sample-data/{record_name}")
+    detector = processing.XQRS(signal=record.p_signal[:, 0], fs=record.fs)
+
+    # Flat portions can produce zero-norm candidate segments in XQRS.
+    with np.errstate(divide="ignore", invalid="ignore"):
+        detector.detect(verbose=False)
+
+    assert detector.learned_init_params
+    assert len(detector.qrs_indices) == expected_beats
