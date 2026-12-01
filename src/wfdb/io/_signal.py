@@ -1124,7 +1124,15 @@ class SignalMixin:
                     chunk_end = chunk_start + CHUNK_SIZE
                     chunk = frames[chunk_start:chunk_end, :]
                     signal_sum = np.sum(chunk, axis=1, dtype=intermediate_dtype)
-                    signal[chunk_start:chunk_end, ch] = signal_sum / spf[ch]
+                    if sigtype == "digital":
+                        # Match WFDB C low-resolution mode: nearest integer,
+                        # with exact halfway cases rounded upward. Divide
+                        # before rounding to avoid overflowing int64 sums.
+                        quotient, remainder = np.divmod(signal_sum, spf[ch])
+                        quotient += remainder >= (spf[ch] + 1) // 2
+                        signal[chunk_start:chunk_end, ch] = quotient
+                    else:
+                        signal[chunk_start:chunk_end, ch] = signal_sum / spf[ch]
                     if invalid is not None:
                         has_invalid = np.any(chunk == invalid, axis=1)
                         signal[chunk_start:chunk_end, ch][has_invalid] = invalid
