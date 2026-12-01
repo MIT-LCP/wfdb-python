@@ -1,5 +1,9 @@
+import functools
+import inspect
 import os
 import posixpath
+import warnings
+from contextvars import ContextVar
 
 import fsspec
 
@@ -8,6 +12,90 @@ from wfdb.io import download
 # Cloud protocols
 CLOUD_PROTOCOLS = ["az://", "azureml://", "s3://", "gs://", "memory://", "physionet://"]
 READ_URI_PROTOCOLS = CLOUD_PROTOCOLS + ["https://", "http://"]
+_pn_dir_warning_active = ContextVar("wfdb_pn_dir_warning_active", default=False)
+_package_root = os.path.dirname(os.path.dirname(__file__)) + os.sep
+
+
+def warn_deprecated_pn_dir(function):
+    """Warn once per public read that locates files with ``pn_dir``."""
+    signature = inspect.signature(function)
+
+    @functools.wraps(function)
+    def wrapped(*args, **kwargs):
+        if _pn_dir_warning_active.get():
+            return function(*args, **kwargs)
+        caller = inspect.currentframe().f_back
+        if caller is not None and caller.f_code.co_filename.startswith(_package_root):
+            return function(*args, **kwargs)
+        bound = signature.bind_partial(*args, **kwargs)
+        pn_dir = bound.arguments.get("pn_dir")
+        if pn_dir is None:
+            return function(*args, **kwargs)
+        location = next(
+            (
+                bound.arguments[name]
+                for name in ("path", "record_name", "file_name")
+                if name in bound.arguments
+            ),
+            None,
+        )
+        if location is not None:
+            try:
+                location_text = os.fspath(location)
+            except TypeError:
+                location_text = None
+            if location_text is not None and (
+                location_text.startswith(tuple(READ_URI_PROTOCOLS))
+                or location_text.endswith(".wfdb")
+            ):
+                return function(*args, **kwargs)
+
+        replacement = _pn_dir_replacement(
+            location,
+            pn_dir,
+            bound.arguments.get("annotator") or bound.arguments.get("extension"),
+        )
+        if replacement is None:
+            message = (
+                "pn_dir is deprecated; pass a complete path or URI to the "
+                "reader instead"
+            )
+        else:
+            message = f"pn_dir is deprecated; use {replacement!r} as the path instead"
+        warnings.warn(message, FutureWarning, stacklevel=2)
+        token = _pn_dir_warning_active.set(True)
+        try:
+            return function(*args, **kwargs)
+        finally:
+            _pn_dir_warning_active.reset(token)
+
+    return wrapped
+
+
+def _pn_dir_replacement(location, pn_dir, annotator):
+    """Suggest the corresponding explicit URL without making a network request."""
+    if location is None or not isinstance(pn_dir, str):
+        return None
+    try:
+        location = os.fspath(location)
+    except TypeError:
+        return None
+    if not isinstance(location, str):
+        return None
+    if os.path.isabs(location):
+        return None
+    location = location.lstrip("/")
+    database = pn_dir.strip("/")
+    if "." not in database:
+        slug, _, rest = database.partition("/")
+        database = posixpath.join(slug, "latest", rest)
+    if isinstance(annotator, str) and not location.endswith("." + annotator):
+        location += "." + annotator
+    if download.config.db_index_url.rstrip("/") == download.PN_INDEX_URL.rstrip("/"):
+        return "physionet://" + posixpath.join(database, location)
+    if "/latest/" in "/" + database + "/":
+        return None
+    return posixpath.join(download.config.db_index_url, database, location)
 
 
 def _check_source_pn_dir(path, pn_dir):

@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 import numpy as np
 import pandas as pd
 
+from wfdb.io._coreio import warn_deprecated_pn_dir
 from wfdb.processing._api_aliases import keyword_alias
 
 __all__ = ["BxbResult", "bxb", "bxb_record", "sumstats"]
@@ -747,6 +748,7 @@ def _next(beat, resets, ri):
     return beat.time
 
 
+@warn_deprecated_pn_dir
 def bxb_record(
     record_name,
     reference_extension,

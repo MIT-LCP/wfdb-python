@@ -5,11 +5,17 @@ import struct
 import numpy as np
 
 from wfdb.io import Record, download
-from wfdb.io._coreio import _check_source_pn_dir, _open_input_file, _split_path
+from wfdb.io._coreio import (
+    _check_source_pn_dir,
+    _open_input_file,
+    _split_path,
+    warn_deprecated_pn_dir,
+)
 from wfdb.io._signal import _checksums, _digi_nan
 from wfdb.io.record import rdrecord
 
 
+@warn_deprecated_pn_dir
 def wfdb_to_wav(
     record_name,
     pn_dir=None,
@@ -146,6 +152,7 @@ def wfdb_to_wav(
         record.wrheader()
 
 
+@warn_deprecated_pn_dir
 def read_wav(record_name, pn_dir=None, delete_file=True, record_only=False):
     """Convert a .wav file to WFDB format.
 

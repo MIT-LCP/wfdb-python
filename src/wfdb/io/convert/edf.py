@@ -9,12 +9,18 @@ import numpy as np
 import pandas as pd
 
 from wfdb.io import download
-from wfdb.io._coreio import _check_source_pn_dir, _open_input_file, _split_path
+from wfdb.io._coreio import (
+    _check_source_pn_dir,
+    _open_input_file,
+    _split_path,
+    warn_deprecated_pn_dir,
+)
 from wfdb.io._signal import _checksum
 from wfdb.io.annotation import Annotation, format_ann_from_df, wrann
 from wfdb.io.record import SIG_UNITS, Record, rdrecord
 
 
+@warn_deprecated_pn_dir
 def read_edf(
     record_name,
     pn_dir=None,
@@ -557,6 +563,7 @@ def read_edf(
     return record
 
 
+@warn_deprecated_pn_dir
 def wfdb_to_edf(
     record_name,
     pn_dir=None,
@@ -1076,6 +1083,7 @@ def wfdb_to_edf(
             print(f"WARNING: output contains an invalid character, {val}, at byte {i}")
 
 
+@warn_deprecated_pn_dir
 def rdedfann(
     record_name,
     pn_dir=None,

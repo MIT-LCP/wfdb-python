@@ -4,10 +4,12 @@ import struct
 
 import numpy as np
 
+from wfdb.io._coreio import warn_deprecated_pn_dir
 from wfdb.io._signal import _checksums, _digi_nan
 from wfdb.io.record import rdrecord
 
 
+@warn_deprecated_pn_dir
 def wfdb_to_mat(record_name, pn_dir=None, sampfrom=0, sampto=None, channels=None):
     """Convert a PhysioNet record to a Matlab .mat file.
 

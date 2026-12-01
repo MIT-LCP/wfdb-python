@@ -8,7 +8,7 @@ import pandas as pd
 
 from wfdb.io import _header, download, record, util
 from wfdb.io._cloud import check_cloud_write, is_cloud_path, staged_cloud_write
-from wfdb.io._coreio import _fsspec_open
+from wfdb.io._coreio import _fsspec_open, warn_deprecated_pn_dir
 from wfdb.io.archive import WFDBArchive, is_archive_path
 
 
@@ -2291,6 +2291,7 @@ def _split_annotation_filename(path: str) -> tuple[str, str]:
     return stem, extension[1:]
 
 
+@warn_deprecated_pn_dir
 def read_annotations(
     path: str | os.PathLike[str],
     *,
@@ -2398,6 +2399,7 @@ def read_annotations(
 
 
 # todo: return as df option?
+@warn_deprecated_pn_dir
 def rdann(
     record_name,
     extension,

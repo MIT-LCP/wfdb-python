@@ -3,6 +3,7 @@
 import importlib
 import io
 import shutil
+import warnings
 from pathlib import Path
 
 import fsspec
@@ -169,7 +170,8 @@ def test_pn_dir_reads_through_physionet(
     )
     cache_sample_files(physionet_cache, "demo", names, folder)
 
-    record = wfdb.rdrecord(record_name, pn_dir="demo/1.0", **kwargs)
+    with pytest.warns(FutureWarning, match="pn_dir is deprecated"):
+        record = wfdb.rdrecord(record_name, pn_dir="demo/1.0", **kwargs)
 
     expected = wfdb.rdrecord(str(folder / record_name), **kwargs)
     assert record.sig_name == expected.sig_name
@@ -179,12 +181,66 @@ def test_pn_dir_reads_through_physionet(
 def test_pn_dir_rdheader_and_rdann(physionet_cache, offline):
     cache_sample_files(physionet_cache, "demo", ["100.hea", "100.atr"])
 
-    header = wfdb.rdheader("100", pn_dir="demo/1.0")
-    annotation = wfdb.rdann("100", "atr", pn_dir="demo/1.0")
+    with pytest.warns(FutureWarning, match="pn_dir is deprecated") as caught:
+        header = wfdb.rdheader("100", pn_dir="demo/1.0")
+        annotation = wfdb.rdann("100", "atr", pn_dir="demo/1.0")
+    assert len(caught) == 2
 
     assert header.sig_name == wfdb.rdheader("sample-data/100").sig_name
     expected = wfdb.rdann("sample-data/100", "atr")
     np.testing.assert_array_equal(annotation.sample, expected.sample)
+
+
+@pytest.mark.parametrize(
+    ("reader", "kwargs"),
+    [
+        (wfdb.read_header, {}),
+        (wfdb.rdheader, {}),
+        (wfdb.read_record, {"stop": 4}),
+        (wfdb.read_signals, {"stop": 4, "layout": "uniform"}),
+        (wfdb.rdrecord, {"sampto": 4}),
+        (wfdb.rdsamp, {"sampto": 4}),
+    ],
+)
+def test_pn_dir_warns_once_with_explicit_uri(physionet_cache, offline, reader, kwargs):
+    """Legacy and new readers give one copyable migration path per call."""
+    cache_sample_files(physionet_cache, "demo", ["100.hea", "100.dat"])
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always", FutureWarning)
+        reader("100", pn_dir="demo/1.0", **kwargs)
+    notices = [item for item in caught if item.category is FutureWarning]
+    assert len(notices) == 1
+    assert "physionet://demo/1.0/100" in str(notices[0].message)
+
+
+@pytest.mark.parametrize(
+    ("reader", "kwargs"),
+    [(wfdb.read_annotations, {"annotator": "atr"}), (wfdb.rdann, {"extension": "atr"})],
+)
+def test_pn_dir_annotation_warning_names_file(physionet_cache, offline, reader, kwargs):
+    cache_sample_files(physionet_cache, "demo", ["100.hea", "100.atr"])
+    with pytest.warns(FutureWarning, match="physionet://demo/1.0/100.atr"):
+        reader("100", pn_dir="demo/1.0", **kwargs)
+
+
+def test_custom_index_pn_dir_warning_names_http_url(monkeypatch):
+    """A custom server gets a copyable URL instead of a PhysioNet URI."""
+    opened = []
+
+    def openurl(url, mode="r", **kwargs):
+        opened.append(url)
+        return io.BytesIO((SAMPLE_DATA / "100.hea").read_bytes())
+
+    monkeypatch.setattr(wfdb.io._url, "openurl", openurl)
+    wfdb.io.download.set_db_index_url("https://mirror.example.org/files/")
+    try:
+        with pytest.warns(
+            FutureWarning, match="https://mirror.example.org/files/demo/1.0/100"
+        ):
+            wfdb.read_header("100", pn_dir="demo/1.0")
+    finally:
+        wfdb.io.download.set_db_index_url()
+    assert opened == ["https://mirror.example.org/files/demo/1.0/100.hea"]
 
 
 @pytest.mark.parametrize("pn_dir", ["demo/1.0", "demo/1.0/files", "demo"])
@@ -198,9 +254,11 @@ def test_pn_dir_record_name_with_folders(physionet_cache, offline, versions, pn_
         shutil.copy(SAMPLE_DATA / name, target / name)
     record_name = "p1/100" if pn_dir.endswith("files") else "files/p1/100"
 
-    header = wfdb.rdheader(record_name, pn_dir=pn_dir)
-    record = wfdb.rdrecord(record_name, pn_dir=pn_dir, sampto=1000)
-    annotation = wfdb.rdann(record_name, "atr", pn_dir=pn_dir, sampto=1000)
+    with pytest.warns(FutureWarning, match="pn_dir is deprecated") as caught:
+        header = wfdb.rdheader(record_name, pn_dir=pn_dir)
+        record = wfdb.rdrecord(record_name, pn_dir=pn_dir, sampto=1000)
+        annotation = wfdb.rdann(record_name, "atr", pn_dir=pn_dir, sampto=1000)
+    assert len(caught) == 3
 
     assert header.sig_name == ["MLII", "V5"]
     expected = wfdb.rdrecord("sample-data/100", sampto=1000)
@@ -217,7 +275,8 @@ def test_pn_dir_multi_segment_record_in_a_folder(physionet_cache, offline):
     for name in ["041s.hea", "041s01.hea", "041s01.dat", "041s02.hea", "041s02.dat"]:
         shutil.copy(folder / name, target / name)
 
-    record = wfdb.rdrecord("subjects/041/041s", pn_dir="demo/1.0", sampto=1000)
+    with pytest.warns(FutureWarning, match="pn_dir is deprecated"):
+        record = wfdb.rdrecord("subjects/041/041s", pn_dir="demo/1.0", sampto=1000)
 
     expected = wfdb.rdrecord(str(folder / "041s"), sampto=1000)
     np.testing.assert_array_equal(record.p_signal, expected.p_signal)
@@ -385,9 +444,12 @@ def test_download_records_selects_wfdb_files(demo_database, tmp_path, capsys, re
     """The readable name keeps WFDB record selection and PhysioNet transfer."""
     out = tmp_path / "out"
 
-    saved = wfdb.download_records(
-        "demo", out, version="1.0", records=records, annotators="atr"
-    )
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always", FutureWarning)
+        saved = wfdb.download_records(
+            "demo", out, version="1.0", records=records, annotators="atr"
+        )
+    assert not [item for item in caught if item.category is FutureWarning]
 
     [(args, kwargs)] = demo_database
     assert args == ("demo", "1.0")
