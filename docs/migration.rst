@@ -8,9 +8,19 @@ attributes, alongside the names inherited from the WFDB C tools. This page
 maps the older names to the newer ones and lists the differences that matter
 when switching.
 
-The older names keep working. Apart from ``pn_dir``, which emits a
-``FutureWarning`` (see `Remote sources`_), they do not warn. You can switch
-one call at a time.
+The older names keep working, so you can switch one call at a time. Calling a
+legacy function, such as ``rdrecord`` or ``wrsamp``, emits a
+``DeprecationWarning`` that names its replacement. Python shows these
+warnings in scripts, notebooks and test suites, but not by default when the
+call comes from another installed package. The legacy names will be removed
+in a future major release. ``mrgann``, ``dl_files`` and ``MultiRecord.wrsamp``,
+which have no complete replacement, do not warn, and nor do the legacy
+attribute and argument names. ``pn_dir`` emits a ``FutureWarning`` instead
+(see `Remote sources`_).
+
+To find the calls that need updating, run your code or tests with
+deprecation warnings shown as errors, for example
+``python -W error::DeprecationWarning script.py``.
 
 
 A first example

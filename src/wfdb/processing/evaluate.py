@@ -1,3 +1,4 @@
+import warnings
 from multiprocessing import Pool, cpu_count
 
 import numpy as np
@@ -419,7 +420,18 @@ class Comparator:
             return fig, ax
 
 
-Comparitor = Comparator
+def __getattr__(name):
+    # The legacy spelling still resolves, including in old pickles, with a
+    # deprecation warning.
+    if name == "Comparitor":
+        warnings.warn(
+            "Comparitor is deprecated; use Comparator instead (see the migration "
+            "guide). The legacy name will be removed in a future major release.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return Comparator
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def compare_annotations(ref_sample, test_sample, window_width, signal=None):

@@ -2,18 +2,21 @@ import functools
 import inspect
 import os
 import posixpath
-import warnings
 from contextvars import ContextVar
 
 import fsspec
 
 from wfdb.io import download
+from wfdb.io._deprecation import (
+    _is_internal_call,
+    _warn_at_caller,
+    _warning_wrapper_codes,
+)
 
 # Cloud protocols
 CLOUD_PROTOCOLS = ["az://", "azureml://", "s3://", "gs://", "memory://", "physionet://"]
 READ_URI_PROTOCOLS = CLOUD_PROTOCOLS + ["https://", "http://"]
 _pn_dir_warning_active = ContextVar("wfdb_pn_dir_warning_active", default=False)
-_package_root = os.path.dirname(os.path.dirname(__file__)) + os.sep
 
 
 def warn_deprecated_pn_dir(function):
@@ -24,8 +27,7 @@ def warn_deprecated_pn_dir(function):
     def wrapped(*args, **kwargs):
         if _pn_dir_warning_active.get():
             return function(*args, **kwargs)
-        caller = inspect.currentframe().f_back
-        if caller is not None and caller.f_code.co_filename.startswith(_package_root):
+        if _is_internal_call(inspect.currentframe()):
             return function(*args, **kwargs)
         bound = signature.bind_partial(*args, **kwargs)
         pn_dir = bound.arguments.get("pn_dir")
@@ -62,13 +64,14 @@ def warn_deprecated_pn_dir(function):
             )
         else:
             message = f"pn_dir is deprecated; use {replacement!r} as the path instead"
-        warnings.warn(message, FutureWarning, stacklevel=2)
+        _warn_at_caller(message, FutureWarning)
         token = _pn_dir_warning_active.set(True)
         try:
             return function(*args, **kwargs)
         finally:
             _pn_dir_warning_active.reset(token)
 
+    _warning_wrapper_codes.add(wrapped.__code__)
     return wrapped
 
 

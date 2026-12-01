@@ -102,6 +102,11 @@ max-doc-length = 88
 
 [tool.pytest.ini_options]
 addopts = "-r s"
+# Many tests still exercise the legacy names on purpose. The warnings
+# themselves are checked in tests/test_legacy_deprecations.py.
+filterwarnings = [
+    'ignore:.* is deprecated; use .* instead \(see the migration guide\):DeprecationWarning',
+]
 markers = [
     "network: requires access to PhysioNet (skipped if it cannot be reached)",
 ]

@@ -9,6 +9,7 @@ import pandas as pd
 from wfdb.io import _header, download, record, util
 from wfdb.io._cloud import check_cloud_write, is_cloud_path, staged_cloud_write
 from wfdb.io._coreio import _fsspec_open, warn_deprecated_pn_dir
+from wfdb.io._deprecation import deprecated_legacy_name
 from wfdb.io.archive import WFDBArchive, is_archive_path
 
 
@@ -482,6 +483,7 @@ class Annotation:
         """
         write_annotations(path, self, write_fs=write_fs)
 
+    @deprecated_legacy_name("Annotation.wrann", "Annotation.write")
     def wrann(self, write_fs=False, write_dir=""):
         """Write a WFDB annotation file from this object.
 
@@ -950,7 +952,7 @@ class Annotation:
                             "\nThe "
                             + field
                             + " field contains elements not encoded in the stardard WFDB annotation labels, or this object's custom_labels field",
-                            "- To see the standard WFDB annotation labels, call: show_ann_labels()",
+                            "- To see the standard WFDB annotation labels, call: show_annotation_labels()",
                             "- To transfer non-encoded symbol items into the aux_note field, call: self.sym_to_aux()",
                             "- To define custom labels, set the custom_labels field as a list of tuple triplets with format: (label_store, symbol, description)",
                         ]
@@ -2085,6 +2087,7 @@ def write_annotations(
     output.wrann(write_fs=write_fs, write_dir=write_dir)
 
 
+@deprecated_legacy_name("wrann", "write_annotations")
 def wrann(
     record_name,
     extension,
@@ -2247,7 +2250,13 @@ def show_annotation_labels():
     print(ann_label_table)
 
 
-show_ann_labels = show_annotation_labels
+@deprecated_legacy_name("show_ann_labels", "show_annotation_labels")
+def show_ann_labels():
+    """Display the standard WFDB annotation label mapping.
+
+    Deprecated legacy name for :func:`show_annotation_labels`.
+    """
+    show_annotation_labels()
 
 
 def show_annotation_classes():
@@ -2270,7 +2279,13 @@ def show_annotation_classes():
     print(ann_class_table)
 
 
-show_ann_classes = show_annotation_classes
+@deprecated_legacy_name("show_ann_classes", "show_annotation_classes")
+def show_ann_classes():
+    """Display the standard WFDB annotation classes.
+
+    Deprecated legacy name for :func:`show_annotation_classes`.
+    """
+    show_annotation_classes()
 
 
 _NON_ANNOTATION_EXTENSIONS = {".hea", ".dat", ".mat", ".csv", ".edf", ".wav"}
@@ -2399,6 +2414,7 @@ def read_annotations(
 
 
 # todo: return as df option?
+@deprecated_legacy_name("rdann", "read_annotations")
 @warn_deprecated_pn_dir
 def rdann(
     record_name,
