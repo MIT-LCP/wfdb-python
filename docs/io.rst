@@ -141,6 +141,13 @@ When several arrays are loaded, ``kind`` and ``layout`` select the one whose
 channel count is checked. If ``n_sig`` is unset, the writer fills it on its
 copy from that array.
 
+.. code-block:: python
+
+    record = wfdb.read_record(
+        "sample-data/100", start=100, stop=200, kind="digital"
+    )
+    assert record.d_signal.shape == (100, 2)
+
 For a read/write round trip, pass the loaded ``Record`` to ``write_record``:
 
 .. code-block:: python
@@ -164,13 +171,6 @@ passing that dictionary to ``wrsamp`` does not work directly because it
 contains fields such as ``sig_len`` that ``wrsamp`` does not accept, and it
 does not retain the source signal format. Use ``read_record`` and
 ``write_record`` when you want to write a loaded record.
-
-.. code-block:: python
-
-    record = wfdb.read_record(
-        "sample-data/100", start=100, stop=200, kind="digital"
-    )
-    assert record.d_signal.shape == (100, 2)
 
 ``read_header`` returns a structured, immutable description of one WFDB header.
 Its ``signals`` or ``segments`` entries describe the source file, while
