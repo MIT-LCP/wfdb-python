@@ -7,16 +7,17 @@ from wfdb.io import download
 
 # Cloud protocols
 CLOUD_PROTOCOLS = ["az://", "azureml://", "s3://", "gs://", "memory://", "physionet://"]
+READ_URI_PROTOCOLS = CLOUD_PROTOCOLS + ["https://", "http://"]
 
 
 def _check_source_pn_dir(path, pn_dir):
     """Reject ambiguous source locations before opening a remote file."""
-    if pn_dir is not None and os.fspath(path).startswith(tuple(CLOUD_PROTOCOLS)):
+    if pn_dir is not None and os.fspath(path).startswith(tuple(READ_URI_PROTOCOLS)):
         raise ValueError("pn_dir cannot be used with a URI in the first argument")
 
 
 def _fsspec_open(path, mode="rb", **kwargs):
-    """Open a local path or cloud URI with `fsspec.open`.
+    """Open a local path, cloud URI, or HTTP URL with `fsspec.open`.
 
     Files with a `physionet://` URI are read in parts as they are needed,
     with HTTP range requests, instead of being downloaded in full, and
@@ -43,7 +44,7 @@ def _fsspec_open(path, mode="rb", **kwargs):
 
 
 def _split_path(record_name):
-    """Split a local path or cloud URI into its directory and base name.
+    """Split a local path or read URI into its directory and base name.
 
     Unlike `os.path.split`, this keeps the protocol of a URI intact if the URI
     has no directory, so that "memory://100" gives "memory://" and "100".
@@ -62,7 +63,7 @@ def _split_path(record_name):
 
     """
     path = os.fspath(record_name)
-    if any(path.startswith(proto) for proto in CLOUD_PROTOCOLS):
+    if any(path.startswith(proto) for proto in READ_URI_PROTOCOLS):
         protocol, separator, location = path.partition("://")
         dir_name, base_name = posixpath.split(location)
         return protocol + separator + dir_name, base_name
@@ -70,7 +71,7 @@ def _split_path(record_name):
 
 
 def _open_input_file(path):
-    """Open a local file, or a file at a cloud URI, to read in binary mode.
+    """Open a local file or remote URI to read in binary mode.
 
     A file at a cloud URI, such as a `physionet://` URI, is read as it is
     needed (for `physionet://`, with HTTP range requests), so that reading
@@ -89,13 +90,13 @@ def _open_input_file(path):
 
     """
     path = os.fspath(path)
-    if any(path.startswith(proto) for proto in CLOUD_PROTOCOLS):
+    if any(path.startswith(proto) for proto in READ_URI_PROTOCOLS):
         return _fsspec_open(path, "rb").open()
     return open(path, "rb")
 
 
 def _join_path(dir_name, file_name):
-    """Join a local directory or cloud URI with a file name.
+    """Join a local directory or read URI with a file name.
 
     URIs always use forward slashes, regardless of the operating system.
 
@@ -112,7 +113,7 @@ def _join_path(dir_name, file_name):
         The path or URI of the file.
 
     """
-    if any(dir_name.startswith(proto) for proto in CLOUD_PROTOCOLS):
+    if any(dir_name.startswith(proto) for proto in READ_URI_PROTOCOLS):
         return posixpath.join(dir_name, file_name)
     return os.path.join(dir_name, file_name)
 
@@ -170,7 +171,7 @@ def _open_file(
         )
     else:
         # check to make sure a cloud path isn't being passed under pn_dir
-        if any(pn_dir.startswith(proto) for proto in CLOUD_PROTOCOLS):
+        if any(pn_dir.startswith(proto) for proto in READ_URI_PROTOCOLS):
             raise ValueError(
                 "Cloud paths should be passed under record_name, not under pn_dir"
             )

@@ -879,6 +879,31 @@ index URL has been changed with ``wfdb.io.download.set_db_index_url``, the
 files are read from that server, but the version lookup still asks PhysioNet.
 Specify the version in ``pn_dir`` when reading from a custom server.
 
+Reading From a Custom HTTP Server
+---------------------------------
+
+Pass a complete HTTP or HTTPS URL as the path when a record is hosted outside
+PhysioNet. The header, signal files, and annotations must be available at
+their referenced paths on that server. The version is part of the URL, so
+the remote source is explicit:
+
+.. code-block:: python
+
+    record = wfdb.read_record(
+        "https://mirror.example.org/files/mitdb/1.0.0/100", stop=3600
+    )
+    annotations = wfdb.read_annotations(
+        "https://mirror.example.org/files/mitdb/1.0.0/100.atr"
+    )
+
+HTTP reads use range requests for signal files. The server must support byte
+ranges to read part of a signal file efficiently. These URLs do not use the
+``physionet`` package's saved sign-in; use ``physionet://`` for restricted
+PhysioNet records. Writing to HTTP URLs is unsupported.
+For custom servers, the complete URL replaces the combination of
+``set_db_index_url(...)``, a record name, and ``pn_dir``. The older calls
+remain available.
+
 
 Reading From Memory
 -------------------
