@@ -2087,7 +2087,6 @@ def write_annotations(
     output.wrann(write_fs=write_fs, write_dir=write_dir)
 
 
-@deprecated_legacy_name("wrann", "write_annotations")
 def wrann(
     record_name,
     extension,

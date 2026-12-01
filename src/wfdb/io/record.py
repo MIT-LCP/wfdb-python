@@ -3011,7 +3011,6 @@ def _multi_segment_headers(path, main, pn_dir):
     return MultiSegmentHeaderBundle(main, reference, signal)
 
 
-@deprecated_legacy_name("rdheader", "read_header")
 @warn_deprecated_pn_dir
 def rdheader(record_name, pn_dir=None, rd_segments=False):
     """Read a WFDB header file and return a `Record` or `MultiRecord`.
@@ -5176,7 +5175,6 @@ def write_record(
     )
 
 
-@deprecated_legacy_name("wrsamp", "write_record")
 def wrsamp(
     record_name,
     fs,

@@ -20,33 +20,8 @@ def legacy_calls(tmp_path):
     return [
         ("rdrecord", "read_record", lambda: wfdb.rdrecord(SAMPLE, sampto=10)),
         ("rdsamp", "read_signals", lambda: wfdb.rdsamp(SAMPLE, sampto=10)),
-        ("rdheader", "read_header", lambda: wfdb.rdheader(SAMPLE)),
         ("rdann", "read_annotations", lambda: wfdb.rdann(SAMPLE, "atr", sampto=10)),
-        (
-            "wrsamp",
-            "write_record",
-            lambda: wfdb.wrsamp(
-                "copy",
-                fs=360,
-                units=["mV"],
-                sig_name=["MLII"],
-                p_signal=record.p_signal[:, :1],
-                fmt=["16"],
-                write_dir=str(tmp_path),
-            ),
-        ),
         ("Record.wrsamp", "Record.write", lambda: record.wrsamp(write_dir=tmp_path)),
-        (
-            "wrann",
-            "write_annotations",
-            lambda: wfdb.wrann(
-                "copy",
-                "atr",
-                annotation.sample,
-                symbol=annotation.symbol,
-                write_dir=str(tmp_path),
-            ),
-        ),
         (
             "Annotation.wrann",
             "Annotation.write",
@@ -108,6 +83,41 @@ def test_newer_api_and_internal_legacy_calls_do_not_warn(tmp_path):
         wfdb.read_record(
             "sample-data/multi-segment/041s/041s", stop=10, combine_segments=False
         ).wrsamp(write_dir=tmp_path)
+
+
+def test_names_without_a_complete_replacement_do_not_warn(tmp_path):
+    """rdheader and the module-level writers have no full replacement yet."""
+    record = wfdb.read_record(SAMPLE, stop=10)
+    annotation = wfdb.read_annotations(SAMPLE + ".atr", stop=2000)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", DeprecationWarning)
+        wfdb.rdheader(SAMPLE)
+        wfdb.rdheader("sample-data/multi-segment/041s/041s", rd_segments=True)
+        wfdb.wrsamp(
+            "copy",
+            fs=360,
+            units=["mV"],
+            sig_name=["MLII"],
+            p_signal=record.p_signal[:, :1],
+            fmt=["16"],
+            write_dir=str(tmp_path),
+        )
+        wfdb.wrann(
+            "copy",
+            "atr",
+            annotation.sample,
+            symbol=annotation.symbol,
+            write_dir=str(tmp_path),
+        )
+
+
+@pytest.mark.parametrize("module", ["wfdb.processing", "wfdb.processing.evaluate"])
+def test_star_imports_still_provide_comparitor(module):
+    """A star import keeps the legacy name and warns at the import."""
+    namespace = {}
+    with pytest.warns(DeprecationWarning, match="Comparitor is deprecated"):
+        exec(f"from {module} import *", namespace)
+    assert namespace["Comparitor"] is processing.Comparator
 
 
 def test_old_comparitor_pickles_still_load():

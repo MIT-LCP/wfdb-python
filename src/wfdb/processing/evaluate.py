@@ -1,4 +1,4 @@
-import warnings
+import warnings as _warnings
 from multiprocessing import Pool, cpu_count
 
 import numpy as np
@@ -424,7 +424,7 @@ def __getattr__(name):
     # The legacy spelling still resolves, including in old pickles, with a
     # deprecation warning.
     if name == "Comparitor":
-        warnings.warn(
+        _warnings.warn(
             "Comparitor is deprecated; use Comparator instead (see the migration "
             "guide). The legacy name will be removed in a future major release.",
             DeprecationWarning,
@@ -585,3 +585,9 @@ def benchmark_mitdb_record(rec, detector, verbose):
     if verbose:
         print("Finished record %s" % rec)
     return comparator
+
+
+# Star imports keep providing the legacy name, which warns through
+# __getattr__ when it is imported that way.
+__all__ = [name for name in dict(globals()) if not name.startswith("_")]
+__all__.append("Comparitor")

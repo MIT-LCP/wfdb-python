@@ -31,3 +31,9 @@ def __getattr__(name):
         )
         return Comparator
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+# Star imports keep providing the legacy name, which warns through
+# __getattr__ when it is imported that way.
+__all__ = [name for name in dict(globals()) if not name.startswith("_")]
+__all__.append("Comparitor")
