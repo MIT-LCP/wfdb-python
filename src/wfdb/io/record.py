@@ -2837,10 +2837,7 @@ def read_header(
     return _from_parsed_header(parsed)
 
 
-@warn_deprecated_pn_dir
-def read_signal_header(
-    path: str | os.PathLike[str], *, pn_dir: str | None = None
-) -> SingleSegmentHeader | None:
+def read_channel_header(path: str | os.PathLike[str]) -> SingleSegmentHeader | None:
     """Read the source header that defines a record's signal channels.
 
     For a single-segment record, return its header. For a variable-layout
@@ -2855,9 +2852,6 @@ def read_signal_header(
     path : str or os.PathLike
         Local record path or ``.hea`` filename, HTTP URL, supported cloud or
         ``physionet://`` URI, or local ``.wfdb`` archive path.
-    pn_dir : str, optional
-        Deprecated PhysioNet database directory. Pass a complete URI instead.
-
     Returns
     -------
     SingleSegmentHeader or None
@@ -2865,10 +2859,10 @@ def read_signal_header(
 
     """
     path = _normalize_header_filename(path)
-    main = read_header(path, pn_dir=pn_dir)
+    main = read_header(path)
     if isinstance(main, SingleSegmentHeader):
         return main
-    return _multi_segment_headers(path, main, pn_dir).signal_header
+    return _multi_segment_headers(path, main, None).signal_header
 
 
 @warn_deprecated_pn_dir

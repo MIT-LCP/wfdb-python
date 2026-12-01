@@ -11,7 +11,7 @@ WFDB Records
 .. automodule:: wfdb.io
     :members: rdrecord, read_record, write_record, find_record,
               wfdb_search_path, rdheader, read_header,
-              read_multi_segment_headers, read_signal_header,
+              read_multi_segment_headers, read_channel_header,
               read_signals,
               rdsamp, iter_dataframes, wrsamp, sampfreq, signame, wfdbdesc,
               wfdbtime
@@ -51,7 +51,7 @@ the channel-defining header is available through ``source_signal_header``
 after a signal read.
 
 To inspect channel definitions without loading signal samples, call
-``read_signal_header(path)``. It returns a ``SingleSegmentHeader`` for both
+``read_channel_header(path)``. It returns a ``SingleSegmentHeader`` for both
 single- and multi-segment records, or ``None`` if every segment is a gap.
 For variable layout it reads the layout header; for fixed layout it reads the
 first non-gap segment header. Its file layout and calibration describe that
@@ -59,7 +59,7 @@ source header, so they may differ in later segments. For example:
 
 .. code-block:: python
 
-    header = wfdb.read_signal_header("sample-data/multi-segment/041s/041s")
+    header = wfdb.read_channel_header("sample-data/multi-segment/041s/041s")
     if header is not None:
         for signal in header.signals:
             print(signal.name, signal.units, signal.samples_per_frame)
