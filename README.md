@@ -98,9 +98,14 @@ See the [record checking documentation][record-checking] for the Python
 
 ## What else can you do?
 
-- **Work with remote data:** Read PhysioNet records with `pn_dir` or a
-  `physionet://` URI. Supported cloud URIs include `s3://` and `gs://` when
-  the corresponding `fsspec` backend is installed.
+- **Work with remote data:** Use a `physionet://` URI for PhysioNet or a
+  complete HTTP URL for another server. Supported cloud URIs include `s3://`
+  and `gs://` when the corresponding `fsspec` backend is installed. The older
+  `pn_dir` argument still works but is deprecated.
+- **Find local records:** Use `find_record()` with an ordered list of
+  directories, or `wfdb_search_path()` to read local directories from the
+  `WFDB` environment variable. See the
+  [source location guide](https://wfdb.readthedocs.io/en/latest/io.html#source-locations).
 - **Use WFDB archives:** Read local `.wfdb` archives containing a record and
   its annotations. See the
   [archive documentation](https://wfdb.readthedocs.io/en/latest/io.html#wfdb-archives).
