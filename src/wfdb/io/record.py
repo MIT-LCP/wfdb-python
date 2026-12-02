@@ -10,6 +10,7 @@ import shutil
 import tempfile
 import typing
 import warnings
+import weakref
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -1207,6 +1208,43 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
         self.source_segments = source_segments
         # The skew already applied to the signals when they were read, if any
         self._applied_skew = None
+        self._read_skew = None
+        self._skew_signal_ref = None
+
+    def __getstate__(self):
+        """Serialize skew provenance without weak references to signal arrays."""
+        state = super().__getstate__()
+        attributes = state[0] if isinstance(state, tuple) else state
+        attributes["_skew_signal_replaced"] = not _skew_signal_unchanged(self)
+        reference = getattr(self, "_skew_signal_ref", None)
+        attributes["_skew_signal_field"] = reference[0] if reference else None
+        attributes.pop("_skew_signal_ref", None)
+        return state
+
+    def __setstate__(self, state):
+        """Restore skew provenance for the deserialized signal arrays."""
+        attributes, slots = state if isinstance(state, tuple) else (state, None)
+        replaced = attributes.pop("_skew_signal_replaced", False)
+        field = attributes.pop("_skew_signal_field", None)
+        self.__dict__.update(attributes or {})
+        if slots is not None:
+            for name, value in slots.items():
+                setattr(self, name, value)
+        self._skew_signal_ref = (
+            None if replaced else _skew_signal_reference(self, field)
+        )
+
+    def __deepcopy__(self, memo):
+        """Copy signal arrays and bind skew provenance to the copied arrays."""
+        unchanged = _skew_signal_unchanged(self)
+        reference = self._skew_signal_ref
+        result = super().__deepcopy__(memo)
+        result._skew_signal_ref = (
+            _skew_signal_reference(result, reference[0])
+            if unchanged and reference is not None
+            else None
+        )
+        return result
 
     @property
     def physical_signals(self):
@@ -1317,7 +1355,13 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
             return False
 
         # Read provenance does not affect whether record contents are equal.
-        read_metadata = {"_applied_skew", "source_segments", "_read_source"}
+        read_metadata = {
+            "_applied_skew",
+            "_read_skew",
+            "_skew_signal_ref",
+            "source_segments",
+            "_read_source",
+        }
         att1 = {k: v for k, v in self.__dict__.items() if k not in read_metadata}
         att2 = {k: v for k, v in other.__dict__.items() if k not in read_metadata}
 
@@ -1414,6 +1458,10 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
         `skew` attribute is not changed. Assigning a new nonzero skew to an
         already aligned channel raises ``ValueError`` before writing files;
         the loaded values do not contain samples for that new skew.
+        Replacing the loaded arrays while retaining skew also raises because
+        the replacement's alignment is unknown. A read with
+        ``ignore_skew=True`` can preserve its original skew, but cannot assign
+        a different nonzero skew without supplying additional samples.
 
         The header file is named after `record_name`, and the signal files are
         named by `file_name`. A record that was read keeps the signal file
@@ -1478,7 +1526,7 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
                 "expanded" if expanded else "uniform",
                 ignored_fields=("checksum",),
             )
-        skew_to_write = _skew_for_write(self)
+        skew_to_write = _skew_for_write(self, field)
         if is_cloud_path(write_dir):
             if self.n_sig and self.file_name:
                 self._warn_about_replacing_other_files(write_dir)
@@ -4087,6 +4135,18 @@ def _rdrecord(
     if isinstance(record, Record) and record.n_sig > 0:
         record.convert_dtype(physical, return_res, smooth_frames)
 
+    def bind_skew(values):
+        if isinstance(values, Record):
+            if values.skew is not None and any(values.skew):
+                values._read_skew = tuple(values.skew)
+                values._skew_signal_ref = _skew_signal_reference(values)
+        elif isinstance(values, MultiRecord):
+            for segment in values.segments:
+                if segment is not None:
+                    bind_skew(segment)
+
+    bind_skew(record)
+
     record._read_source = _ReadSource(
         source_header, sampfrom, sampto, tuple(channels), signal_header
     )
@@ -4953,13 +5013,52 @@ def _select_signal_field_lists(record: Record, channels) -> None:
         )
 
 
-def _skew_for_write(record: Record):
-    """Omit skew already applied to samples; reject newly assigned skew."""
+def _skew_signal_reference(record: Record, selected_field: str | None = None):
+    """Keep weak references to the arrays loaded with the source skew."""
+    fields = (
+        (selected_field,)
+        if selected_field is not None
+        else ("p_signal", "d_signal", "e_p_signal", "e_d_signal")
+    )
+    for field in fields:
+        values = getattr(record, field)
+        if values is not None:
+            arrays = values if isinstance(values, list) else (values,)
+            return field, tuple(weakref.ref(array) for array in arrays)
+    return None
+
+
+def _skew_signal_unchanged(record: Record, selected_field: str | None = None) -> bool:
+    """Whether the original skewed read still owns its loaded arrays."""
+    reference = getattr(record, "_skew_signal_ref", None)
+    if reference is None:
+        return getattr(record, "_read_skew", None) is None
+    field, refs = reference
+    if selected_field is not None and field != selected_field:
+        return False
+    values = getattr(record, field)
+    if values is None:
+        return False
+    arrays = values if isinstance(values, list) else (values,)
+    return len(arrays) == len(refs) and all(
+        ref() is array for ref, array in zip(refs, arrays)
+    )
+
+
+def _skew_for_write(record: Record, selected_field: str | None = None):
+    """Omit applied skew and reject edits with uncertain alignment."""
     current = record.skew
     applied = getattr(record, "_applied_skew", None)
-    if applied is None or current is None:
-        return current
-    if len(current) != len(applied):
+    read_skew = getattr(record, "_read_skew", None)
+    if (
+        current is not None
+        and isinstance(record.n_sig, (int, np.integer))
+        and not isinstance(record.n_sig, (bool, np.bool_))
+        and len(current) > record.n_sig
+    ):
+        if all(value in (None, 0) for value in current[: record.n_sig]):
+            return None
+    if applied is not None and current is not None and len(current) != len(applied):
         if all(value in (None, 0) for value in current):
             return None
         raise ValueError(
@@ -4967,6 +5066,19 @@ def _skew_for_write(record: Record):
             "channel-count change; select channels with "
             "read_record(..., channels=[...]) or clear skew before writing."
         )
+    if read_skew is not None and current is not None and any(current):
+        if not _skew_signal_unchanged(record, selected_field):
+            raise ValueError(
+                "Cannot write skew after replacing loaded signal values; "
+                "clear skew or reread the source with the intended alignment."
+            )
+        if applied is None and tuple(current) != read_skew:
+            raise ValueError(
+                "Cannot write new skew after an ignore_skew=True read; "
+                "the loaded values do not contain samples for the new skew."
+            )
+    if applied is None or current is None:
+        return current
     changed = [
         index
         for index, (value, source_value) in enumerate(zip(current, applied))
@@ -5176,7 +5288,9 @@ def write_record(
     it from the selected array on a copy of the record. If ``sig_len`` is set,
     it must match the selected values' frame count; otherwise, the writer
     derives it from those values. New nonzero skew on samples already aligned
-    during reading is rejected before writing files.
+    during reading is rejected before writing files. Replacing loaded arrays
+    while retaining skew, or changing skew after an ``ignore_skew=True`` read,
+    is also rejected because the resulting alignment cannot be established.
 
     """
     if isinstance(record, MultiRecord):
@@ -5206,6 +5320,7 @@ def write_record(
     if len(available) > 1:
         raise ValueError("Multiple signal forms are loaded; specify kind and/or layout")
     (selected_kind, selected_layout), selected_field = available[0]
+    _skew_for_write(record, selected_field)
 
     path = os.fspath(path)
     archive_path = path if is_archive_path(path) else None
@@ -5246,6 +5361,11 @@ def write_record(
             do_adc=selected_kind == "physical",
             expanded=selected_layout == "expanded",
         )
+        if selected_kind == "physical" and writable._read_skew is not None:
+            writable._skew_signal_ref = _skew_signal_reference(
+                writable,
+                "e_d_signal" if selected_layout == "expanded" else "d_signal",
+            )
     writable.set_defaults()
 
     writable.wrsamp(
