@@ -52,7 +52,7 @@ def test_short_selection_declared_raw_still_rejects_missing_tail(tmp_path):
         "sample-data/100skew", stop=100, kind="digital", ignore_skew=True
     )
     record.d_signal = raw.d_signal
-    with pytest.raises(ValueError, match="extra tail samples"):
+    with pytest.raises(ValueError, match="Cannot write raw signal values"):
         record.write(tmp_path / "copy", signal_alignment="raw")
     assert not list(tmp_path.iterdir())
 

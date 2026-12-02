@@ -5119,8 +5119,8 @@ def _skew_for_write(record: Record):
                 )
             if getattr(record, "_incomplete_skew_tail", False):
                 raise ValueError(
-                    "Cannot write a selected ignore_skew=True read with nonzero "
-                    "skew: the loaded values lack extra tail samples needed "
+                    "Cannot write raw signal values with nonzero skew: the "
+                    "loaded values lack extra tail samples needed "
                     "to preserve alignment. Read the full record or clear skew."
                 )
         return current
