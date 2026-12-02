@@ -183,6 +183,23 @@ For a read/write round trip, pass the loaded ``Record`` to ``write_record``:
 This preserves the logical digital samples and record metadata needed for
 the selected view, rather than promising identical file bytes or storage
 layout. Physical values may change slightly when encoded and read again.
+If you replace a signal array, the writer assumes the new values have the
+same skew alignment as the original values. To replace an aligned read with
+raw values that retain the source skew, declare that alignment explicitly:
+
+.. code-block:: python
+
+    aligned = wfdb.read_record("sample-data/100skew", kind="digital")
+    raw = wfdb.read_record(
+        "sample-data/100skew", kind="digital", ignore_skew=True
+    )
+    aligned.d_signal = raw.d_signal
+    aligned.declare_signal_alignment("raw")
+    wfdb.write_record("output/100skew-copy", aligned)
+
+``declare_signal_alignment`` does not shift samples. It requires exactly one
+loaded signal form. A shortened raw view may still lack tail samples needed
+to preserve source skew, and the writer rejects it before creating files.
 The legacy ``rdsamp`` result is an array and a small fields dictionary;
 passing that dictionary to ``wrsamp`` does not work directly because it
 contains fields such as ``sig_len`` that ``wrsamp`` does not accept, and it

@@ -1320,6 +1320,48 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
         """
         return _from_record(self)
 
+    def declare_signal_alignment(self, alignment: str) -> None:
+        """Declare the alignment of replacement signal values before writing.
+
+        This method does not move or convert samples. Use it after replacing
+        the one loaded signal array with values whose alignment differs from
+        the original read. ``"aligned"`` means skew has already been applied;
+        ``"raw"`` means the values retain the skew declared in ``skew``.
+        A shortened source selection declared raw may still lack the tail
+        samples needed to write that skew and will be rejected by the writer.
+
+        Parameters
+        ----------
+        alignment : {"aligned", "raw"}
+            How the currently loaded signal values relate to ``skew``.
+
+        """
+        if alignment not in ("aligned", "raw"):
+            raise ValueError("alignment must be 'aligned' or 'raw'")
+        loaded = [
+            name
+            for name in ("p_signal", "d_signal", "e_p_signal", "e_d_signal")
+            if getattr(self, name) is not None
+        ]
+        if len(loaded) != 1:
+            raise ValueError("Exactly one signal form must be loaded")
+        if self.skew is None or not any(self.skew):
+            raise ValueError("A nonzero skew is required to declare alignment")
+
+        if alignment == "aligned":
+            self._applied_skew = list(self.skew)
+            self._read_skew = None
+            self._incomplete_skew_tail = False
+        else:
+            self._applied_skew = None
+            self._read_skew = tuple(self.skew)
+            source = getattr(self, "_read_source", None)
+            if source is not None:
+                source_length = source.header.record_fields.sig_len
+                self._incomplete_skew_tail = (
+                    source_length is None or source.stop < source_length
+                )
+
     # Equal comparison operator for objects of this type
     def __eq__(self, other, verbose=False):
         """Equal comparison operator for objects of this type.
@@ -1446,8 +1488,10 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
         the loaded values do not contain samples for that new skew.
         Replacement signal arrays are assumed to have the same alignment as
         the loaded values. For example, filtering or trimming aligned values
-        preserves their alignment. To write raw unaligned values with their
-        source skew, start from a read with ``ignore_skew=True``. Such a read
+        preserves their alignment. Call ``declare_signal_alignment("raw")``
+        after replacing aligned values with raw values that retain source
+        skew. To write raw unaligned values with their source skew, start from
+        a read with ``ignore_skew=True``. Such a read
         can preserve its original skew, but cannot assign a different nonzero
         skew without supplying additional samples. After manually removing
         channels, retained skew values must follow their original order; use
@@ -5256,8 +5300,10 @@ def write_record(
     it must match the selected values' frame count; otherwise, the writer
     derives it from those values. New nonzero skew on samples already aligned
     during reading is rejected before writing files. Replacement signal arrays
-    are assumed to have the loaded values' alignment. To write raw unaligned
-    values with source skew, read with ``ignore_skew=True`` first; changing
+    are assumed to have the loaded values' alignment. Call
+    ``record.declare_signal_alignment("raw")`` after replacing aligned values
+    with raw values. To write raw unaligned values with source skew, read with
+    ``ignore_skew=True`` first; changing
     that read's skew is rejected because the values may lack the extra samples.
     A manually reduced channel list can retain source skew when its values
     remain in source order; use ``read_record(..., channels=[...])`` when
