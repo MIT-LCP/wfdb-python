@@ -183,10 +183,8 @@ class SignalMixin:
         if not self.n_sig:
             return
 
-        # Get all the fields used to write the header
-        # Assuming this method was called through wrsamp,
-        # these will have already been checked in wrheader()
-        _, _ = self.get_write_fields()
+        if signal_snapshot is None:
+            self.get_write_fields()
 
         if expanded:
             # Using list of arrays e_d_signal
@@ -199,7 +197,7 @@ class SignalMixin:
         # fields used to write the header.  (Note that for historical
         # reasons, this doesn't actually check any of the optional
         # header fields.)
-        self.check_sig_cohesion([], expanded)
+        self.check_sig_cohesion([], expanded, signal_snapshot=signal_snapshot)
 
         # Write each of the specified dat files
         self.wr_dat_files(
@@ -209,7 +207,7 @@ class SignalMixin:
             signal_snapshot=signal_snapshot,
         )
 
-    def check_sig_cohesion(self, write_fields, expanded):
+    def check_sig_cohesion(self, write_fields, expanded, *, signal_snapshot=None):
         """Check the cohesion of d_signal/e_d_signal with the other fields.
 
         Parameters
@@ -219,6 +217,8 @@ class SignalMixin:
         expanded : bool
             Whether to transform the `e_d_signal` attribute (True) or
             the `d_signal` attribute (False).
+        signal_snapshot : _SignalFieldSnapshot, optional
+            Channel fields already used to write the header.
 
         Returns
         -------
@@ -227,11 +227,16 @@ class SignalMixin:
         """
         # Using list of arrays e_d_signal
         if expanded:
-            # Set default samps_per_frame
-            spf = self.samps_per_frame
-            for ch in range(len(spf)):
-                if spf[ch] is None:
-                    spf[ch] = 1
+            if signal_snapshot is None:
+                # Preserve the direct method's historical defaulting behavior.
+                spf = self.samps_per_frame
+                for ch in range(len(spf)):
+                    if spf[ch] is None:
+                        spf[ch] = 1
+            else:
+                spf = [
+                    channel.samps_per_frame or 1 for channel in signal_snapshot.channels
+                ]
 
             # Match the actual signal shape against stated length and number of channels
             if self.n_sig != len(self.e_d_signal):
@@ -246,8 +251,12 @@ class SignalMixin:
             # For each channel (if any), make sure the digital format has no values out
             # of bounds
             for ch in range(self.n_sig):
-                fmt = self.fmt[ch]
-                dmin, dmax = _digi_bounds(self.fmt[ch])
+                fmt = (
+                    signal_snapshot.channels[ch].fmt
+                    if signal_snapshot is not None
+                    else self.fmt[ch]
+                )
+                dmin, dmax = _digi_bounds(fmt)
 
                 chmin = np.min(self.e_d_signal[ch])
                 chmax = np.max(self.e_d_signal[ch])
@@ -301,8 +310,12 @@ class SignalMixin:
             # For each channel (if any), make sure the digital format has no values out
             # of bounds
             for ch in range(self.n_sig):
-                fmt = self.fmt[ch]
-                dmin, dmax = _digi_bounds(self.fmt[ch])
+                fmt = (
+                    signal_snapshot.channels[ch].fmt
+                    if signal_snapshot is not None
+                    else self.fmt[ch]
+                )
+                dmin, dmax = _digi_bounds(fmt)
 
                 chmin = np.min(self.d_signal[:, ch])
                 chmax = np.max(self.d_signal[:, ch])
