@@ -32,11 +32,17 @@ arrays.
   before flattening. Fixed and variable layouts, absent channels, expanded
   values, uniform partial frames, and digital-to-physical-to-digital
   conversion preserve the tested gaps. A mixed-format conversion that failed
-  in 5.15.0 passes in the prototype.
+  in 5.15.0 passes in the prototype. Single-segment and fixed-layout reads
+  match channels by position, since names can repeat or be blank; variable
+  layouts retain name matching. Regression tests cover both duplicate and
+  blank names across formats 16 and 212.
 - `np.asarray`, `.data`, and SciPy `filtfilt` drop a digital mask. Pandas
   nullable integers preserve it, including across chunk boundaries. NumPy
   masked reductions respect it, but a reduction after `np.asarray` does not.
   Bare arrays therefore need an explicit missing policy in `write_signals`.
+  The masked-array prototype changes the type of every digital read, even
+  when no values are missing. Comparisons with a format's marker do not
+  identify masked gaps; use `np.ma.getmaskarray(values)` instead.
 - The mixed-format case explains why this is necessary. The flattened digital
   `Record` reports format 16, but the second segment's missing marker remains
   `-2048`. The prototype's `SignalRead` mask captures it before flattening,
@@ -90,7 +96,10 @@ and that per-segment missing masks can survive the tested read paths. It does
 not yet prove a single model built by readers and consumed directly by the
 encoder. The next step is to move the captured fields and mask into one
 private model that owns `SignalRead`'s data without a hidden `_record`, then
-change the encoder to consume that model without an adapter.
+change the encoder to consume that model without an adapter. That step also
+needs to resolve skew inside the model conversion instead of calling
+`Record._declare_signal_alignment`, and keep per-channel fields such as
+`init_value` and `checksum` out of the record-level field collection.
 
 The current evidence supports keeping `Record` as the legacy mutable type and
 using one model-backed modern read result. `SignalRead` is the closest public

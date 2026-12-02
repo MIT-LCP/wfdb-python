@@ -96,6 +96,85 @@ def test_digital_read_without_gaps_has_no_mask_or_data_copy():
     assert read.to_physical().to_digital().signals.values.mask is np.ma.nomask
 
 
+@pytest.mark.parametrize("name", ["ECG", ""])
+def test_mixed_formats_with_repeated_or_blank_channel_names(tmp_path, name):
+    """Fixed-layout missing positions follow channel indices, not names."""
+    record = wfdb.Record(
+        record_name="source",
+        n_sig=2,
+        fs=100,
+        sig_len=4,
+        sig_name=["ECGA", "ECGB"],
+        file_name=["first.dat", "second.dat"],
+        units=["mV", "mV"],
+        fmt=["16", "212"],
+        adc_gain=[200.0, 200.0],
+        baseline=[0, 0],
+        d_signal=np.array([[1, 4], [2, -2048], [3, 6], [4, 7]], dtype="int16"),
+    )
+    wfdb.write_record(tmp_path / "source", record)
+    header = tmp_path / "source.hea"
+    header.write_text(header.read_text().replace("ECGA", name).replace("ECGB", name))
+
+    read = wfdb.read_signals(tmp_path / "source", kind="digital", layout="uniform")
+    assert read.signals.values.mask[:, 0].tolist() == [False] * 4
+    assert read.signals.values.mask[:, 1].tolist() == [False, True, False, False]
+    selected = wfdb.read_signals(
+        tmp_path / "source", channels=[1], kind="digital", layout="uniform"
+    )
+    assert selected.signals.values.mask[:, 0].tolist() == [False, True, False, False]
+
+    (tmp_path / "fixed.hea").write_text("fixed/2 2 100 8\nsource 4\nsource 4\n")
+    combined = wfdb.read_signals(tmp_path / "fixed", kind="digital", layout="uniform")
+    assert combined.signals.values.mask[:, 0].tolist() == [False] * 8
+    assert (
+        combined.signals.values.mask[:, 1].tolist()
+        == [
+            False,
+            True,
+            False,
+            False,
+        ]
+        * 2
+    )
+    selected_combined = wfdb.read_signals(
+        tmp_path / "fixed", channels=[1], kind="digital", layout="uniform"
+    )
+    assert (
+        selected_combined.signals.values.mask[:, 0].tolist()
+        == [
+            False,
+            True,
+            False,
+            False,
+        ]
+        * 2
+    )
+    reordered = wfdb.read_signals(
+        tmp_path / "fixed", channels=[1, 0], kind="digital", layout="uniform"
+    )
+    assert (
+        reordered.signals.values.mask[:, 0].tolist()
+        == [
+            False,
+            True,
+            False,
+            False,
+        ]
+        * 2
+    )
+    assert reordered.signals.values.mask[:, 1].tolist() == [False] * 8
+
+    writable = combined.to_legacy_record()
+    writable.sig_name = ["FIRST", "SECOND"]
+    wfdb.write_record(tmp_path / "renamed", writable)
+    written = wfdb.read_signals(tmp_path / "renamed", kind="digital", layout="uniform")
+    np.testing.assert_array_equal(
+        np.ma.getmaskarray(written.signals.values),
+        np.ma.getmaskarray(combined.signals.values),
+    )
+
+
 def test_multiframe_partial_gap_masks_the_uniform_frame(tmp_path):
     """One missing subsample makes its whole uniform frame missing."""
     record = wfdb.Record(

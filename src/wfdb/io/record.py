@@ -4006,10 +4006,20 @@ def _digital_missing_mask(record: Record, expanded: bool, segmented=None):
             )
             factor = 1 if factor is None else factor
             start, stop = first * factor, last * factor
-            if segment is None or record.sig_name[channel] not in segment.sig_name:
+            if segment is None:
                 mark(channel, start, stop, True)
                 continue
-            source_channel = segment.sig_name.index(record.sig_name[channel])
+            if segmented is None or segmented.layout == "fixed":
+                # Selection has already put fixed-layout channels in the
+                # requested order. Names need not be unique or nonempty.
+                source_channel = channel
+            else:
+                # Variable-layout segments are related by channel name.
+                name = record.sig_name[channel]
+                if name not in segment.sig_name:
+                    mark(channel, start, stop, True)
+                    continue
+                source_channel = segment.sig_name.index(name)
             source_values = getattr(segment, field)
             if source_values is None:
                 mark(channel, start, stop, True)
