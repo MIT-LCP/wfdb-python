@@ -1,7 +1,6 @@
 import contextlib
 import copy
 import datetime
-import inspect
 import multiprocessing.dummy
 import operator
 import os
@@ -18,6 +17,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from wfdb._warnings import _caller_stacklevel
 from wfdb.io import _header, _signal, _url, download, util
 from wfdb.io._cloud import check_cloud_write, is_cloud_path, staged_cloud_write
 from wfdb.io._coreio import (
@@ -1790,23 +1790,12 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
             own = set()
         others = [file_name for file_name in existing if file_name not in own]
         if others:
-            stacklevel = 1
-            frame = inspect.currentframe()
-            package_root = Path(__file__).resolve().parents[1]
-            try:
-                while frame is not None and Path(
-                    frame.f_code.co_filename
-                ).resolve().is_relative_to(package_root):
-                    stacklevel += 1
-                    frame = frame.f_back
-            finally:
-                del frame
             warnings.warn(
                 f"Writing record {record_name!r} replaces existing signal files "
                 f"{', '.join(others)}, which are named by `file_name`, not "
                 "`record_name`. To write a copy of a record under a new name, "
                 "set `file_name` too.",
-                stacklevel=stacklevel,
+                stacklevel=_caller_stacklevel(),
             )
 
     def _arrange_fields(self, channels, sampfrom, smooth_frames):
