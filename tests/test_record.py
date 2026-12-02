@@ -2095,30 +2095,28 @@ class TestWriteAppliedSkew:
         assert not (tmp_path / "100skew.hea").exists()
         assert record.skew == [1, None]
 
-    @pytest.mark.parametrize("writer", ["write", "wrsamp"])
-    def test_replaced_aligned_values_are_rejected(self, tmp_path, writer):
-        """Replacing aligned values cannot silently discard source skew."""
-        source = "sample-data/100skew"
-        record = self.read(source, sampto=100)
-        unaligned = self.read(source, sampto=100, ignore_skew=True)
-        record.e_d_signal = unaligned.e_d_signal
-        with pytest.raises(ValueError, match="replacing loaded signal values"):
-            if writer == "write":
-                record.write(tmp_path / "copy")
-            else:
-                record.wrsamp(expanded=True, write_dir=str(tmp_path))
-        assert not list(tmp_path.iterdir())
+    def test_processed_aligned_values_can_be_written(self, tmp_path):
+        """A new array derived from aligned values retains their alignment."""
+        record = wfdb.read_record("sample-data/100skew", stop=100)
+        record.p_signal = record.p_signal - record.p_signal.mean(axis=0)
 
-    def test_other_loaded_form_cannot_hide_replacement(self, tmp_path):
-        """A new digital form must not inherit physical form alignment."""
-        record = wfdb.rdrecord("sample-data/100skew", sampto=100)
-        unaligned = wfdb.rdrecord(
-            "sample-data/100skew", sampto=100, physical=False, ignore_skew=True
+        record.write(tmp_path / "copy")
+
+        written = wfdb.read_record(tmp_path / "copy")
+        assert not any(
+            signal.skew for signal in wfdb.read_header(tmp_path / "copy").signals
         )
-        record.d_signal = unaligned.d_signal
-        with pytest.raises(ValueError, match="replacing loaded signal values"):
-            record.wrsamp(write_dir=str(tmp_path))
-        assert not list(tmp_path.iterdir())
+        np.testing.assert_allclose(written.p_signal, record.p_signal, atol=0.01)
+
+    def test_trimmed_aligned_values_can_be_written(self, tmp_path):
+        """A copied slice of aligned digital values is still aligned."""
+        record = self.read("sample-data/100skew", sampto=200)
+        record.e_d_signal = [array[50:150].copy() for array in record.e_d_signal]
+        record.sig_len = 100
+
+        record.wrsamp(expanded=True, write_dir=str(tmp_path))
+
+        self.assert_signals_equal(record, self.read(str(tmp_path / "100skew")))
 
     def test_selected_signal_read_writes_without_double_skew(self, tmp_path):
         """A copied SignalRead retains alignment through its write method."""
@@ -2160,22 +2158,22 @@ class TestWriteAppliedSkew:
 
     @pytest.mark.parametrize("copy_mode", ["deepcopy", "pickle"])
     def test_skew_provenance_survives_copy(self, tmp_path, copy_mode):
-        """Copied records retain the original array alignment decision."""
+        """Copied ignored-skew reads still reject changed skew."""
         import copy
         import pickle
 
-        record = self.read("sample-data/100skew", sampto=100)
+        record = self.read("sample-data/100skew", ignore_skew=True)
         if copy_mode == "deepcopy":
             copied = copy.deepcopy(record)
         else:
             copied = pickle.loads(pickle.dumps(record))
         copied.wrsamp(expanded=True, write_dir=str(tmp_path))
-        self.assert_signals_equal(copied, self.read(str(tmp_path / "100skew")))
-
-        copied.e_d_signal = self.read(
-            "sample-data/100skew", sampto=100, ignore_skew=True
-        ).e_d_signal
-        with pytest.raises(ValueError, match="replacing loaded signal values"):
+        self.assert_signals_equal(
+            self.read("sample-data/100skew"),
+            self.read(str(tmp_path / "100skew")),
+        )
+        copied.skew = [None, 4]
+        with pytest.raises(ValueError, match="new skew after an ignore_skew"):
             copied.wrsamp(expanded=True, write_dir=str(tmp_path))
 
     def test_wrheader_keeps_skew(self, tmp_path):

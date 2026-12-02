@@ -1,3 +1,4 @@
-Reject writes that retain skew after replacing the loaded signal arrays, or
-assign a different nonzero skew after reading with ``ignore_skew=True``. Both
-cases could previously produce incorrectly aligned or unreadable records.
+Reject a changed nonzero skew after reading with ``ignore_skew=True``. Such a
+write could previously produce a record without the samples needed for its
+declared skew. Replacement signal arrays are assumed to retain the loaded
+values' alignment, so filtering and trimming continue to work.
