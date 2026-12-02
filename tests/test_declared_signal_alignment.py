@@ -136,7 +136,7 @@ def test_write_alignment_option_selects_one_of_multiple_loaded_forms(tmp_path):
 
 
 def test_write_alignment_option_does_not_outlive_a_write(tmp_path):
-    """A later array replacement uses the usual read alignment again."""
+    """A later write needs its own alignment declaration."""
     path = "sample-data/100skew"
     record = wfdb.read_record(path, start=649000, kind="digital")
     raw = wfdb.read_record(path, start=649000, kind="digital", ignore_skew=True)
@@ -144,7 +144,7 @@ def test_write_alignment_option_does_not_outlive_a_write(tmp_path):
     record.write(tmp_path / "raw", signal_alignment="raw")
 
     record.d_signal = wfdb.read_record(path, start=649000, kind="digital").d_signal
-    record.write(tmp_path / "aligned")
+    record.write(tmp_path / "aligned", signal_alignment="aligned")
 
     assert wfdb.read_header(tmp_path / "raw").signals[1].skew == 3
     assert wfdb.read_header(tmp_path / "aligned").signals[1].skew in (None, 0)

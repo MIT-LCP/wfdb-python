@@ -406,7 +406,7 @@ def test_write_ignores_skew_already_applied_on_read(tmp_path):
         setattr(source, field, getattr(source, field)[:1])
     path = tmp_path / "copy"
 
-    source.write(path)
+    source.write(path, signal_alignment="aligned")
 
     header = wfdb.read_header(path)
     assert header.n_signals == 1
@@ -420,7 +420,7 @@ def test_write_rejects_new_skew_on_aligned_values(tmp_path):
     path = tmp_path / "copy"
 
     with pytest.raises(ValueError, match="new skew for already aligned channel"):
-        source.write(path)
+        source.write(path, signal_alignment="aligned")
 
     assert not path.with_suffix(".hea").exists()
     assert not path.with_suffix(".dat").exists()
@@ -434,7 +434,7 @@ def test_write_clears_retained_source_skew_on_aligned_values(tmp_path):
     source.skew[0] = 0
     path = tmp_path / "copy"
 
-    source.write(path)
+    source.write(path, signal_alignment="aligned")
 
     assert [channel.skew for channel in wfdb.read_header(path).signals] == [
         None,
@@ -481,7 +481,7 @@ def test_write_rejects_unmapped_skew_after_manual_channel_removal(tmp_path):
     path = tmp_path / "copy"
 
     with pytest.raises(ValueError, match="select channels with read_record"):
-        source.write(path)
+        source.write(path, signal_alignment="aligned")
 
     assert not path.with_suffix(".hea").exists()
 
@@ -495,7 +495,7 @@ def test_ignored_skew_accepts_manual_channel_subset(tmp_path, writer):
     source.file_name = ["copy.dat"]
 
     if writer == "write":
-        source.write(tmp_path / "copy")
+        source.write(tmp_path / "copy", signal_alignment="raw")
     else:
         source.wrsamp(write_dir=str(tmp_path))
 
@@ -519,7 +519,7 @@ def test_ignored_skew_rejects_unmapped_channel_subset(tmp_path, writer):
 
     with pytest.raises(ValueError, match="select channels with read_record"):
         if writer == "write":
-            source.write(tmp_path / "copy")
+            source.write(tmp_path / "copy", signal_alignment="raw")
         else:
             source.wrsamp(write_dir=str(tmp_path))
     assert not (tmp_path / "copy.hea").exists()

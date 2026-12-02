@@ -183,9 +183,12 @@ For a read/write round trip, pass the loaded ``Record`` to ``write_record``:
 This preserves the logical digital samples and record metadata needed for
 the selected view, rather than promising identical file bytes or storage
 layout. Physical values may change slightly when encoded and read again.
-If you replace a signal array, the writer assumes the new values have the
-same skew alignment as the original values. To replace an aligned read with
-raw values that retain the source skew, declare that alignment explicitly:
+When any selected channel has nonzero skew, ``write_record`` and
+``Record.write`` require ``signal_alignment``. Use ``"aligned"`` when skew
+was applied during reading or values were filtered or trimmed from that
+aligned read. Use ``"raw"`` when the values still have the file's skew,
+including reads made with ``ignore_skew=True``. This is also required after
+replacing an aligned array with raw values:
 
 .. code-block:: python
 
@@ -197,6 +200,8 @@ raw values that retain the source skew, declare that alignment explicitly:
     wfdb.write_record("output/100skew-copy", aligned, signal_alignment="raw")
 
 ``signal_alignment`` applies only to that write and does not shift samples.
+The error explains both choices before creating any files. ``Record.wrsamp``
+keeps its legacy behavior.
 A valid option has no effect when the record has no skew.
 A shortened raw view may still lack tail samples needed
 to preserve source skew, and the writer rejects it before creating files. A
@@ -522,8 +527,11 @@ markers. Frame count, channel names, sample frequency, and starting date and
 time come from the selected view. Missing or incompatible channel metadata
 may be normalized by the existing writer. The writer does not promise the
 same file bytes or source file layout. Flattened multi-segment data becomes
-one record. Skew that was applied during reading is not applied a second
-time; reading with ``ignore_skew=True`` preserves the stored skew instead.
+one record. If any selected channel has nonzero skew, pass
+``signal_alignment="aligned"`` for an aligned read or transformed aligned
+values, or ``signal_alignment="raw"`` for values retaining file skew (as
+from ``ignore_skew=True``). The arrays inside ``SignalRead`` remain mutable,
+so the writer cannot infer their current alignment from the original read.
 The supported writable signal formats are those of ``Record.wrsamp``: 80,
 212, 16, 24, 32, 508, 516, and 524. Other formats and invalid channel
 groupings fail through the existing writer. Writing copies the signal arrays,

@@ -153,7 +153,9 @@ class SignalRead:
         """Return an independent ``Record`` for writing, copying all signal values."""
         return copy.deepcopy(self._record)
 
-    def write(self, path: str | os.PathLike) -> None:
+    def write(
+        self, path: str | os.PathLike, *, signal_alignment: str | None = None
+    ) -> None:
         """Write this selected view under a new record name.
 
         ``path`` is a local record stem, a supported writable cloud URI, or
@@ -167,7 +169,9 @@ class SignalRead:
         values are subject to encoding precision, and a format change can
         change digital missing-value markers. The source file layout and bytes
         are not preserved. Flattened multi-segment data is written as one
-        record, and already applied skew is not applied again.
+        record. When a selected channel has nonzero skew, pass
+        ``signal_alignment="aligned"`` for aligned values or ``"raw"`` for
+        values that retain file skew. Already applied skew is not applied again.
         A short read made with ``ignore_skew=True`` cannot be written with
         nonzero skew because the selected arrays omit tail samples needed
         to preserve the aligned view.
@@ -178,6 +182,10 @@ class SignalRead:
             Destination record stem or local ``.wfdb`` archive path. The
             basename must contain only letters, digits, hyphens, or
             underscores.
+        signal_alignment : {"aligned", "raw"}, optional
+            Alignment of the selected values. Required when any channel has
+            nonzero skew. This does not shift samples. Either value has no
+            effect when the record has no skew.
         """
         from wfdb.io._cloud import is_cloud_path
         from wfdb.io._coreio import _split_path
@@ -203,6 +211,7 @@ class SignalRead:
         expanded = isinstance(self.signals, ExpandedSignals)
         from wfdb.io.record import (
             _prepare_record_for_write,
+            _require_signal_alignment,
             _snapshot_record_write_channels,
         )
 
@@ -210,6 +219,9 @@ class SignalRead:
         field = ("e_" if expanded else "") + (
             "p_signal" if self.signals.kind == "physical" else "d_signal"
         )
+        _require_signal_alignment(source, signal_alignment)
+        if signal_alignment is not None:
+            source._declare_signal_alignment(signal_alignment, field)
         snapshot = _snapshot_record_write_channels(
             source, field, "expanded" if expanded else "uniform"
         )
