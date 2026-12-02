@@ -136,7 +136,8 @@ class SignalRead:
             return _converted_read(self, values, "physical")
         _require_calibration(self._record)
         expanded = isinstance(self.signals, ExpandedSignals)
-        converted = self._record.dac(expanded=expanded, return_res=resolution)
+        source = _record_with_digital_missing_markers(self)
+        converted = source.dac(expanded=expanded, return_res=resolution)
         return _converted_read(self, converted, "physical")
 
     def to_digital(self) -> "SignalRead":
@@ -147,11 +148,24 @@ class SignalRead:
         _require_calibration(self._record)
         expanded = isinstance(self.signals, ExpandedSignals)
         converted = self._record.adc(expanded=expanded)
-        return _converted_read(self, converted, "digital")
+        if expanded:
+            mask = [np.isnan(values) for values in self.signals.values]
+            if not any(np.any(channel_mask) for channel_mask in mask):
+                mask = None
+        else:
+            mask = np.isnan(self.signals.values)
+            if not np.any(mask):
+                mask = None
+        return _converted_read(self, converted, "digital", mask=mask)
 
     def to_legacy_record(self):
         """Return an independent ``Record`` for writing, copying all signal values."""
-        return copy.deepcopy(self._record)
+        source = (
+            _record_with_digital_missing_markers(self)
+            if self.signals.kind == "digital"
+            else self._record
+        )
+        return copy.deepcopy(source)
 
     def write(
         self, path: str | os.PathLike, *, signal_alignment: str | None = None
@@ -261,7 +275,35 @@ def _require_calibration(record) -> None:
         )
 
 
-def _converted_read(read: SignalRead, values, kind: SignalKind) -> SignalRead:
+def _record_with_digital_missing_markers(read: SignalRead):
+    """Fill a masked digital view with its target format's missing markers."""
+    from wfdb.io._signal import _digi_nan
+
+    record = read._record
+    expanded = isinstance(read.signals, ExpandedSignals)
+    arrays = read.signals.values if expanded else (read.signals.values,)
+    if not any(
+        isinstance(array, np.ma.MaskedArray) and np.any(array.mask) for array in arrays
+    ):
+        return record
+    record = copy.copy(record)
+    if expanded:
+        record.e_d_signal = [
+            array.filled(_digi_nan(record.fmt[channel]))
+            for channel, array in enumerate(arrays)
+        ]
+    else:
+        values = np.asarray(read.signals.values).copy()
+        mask = np.ma.getmaskarray(read.signals.values)
+        for channel, fmt in enumerate(record.fmt):
+            values[mask[:, channel], channel] = _digi_nan(fmt)
+        record.d_signal = values
+    return record
+
+
+def _converted_read(
+    read: SignalRead, values, kind: SignalKind, mask=None
+) -> SignalRead:
     """Build a converted view without changing the original record or arrays."""
     from wfdb.io.record import _LoadedSignalValues
 
@@ -271,10 +313,10 @@ def _converted_read(read: SignalRead, values, kind: SignalKind) -> SignalRead:
             setattr(record, name, value.copy())
     expanded = isinstance(read.signals, ExpandedSignals)
     _LoadedSignalValues(values, kind == "physical", expanded).set_on_record(record)
-    return _from_record(record, kind, expanded)
+    return _from_record(record, kind, expanded, mask=mask)
 
 
-def _from_record(record, kind: SignalKind, expanded: bool) -> SignalRead:
+def _from_record(record, kind: SignalKind, expanded: bool, mask=None) -> SignalRead:
     """Select the one loaded form requested from a legacy Record."""
     field_name = ("e_" if expanded else "") + (
         "p_signal" if kind == "physical" else "d_signal"
@@ -282,6 +324,17 @@ def _from_record(record, kind: SignalKind, expanded: bool) -> SignalRead:
     values = getattr(record, field_name)
     if values is None:
         raise ValueError("No signal values were returned for the selected channels")
+    if kind == "digital":
+        if expanded:
+            masks = mask if mask is not None else [np.ma.nomask] * len(values)
+            values = [
+                np.ma.array(array, mask=channel_mask, copy=False)
+                for array, channel_mask in zip(values, masks)
+            ]
+        else:
+            values = np.ma.array(
+                values, mask=np.ma.nomask if mask is None else mask, copy=False
+            )
     if expanded:
         spf = record.samps_per_frame
         signals = ExpandedSignals(

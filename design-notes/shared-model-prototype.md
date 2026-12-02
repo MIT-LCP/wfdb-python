@@ -17,8 +17,7 @@ arrays.
   file. It exercised both writers, both value kinds and layouts, selected
   channels, aligned and raw skew, multi-frequency data, fixed-layout segments,
   and every sample-data header in digital uniform mode. Of 144 cases, 118 wrote
-  files;
-  every file was byte-identical. The other 26 cases failed in both versions
+  files; every file was byte-identical. The other 26 cases failed in both versions
   for the same stated reason (for example, unsupported format 310 or a layout
   header with no samples). The script lists each case and reason.
 - A model converted after edits sees current channel names and values. Its
@@ -29,16 +28,20 @@ arrays.
   with the encoder. A masked gap is recoded to the *target* format's marker;
   filling it first writes the filled value. A valid value colliding with the
   marker, or outside the target range, fails before a file is made.
+- `read_signals(kind="digital")` now builds a mask from each loaded segment
+  before flattening. Fixed and variable layouts, absent channels, expanded
+  values, uniform partial frames, and digital-to-physical-to-digital
+  conversion preserve the tested gaps. A mixed-format conversion that failed
+  in 5.15.0 passes in the prototype.
 - `np.asarray`, `.data`, and SciPy `filtfilt` drop a digital mask. Pandas
   nullable integers preserve it, including across chunk boundaries. NumPy
   masked reductions respect it, but a reduction after `np.asarray` does not.
   Bare arrays therefore need an explicit missing policy in `write_signals`.
-- A format 16 segment followed by format 212 exposes a specific read bug:
-  the flattened digital record reports format 16, but the second segment's
-  missing marker stays `-2048`. `SignalRead.to_physical()` treats that value as
-  real, while a direct physical read returns NaN. A mask must be established
-  from each segment before flattening; looking for the final format's marker
-  cannot recover it.
+- The mixed-format case explains why this is necessary. The flattened digital
+  `Record` reports format 16, but the second segment's missing marker remains
+  `-2048`. The prototype's `SignalRead` mask captures it before flattening,
+  allowing `to_physical()` to produce NaN. The legacy `Record.dac()` path still
+  lacks that mask and needs a separate transition decision.
 
 ## Repeatable benchmark
 
@@ -57,29 +60,41 @@ tag `v5.15.0` (`eb38177`); the candidate is this branch. Times cover read
 and write. `tracemalloc` starts immediately before reading. Peak RSS includes
 interpreter and import memory, so it is noisier than the Python allocation
 measurement. Memory columns show medians of each run's peak.
+"Record" means `read_record`/`write_record`; "Signals" means
+`read_signals`/`SignalRead.write`.
 
-| Version | Runs | Time median (range), ms | Python MiB | RSS MiB |
-| --- | ---: | ---: | ---: | ---: |
-| 5.15.0 | 10 | 21.63 (21.15–22.23) | 31.775 | 121.72 |
-| Prototype | 10 | 21.42 (21.01–21.85) | 31.774 | 121.67 |
+| Path | Version | Time ms (range) | Python MiB | RSS MiB |
+| --- | --- | ---: | ---: | ---: |
+| Record | 5.15.0 | 21.85 (21.28–22.43) | 31.775 | 121.90 |
+| Record | Prototype | 21.72 (21.25–32.67) | 31.774 | 123.17 |
+| Signals | 5.15.0 | 18.11 (17.78–19.70) | 41.685 | 134.22 |
+| Signals | Prototype | 19.56 (19.00–21.78) | 42.924 | 137.05 |
 
-The measured difference is well within 10%. This checks the no-gap path;
-it does not predict the cost of masks or nullable DataFrames when gaps exist.
+The median time and memory differences are within 10%. This checks the no-gap
+path; it does not predict the cost when gaps exist. One candidate `Record`
+time is an outlier, so medians are more informative than maxima here.
+
+For nullable DataFrames, run `scripts/benchmark_nullable_dataframe.py` with
+`PYTHONPATH=src`. On the same machine with pandas 3.1.1, converting an already
+loaded 50,000-frame, two-channel digital chunk took a median 0.11 ms and
+0.77 MiB peak Python allocation as a plain integer DataFrame. Pandas nullable
+`Int64` took 0.49 ms and 1.73 MiB across 20 runs. This is a noticeable
+conversion cost, but small in absolute terms relative to reading the chunk.
 
 ## Boundary still to test
 
-The read path still constructs a `Record`, and the encoder still accepts a
-`Record` adapter. This prototype proves that one conversion from the *current*
-mutable fields can preserve existing writes, but it does not yet prove a
-single model built by readers and consumed directly by the encoder. The
-read-side experiment must capture missing positions while decoding each
-segment, preserve them through flattening and conversion, and measure
-nullable DataFrame chunks. The encoder can then be changed to consume the
-model without an adapter.
+The read path still constructs a `Record` before `SignalRead`, and the encoder
+still accepts a short lived `Record` adapter. This prototype proves that one
+conversion from the *current* mutable fields can preserve existing writes,
+and that per-segment missing masks can survive the tested read paths. It does
+not yet prove a single model built by readers and consumed directly by the
+encoder. The next step is to move the captured fields and mask into one
+private model that owns `SignalRead`'s data without a hidden `_record`, then
+change the encoder to consume that model without an adapter.
 
 The current evidence supports keeping `Record` as the legacy mutable type and
 using one model-backed modern read result. `SignalRead` is the closest public
 shape, but its hidden `_record` must be removed before it can be that result.
-The final choice for #744 and #749 should follow the read-side experiment.
+The final choice for #744 and #749 should follow that direct model path.
 Masked arrays remain a candidate because the explicit policy for bare digital
 arrays can catch mask loss, but they are not yet the public contract.

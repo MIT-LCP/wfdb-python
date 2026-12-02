@@ -112,7 +112,7 @@ def _write_cases(destination):
     return result
 
 
-def _benchmark():
+def _benchmark(writer):
     """Measure one full large read and write in a fresh process."""
     import numpy as np
 
@@ -121,18 +121,32 @@ def _benchmark():
     with tempfile.TemporaryDirectory() as directory:
         tracemalloc.start()
         start = time.perf_counter()
-        record = wfdb.read_record(
-            "sample-data/100skew", kind="digital", layout="uniform"
-        )
-        wfdb.write_record(Path(directory) / "copy", record, signal_alignment="aligned")
+        if writer == "record":
+            record = wfdb.read_record(
+                "sample-data/100skew", kind="digital", layout="uniform"
+            )
+            after_read = time.perf_counter()
+            wfdb.write_record(
+                Path(directory) / "copy", record, signal_alignment="aligned"
+            )
+            n_frames = record.sig_len
+        else:
+            read = wfdb.read_signals(
+                "sample-data/100skew", kind="digital", layout="uniform"
+            )
+            after_read = time.perf_counter()
+            read.write(Path(directory) / "copy", signal_alignment="aligned")
+            n_frames = read.metadata.n_frames
         elapsed = time.perf_counter() - start
         _, peak_python = tracemalloc.get_traced_memory()
         tracemalloc.stop()
     return {
         "seconds": elapsed,
+        "read_seconds": after_read - start,
+        "write_seconds": elapsed - (after_read - start),
         "peak_python_bytes": peak_python,
         "peak_rss_bytes": _rss_bytes(),
-        "n_frames": record.sig_len,
+        "n_frames": n_frames,
         "numpy": np.__version__,
         "python": platform.python_version(),
         "machine": platform.platform(),
@@ -167,7 +181,7 @@ def main():
         if sys.argv[2] == "compare":
             result = _write_cases(Path(sys.argv[3]))
         else:
-            result = _benchmark()
+            result = _benchmark(sys.argv[2].removeprefix("benchmark-"))
         print(json.dumps(result, sort_keys=True))
         return
 
@@ -181,10 +195,17 @@ def main():
         for case in old.keys() | new.keys()
         if old.get(case) != new.get(case)
     }
-    benchmark = {"baseline": [], "candidate": []}
-    for _ in range(10):
-        benchmark["baseline"].append(_run_worker(baseline, "benchmark"))
-        benchmark["candidate"].append(_run_worker(candidate, "benchmark"))
+    benchmark = {
+        writer: {"baseline": [], "candidate": []} for writer in ("record", "signals")
+    }
+    for writer in benchmark:
+        for _ in range(10):
+            benchmark[writer]["baseline"].append(
+                _run_worker(baseline, f"benchmark-{writer}")
+            )
+            benchmark[writer]["candidate"].append(
+                _run_worker(candidate, f"benchmark-{writer}")
+            )
     print(
         json.dumps(
             {
