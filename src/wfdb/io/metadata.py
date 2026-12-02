@@ -12,10 +12,10 @@ from wfdb.io import _header
 class LogicalSignalMetadata:
     """Describe one channel in the current Record view.
 
-    These fields come from the current mutable Record attributes. File names,
-    encoding formats, and source skew belong to the source header instead.
-    A channel may have several loaded signal forms with different numbers of
-    values per frame, so that count belongs to the loaded arrays.
+    These fields come from the current mutable Record attributes. Current
+    file and encoding declarations are available through ``channels`` on
+    ``RecordMetadata``. The original values in the source file are available
+    through ``Record.source_header``.
     """
 
     name: str | None
@@ -25,17 +25,21 @@ class LogicalSignalMetadata:
 
 
 @dataclass(frozen=True)
-class CurrentStorageMetadata:
+class SignalStorageMetadata:
     """Describe one channel's current storage declarations on a Record.
 
-    These values come from mutable Record fields. They may differ from the
-    source header and from the layout chosen by a future write.
+    These values come from mutable Record fields and use the same names as
+    their counterparts on ``SignalHeader``. They may differ from the source
+    header and from the layout chosen by a future write. In particular,
+    ``samples_per_frame`` is the declared source-frame grouping, even when
+    the only loaded array is uniform with one value per frame. Source skew
+    is intentionally omitted: the public ``Record.skew`` field can describe
+    either raw values or skew already applied during reading.
     """
 
     file_name: str | None
     format: str | None
     samples_per_frame: int | None
-    skew: int | None
     byte_offset: int | None
     adc_res: int | None
     adc_zero: int | None
@@ -49,7 +53,7 @@ class ChannelMetadata:
     """Group the logical and current storage fields for one channel."""
 
     logical: LogicalSignalMetadata
-    storage: CurrentStorageMetadata
+    storage: SignalStorageMetadata
 
 
 @dataclass(frozen=True)
@@ -65,7 +69,8 @@ class RecordMetadata:
     ``channels`` groups the current logical and storage declarations by channel.
     It is ``None`` if any per-channel list is temporarily inconsistent. These
     storage declarations do not necessarily describe the source file or a
-    future write.
+    future write. Skew is excluded because the legacy ``Record.skew`` value
+    does not distinguish raw from already aligned loaded samples.
     """
 
     record_name: str | None
@@ -110,6 +115,11 @@ _VALUE_FIELDS = {
 }
 
 
+def _plain_int(value) -> int | None:
+    """Return a Python int for a valid integer-valued channel field."""
+    return None if value is None else operator.index(value)
+
+
 def _from_record(record) -> RecordMetadata:
     """Take a snapshot of the current logical Record attributes."""
     loaded_forms = tuple(
@@ -149,17 +159,16 @@ def _from_record(record) -> RecordMetadata:
                 channels = tuple(
                     ChannelMetadata(
                         logical=signals[index],
-                        storage=CurrentStorageMetadata(
+                        storage=SignalStorageMetadata(
                             file_name=signal.file_name,
                             format=signal.fmt,
-                            samples_per_frame=signal.samps_per_frame,
-                            skew=signal.skew,
-                            byte_offset=signal.byte_offset,
-                            adc_res=signal.adc_res,
-                            adc_zero=signal.adc_zero,
-                            init_value=signal.init_value,
-                            checksum=signal.checksum,
-                            block_size=signal.block_size,
+                            samples_per_frame=_plain_int(signal.samps_per_frame),
+                            byte_offset=_plain_int(signal.byte_offset),
+                            adc_res=_plain_int(signal.adc_res),
+                            adc_zero=_plain_int(signal.adc_zero),
+                            init_value=_plain_int(signal.init_value),
+                            checksum=_plain_int(signal.checksum),
+                            block_size=_plain_int(signal.block_size),
                         ),
                     )
                     for index, signal in enumerate(snapshot.channels)

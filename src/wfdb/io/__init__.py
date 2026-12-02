@@ -38,9 +38,9 @@ from wfdb.io.headers import (
 from wfdb.io.locations import find_record, wfdb_search_path
 from wfdb.io.metadata import (
     ChannelMetadata,
-    CurrentStorageMetadata,
     LogicalSignalMetadata,
     RecordMetadata,
+    SignalStorageMetadata,
 )
 from wfdb.io.record import (
     SIGNAL_CLASSES,
