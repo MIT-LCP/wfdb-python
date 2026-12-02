@@ -16,10 +16,12 @@ arrays.
 - `scripts/compare_write_model.py` compared v5.15.0 with this branch, file by
   file. It exercised both writers, both value kinds and layouts, selected
   channels, aligned and raw skew, multi-frequency data, fixed-layout segments,
-  and every sample-data header in digital uniform mode. Of 144 cases, 118 wrote
-  files; every file was byte-identical. The other 26 cases failed in both versions
-  for the same stated reason (for example, unsupported format 310 or a layout
-  header with no samples). The script lists each case and reason.
+  and every sample-data header in digital uniform mode. It now also covers all
+  54 headers under `sample-data/multi-segment` in both kinds and layouts at full
+  length: 216 extra cases, of which 188 write files. Across all 360 cases,
+  306 write files and every one is byte-identical. The remaining 54 fail in
+  both versions for the same stated reason (for example, unsupported format
+  310 or a layout header with no samples). The script lists each case and reason.
 - A model converted after edits sees current channel names and values. Its
   arrays share storage with the source, so conversion makes no full value
   copy. The existing tests cover in-place edits, replacement, channel removal,
@@ -28,6 +30,10 @@ arrays.
   with the encoder. A masked gap is recoded to the *target* format's marker;
   filling it first writes the filled value. A valid value colliding with the
   marker, or outside the target range, fails before a file is made.
+  The script's `--masked` mode compares five masked digital write cases against
+  the prototype head before the direct writer work (`0be8ab5`). All five
+  currently produce the same files. The released 5.15.0 writer cannot serve
+  as the baseline for these new masked-array cases.
 - `read_signals(kind="digital")` now builds a mask from each loaded segment
   before flattening. Fixed and variable layouts, absent channels, expanded
   values, uniform partial frames, and digital-to-physical-to-digital
@@ -55,6 +61,7 @@ Run from this checkout with the same Python environment in both worktrees:
 
 ```sh
 python scripts/compare_write_model.py /path/to/v5.15.0 /path/to/prototype
+python scripts/compare_write_model.py --masked /path/to/0be8ab5 /path/to/prototype
 ```
 
 The benchmark reads all 650,000 frames of `sample-data/100skew` as digital,

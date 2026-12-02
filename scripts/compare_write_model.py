@@ -3,10 +3,13 @@
 Run from the candidate checkout, for example::
 
     python scripts/compare_write_model.py /path/to/v5.15.0 /path/to/candidate
+    python scripts/compare_write_model.py --masked /path/to/0be8ab5 /path/to/candidate
 
 The checkouts use the same Python interpreter. Each case runs in a fresh
 process and writes into a separate temporary directory. The benchmark repeats
 the large no-gap case ten times in each checkout, alternating versions.
+The masked mode compares the prototype's new digital behavior against a
+pre-refactor prototype commit because 5.15.0 does not support that behavior.
 """
 
 import hashlib
@@ -79,6 +82,23 @@ def _write_cases(destination):
         )
         for path in sorted(Path("sample-data").rglob("*.hea"))
     )
+    variants.extend(
+        (
+            "multi-"
+            + str(path.relative_to("sample-data")).replace("/", "-")
+            + f"-{kind}-{layout}",
+            str(path.with_suffix("")),
+            None,
+            None,
+            kind,
+            layout,
+            "record",
+            "aligned",
+        )
+        for path in sorted(Path("sample-data/multi-segment").rglob("*.hea"))
+        for kind in ("physical", "digital")
+        for layout in ("uniform", "expanded")
+    )
     for case, path, stop, channels, kind, layout, writer, alignment in variants:
         folder = destination / case
         folder.mkdir()
@@ -102,6 +122,77 @@ def _write_cases(destination):
         except Exception as error:
             message = str(error).replace(str(Path.cwd()), "<checkout>")
             result[case] = {"error": f"{type(error).__name__}: {message}"}
+        else:
+            result[case] = {
+                "files": {
+                    file.name: hashlib.sha256(file.read_bytes()).hexdigest()
+                    for file in sorted(folder.iterdir())
+                }
+            }
+    return result
+
+
+def _masked_write_cases(destination):
+    """Compare masked digital output against the prior prototype head."""
+    import numpy as np
+
+    import wfdb
+
+    result = {}
+    for case, path, layout in (
+        ("mixed-uniform", "sample-data/mixedsignals", "uniform"),
+        ("mixed-expanded", "sample-data/mixedsignals", "expanded"),
+        ("skew-uniform", "sample-data/100skew", "uniform"),
+    ):
+        folder = destination / case
+        folder.mkdir()
+        try:
+            read = wfdb.read_signals(path, kind="digital", layout=layout)
+            read.write(folder / "copy", signal_alignment="aligned")
+        except Exception as error:
+            result[case] = {"error": f"{type(error).__name__}: {error}"}
+        else:
+            result[case] = {
+                "files": {
+                    file.name: hashlib.sha256(file.read_bytes()).hexdigest()
+                    for file in sorted(folder.iterdir())
+                }
+            }
+
+    for case, layout in (
+        ("two-formats-uniform", "uniform"),
+        ("two-formats-expanded", "expanded"),
+    ):
+        folder = destination / case
+        folder.mkdir()
+        values = np.ma.array(
+            [[1, 2], [3, 4], [5, 6]],
+            mask=[[False, False], [False, True], [False, False]],
+            dtype="int16",
+        )
+        record = wfdb.Record(
+            n_sig=2,
+            fs=100,
+            sig_len=3,
+            sig_name=["I", "II"],
+            file_name=["one.dat", "two.dat"],
+            units=["mV", "mV"],
+            fmt=["16", "212"],
+            adc_gain=[200.0, 200.0],
+            baseline=[0, 0],
+            **(
+                {"d_signal": values}
+                if layout == "uniform"
+                else {
+                    "e_d_signal": [values[:, 0], values[:, 1]],
+                    "samps_per_frame": [1, 1],
+                }
+            ),
+        )
+        try:
+            wfdb.write_record(folder / "copy", record, layout=layout)
+        except Exception as error:
+            result[case] = {"error": f"{type(error).__name__}: {error}"}
         else:
             result[case] = {
                 "files": {
@@ -180,9 +271,39 @@ def main():
     if len(sys.argv) > 1 and sys.argv[1] == "--worker":
         if sys.argv[2] == "compare":
             result = _write_cases(Path(sys.argv[3]))
+        elif sys.argv[2] == "masked":
+            result = _masked_write_cases(Path(sys.argv[3]))
         else:
             result = _benchmark(sys.argv[2].removeprefix("benchmark-"))
         print(json.dumps(result, sort_keys=True))
+        return
+
+    if len(sys.argv) == 4 and sys.argv[1] == "--masked":
+        baseline, candidate = (Path(value).resolve() for value in sys.argv[2:])
+        old = _run_worker(baseline, "masked")
+        new = _run_worker(candidate, "masked")
+        mismatches = {
+            case: {"baseline": old.get(case), "candidate": new.get(case)}
+            for case in old.keys() | new.keys()
+            if old.get(case) != new.get(case)
+        }
+        print(
+            json.dumps(
+                {
+                    "cases": len(old),
+                    "byte_mismatches": mismatches,
+                    "unsupported_cases": {
+                        case: value["error"]
+                        for case, value in old.items()
+                        if "error" in value
+                    },
+                },
+                indent=2,
+                sort_keys=True,
+            )
+        )
+        if mismatches:
+            raise SystemExit(1)
         return
 
     if len(sys.argv) != 3:
@@ -223,6 +344,8 @@ def main():
             sort_keys=True,
         )
     )
+    if mismatches:
+        raise SystemExit(1)
     if mismatches:
         raise SystemExit(1)
 
