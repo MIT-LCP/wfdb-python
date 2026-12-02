@@ -81,7 +81,7 @@ class SignalRead:
     ``metadata`` describes the returned frame and channel selection. For a
     flattened multi-segment read, ``source_segments`` identifies the source
     segments. Conversions return another ``SignalRead`` and leave this one
-    unchanged. Use ``to_legacy_record`` to write with the existing WFDB writer.
+    unchanged. Use ``write`` to save a selected view.
     Construct results through ``read_signals``; ``dataclasses.replace``
     cannot construct one because it lacks the record needed for conversions.
     """
@@ -160,10 +160,10 @@ class SignalRead:
 
         ``path`` is a local record stem, a supported writable cloud URI, or
         a local ``.wfdb`` archive path. The destination directory must exist
-        for a local record stem. This method copies the underlying record,
-        changes its record and signal file names, and calls its existing
-        writer. This copies the signal arrays, which can be expensive for a
-        large record. The read result and its arrays are unchanged.
+        for a local record stem. The selected values are written under the new
+        record name without copying the loaded arrays during preparation.
+        Encoding physical values may allocate converted digital arrays. The
+        read result and its arrays are unchanged.
 
         The written record preserves the selected frames and channels. Physical
         values are subject to encoding precision, and a format change can
@@ -180,7 +180,7 @@ class SignalRead:
         ----------
         path : str or os.PathLike
             Destination record stem or local ``.wfdb`` archive path. The
-            basename must contain only letters, digits, hyphens, or
+        basename must contain only letters, digits, hyphens, or
             underscores.
         signal_alignment : {"aligned", "raw"}, optional
             Alignment of the selected values. Required when any channel has
@@ -209,23 +209,21 @@ class SignalRead:
             raise ValueError("path must be a record stem, not a .hea or .dat file")
 
         expanded = isinstance(self.signals, ExpandedSignals)
-        from wfdb.io.record import (
-            _prepare_record_for_write,
-            _require_signal_alignment,
-            _snapshot_record_write_channels,
-        )
+        from wfdb.io.record import _WriteModel
 
-        source = self.to_legacy_record()
+        source = copy.copy(self._record)
         field = ("e_" if expanded else "") + (
             "p_signal" if self.signals.kind == "physical" else "d_signal"
         )
-        _require_signal_alignment(source, signal_alignment)
-        if signal_alignment is not None:
-            source._declare_signal_alignment(signal_alignment, field)
-        snapshot = _snapshot_record_write_channels(
-            source, field, "expanded" if expanded else "uniform"
+        setattr(
+            source,
+            field,
+            list(self.signals.values) if expanded else self.signals.values,
         )
-        record = _prepare_record_for_write(source, name, snapshot)
+        model = _WriteModel.from_record(
+            source, field, "expanded" if expanded else "uniform", signal_alignment
+        )
+        record = model.to_encoder_record(name)
         if archive:
             record.wrsamp(expanded=expanded, wfdb_archive=destination)
         else:

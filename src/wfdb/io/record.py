@@ -5299,6 +5299,147 @@ def _prepare_record_for_write(
     return writable
 
 
+@dataclass(frozen=True)
+class _WriteModel:
+    """Capture one selected value form and current fields for a private write.
+
+    This prototype owns no second mutable metadata copy. The selected arrays
+    remain shared until the existing encoder needs a writable Record adapter.
+    Skew is resolved while converting a mutable Record, so the encoder does
+    not need the read's private skew history.
+    """
+
+    values: "np.ndarray | tuple[np.ndarray, ...]"
+    field: str
+    layout: str
+    channels: _header._SignalFieldSnapshot
+    record_fields: tuple[tuple[str, object], ...]
+    skew: tuple[int | None, ...] | None
+
+    @classmethod
+    def from_record(
+        cls,
+        record: Record,
+        field: str,
+        layout: str,
+        alignment: str | None,
+    ) -> "_WriteModel":
+        """Convert current Record fields at the write boundary."""
+        _require_signal_alignment(record, alignment)
+        if alignment is not None:
+            record = copy.copy(record)
+            record._declare_signal_alignment(alignment, field)
+        channels = _snapshot_record_write_channels(record, field, layout)
+        _validate_record_write_frames(record, field, layout, channels)
+        skew = _skew_for_write(record)
+        values = getattr(record, field)
+        if layout == "expanded":
+            values = tuple(values)
+
+        scalar_fields = (
+            "fs",
+            "counter_freq",
+            "base_counter",
+            "sig_len",
+            "base_time",
+            "base_date",
+            "comments",
+            "source_segments",
+            "init_value",
+            "checksum",
+        )
+        fields = tuple(
+            (name, tuple(value) if isinstance(value, list) else value)
+            for name in scalar_fields
+            if (value := getattr(record, name)) is not None
+        )
+        return cls(
+            values=values,
+            field=field,
+            layout=layout,
+            channels=channels,
+            record_fields=fields,
+            skew=None if skew is None else tuple(skew),
+        )
+
+    def to_encoder_record(self, name: str) -> Record:
+        """Adapt the model to the existing Record encoder without read history."""
+        fields = {
+            field: list(value) if isinstance(value, tuple) else value
+            for field, value in self.record_fields
+        }
+        fields["record_name"] = name
+        fields["n_sig"] = self.channels.n_channels
+        values = self._digital_values_for_encoder()
+        fields[self.field] = list(values) if self.layout == "expanded" else values
+        writable = Record(**fields)
+        for field in _header.SIGNAL_SPECS.index:
+            if field in ("init_value", "checksum"):
+                continue
+            setattr(
+                writable,
+                field,
+                [getattr(channel, field) for channel in self.channels.channels]
+                if field in self.channels.present_fields
+                else None,
+            )
+        if "samps_per_frame" in self.channels.present_fields:
+            writable.samps_per_frame = [
+                1 if channel.samps_per_frame is None else channel.samps_per_frame
+                for channel in self.channels.channels
+            ]
+        writable.file_name = _destination_file_names(
+            writable.file_name, name, self.channels.n_channels
+        )
+        writable.skew = None if self.skew is None else list(self.skew)
+        writable.byte_offset = None
+        return writable
+
+    def _digital_values_for_encoder(self):
+        """Try the masked-array contract without copying no-gap values."""
+        if self.field not in ("d_signal", "e_d_signal"):
+            return self.values
+
+        def encode(array, fmt):
+            if not isinstance(array, np.ma.MaskedArray):
+                return array
+            if fmt is None:
+                raise ValueError("Masked digital values require a target format")
+            marker = _signal._digi_nan(fmt)
+            mask = array.mask
+            valid = (
+                np.asarray(array) if mask is np.ma.nomask else np.asarray(array)[~mask]
+            )
+            if marker is not None and np.any(valid == marker):
+                raise ValueError(
+                    f"Unmasked digital value collides with format {fmt}'s "
+                    f"missing marker {marker}"
+                )
+            lower, upper = _signal.SAMPLE_VALUE_RANGE[fmt]
+            if np.any(valid < lower) or np.any(valid > upper):
+                raise ValueError(
+                    f"Unmasked digital values exceed format {fmt}'s "
+                    f"valid range {lower} to {upper}"
+                )
+            if mask is np.ma.nomask or not np.any(mask):
+                return np.asarray(array)
+            return np.asarray(array.filled(marker))
+
+        if self.layout == "uniform":
+            if not isinstance(self.values, np.ma.MaskedArray):
+                return self.values
+            output = []
+            for index, channel in enumerate(self.channels.channels):
+                output.append(encode(self.values[:, index], channel.fmt))
+            if self.values.mask is np.ma.nomask:
+                return np.asarray(self.values)
+            return np.column_stack(output)
+        return tuple(
+            encode(values, channel.fmt)
+            for values, channel in zip(self.values, self.channels.channels)
+        )
+
+
 def _require_signal_alignment(record: Record, alignment: str | None) -> None:
     """Require an explicit declaration before writing values with source skew."""
     if alignment is not None and alignment not in ("aligned", "raw"):
@@ -5426,17 +5567,10 @@ def write_record(
         raise ValueError("path must be a record stem without a file extension")
     check_cloud_write(write_dir, archive_path)
 
-    _require_signal_alignment(record, signal_alignment)
-    if signal_alignment is not None:
-        record = copy.copy(record)
-        record._declare_signal_alignment(signal_alignment, selected_field)
-    snapshot = _snapshot_record_write_channels(record, selected_field, selected_layout)
-    _validate_record_write_frames(record, selected_field, selected_layout, snapshot)
-    writable = _prepare_record_for_write(record, record_name, snapshot)
-    _skew_for_write(writable)
-    for field in forms.values():
-        if field != selected_field:
-            setattr(writable, field, None)
+    model = _WriteModel.from_record(
+        record, selected_field, selected_layout, signal_alignment
+    )
+    writable = model.to_encoder_record(record_name)
 
     if selected_kind == "physical":
         if writable.fmt is None and (
