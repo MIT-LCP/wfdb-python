@@ -1229,6 +1229,8 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
         self._applied_skew = None
         # The source skew retained when a read leaves the samples unaligned.
         self._read_skew = None
+        # A selected raw read may omit samples needed at its skewed tail.
+        self._incomplete_skew_tail = False
 
     @property
     def physical_signals(self):
@@ -1342,6 +1344,7 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
         read_metadata = {
             "_applied_skew",
             "_read_skew",
+            "_incomplete_skew_tail",
             "source_segments",
             "_read_source",
         }
@@ -1449,6 +1452,10 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
         skew without supplying additional samples. After manually removing
         channels, retained skew values must follow their original order; use
         ``read_record(..., channels=[...])`` for explicit selection.
+        A read with ``ignore_skew=True`` that stops before the source record's
+        end cannot be written with nonzero skew because its arrays omit the
+        tail samples needed to preserve alignment. Read the full record or
+        clear skew before writing that selected view.
 
         The header file is named after `record_name`, and the signal files are
         named by `file_name`. A record that was read keeps the signal file
@@ -3158,6 +3165,7 @@ class _SingleSegmentReadResult(typing.NamedTuple):
     values: list[np.ndarray]
     channels: tuple[int, ...]
     sampfrom: int
+    sampto: int
     physical: bool
     smooth_frames: bool
     ignore_skew: bool
@@ -3231,6 +3239,12 @@ class _ReadSource(typing.NamedTuple):
 def _record_from_single_segment_read(read: _SingleSegmentReadResult) -> Record:
     """Build a selected `Record` from the loaded signal values."""
     record = read.record
+    missing_skew_tail = (
+        read.ignore_skew
+        and read.sampto < record.sig_len
+        and record.skew is not None
+        and any(record.skew[ch] not in (None, 0) for ch in read.channels)
+    )
     record.e_d_signal = read.values
     record._arrange_fields(
         channels=read.channels,
@@ -3250,6 +3264,7 @@ def _record_from_single_segment_read(read: _SingleSegmentReadResult) -> Record:
         record._applied_skew = list(record.skew)
     if read.ignore_skew and record.skew is not None and any(record.skew):
         record._read_skew = tuple(record.skew)
+        record._incomplete_skew_tail = missing_skew_tail
 
     return record
 
@@ -3998,6 +4013,7 @@ def _rdrecord(
                 values=values,
                 channels=tuple(channels),
                 sampfrom=sampfrom,
+                sampto=sampto,
                 physical=physical,
                 smooth_frames=smooth_frames,
                 ignore_skew=ignore_skew,
@@ -5013,6 +5029,12 @@ def _skew_for_write(record: Record):
                     "Cannot write new skew after an ignore_skew=True read; "
                     "the loaded values do not contain samples for the new skew."
                 )
+            if getattr(record, "_incomplete_skew_tail", False):
+                raise ValueError(
+                    "Cannot write a selected ignore_skew=True read with nonzero "
+                    "skew: the loaded values lack extra tail samples needed "
+                    "to preserve alignment. Read the full record or clear skew."
+                )
         return current
     if current is None:
         return current
@@ -5239,7 +5261,9 @@ def write_record(
     that read's skew is rejected because the values may lack the extra samples.
     A manually reduced channel list can retain source skew when its values
     remain in source order; use ``read_record(..., channels=[...])`` when
-    selecting channels from a source.
+    selecting channels from a source. A short ``ignore_skew=True`` read cannot
+    be written with nonzero skew because it lacks the extra tail samples
+    needed to preserve alignment. Read the full source or clear skew first.
 
     """
     if isinstance(record, MultiRecord):

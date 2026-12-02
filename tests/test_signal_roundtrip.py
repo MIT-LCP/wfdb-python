@@ -82,7 +82,7 @@ def test_write_archive_under_new_name(tmp_path):
 
 @pytest.mark.parametrize("ignore_skew", [False, True])
 def test_write_skew_view_without_changing_alignment(tmp_path, ignore_skew):
-    """The new header reflects whether skew was applied during reading."""
+    """A short aligned view writes; a short raw skewed view cannot."""
     read = wfdb.read_signals(
         "sample-data/100skew",
         layout="expanded",
@@ -91,6 +91,11 @@ def test_write_skew_view_without_changing_alignment(tmp_path, ignore_skew):
         ignore_skew=ignore_skew,
     )
     destination = tmp_path / "aligned"
+    if ignore_skew:
+        with pytest.raises(ValueError, match="extra tail samples"):
+            read.write(destination)
+        assert not list(tmp_path.iterdir())
+        return
     read.write(destination)
 
     written = wfdb.read_signals(
@@ -102,11 +107,28 @@ def test_write_skew_view_without_changing_alignment(tmp_path, ignore_skew):
     for actual, expected in zip(written.signals.values, read.signals.values):
         np.testing.assert_array_equal(actual, expected)
     header = wfdb.rdheader(str(destination))
-    if ignore_skew:
-        assert header.skew == read.to_legacy_record().skew
-    else:
-        assert not any(header.skew)
+    assert not any(header.skew)
     assert any(read.to_legacy_record().skew)
+
+
+def test_write_full_raw_skew_view(tmp_path):
+    """A full raw read retains the source skew when written."""
+    read = wfdb.read_signals(
+        "sample-data/100skew",
+        layout="expanded",
+        kind="digital",
+        ignore_skew=True,
+    )
+    destination = tmp_path / "copy"
+
+    read.write(destination)
+
+    written = wfdb.read_signals(
+        destination, layout="expanded", kind="digital", ignore_skew=True
+    )
+    for actual, expected in zip(written.signals.values, read.signals.values):
+        np.testing.assert_array_equal(actual, expected)
+    assert wfdb.read_header(destination).signals[1].skew == 3
 
 
 def test_write_flattened_multisegment_view(tmp_path):
