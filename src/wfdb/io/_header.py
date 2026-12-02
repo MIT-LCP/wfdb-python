@@ -389,11 +389,14 @@ class BaseHeaderMixin:
             # keys = field and value = list of channels in which the
             # field is required.
             dict_write_fields = {}
+            present_fields = {
+                field for channel_fields in write_fields for field in channel_fields
+            }
 
-            # For fields present in any channel:
-            for field in set(
-                [i for write_fields_ch in write_fields for i in write_fields_ch]
-            ):
+            # Check fields in specification order, independently of hash seed.
+            for field in signal_specs.index:
+                if field not in present_fields:
+                    continue
                 dict_write_fields[field] = []
 
                 for ch in range(n_channels):
