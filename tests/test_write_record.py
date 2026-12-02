@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 
 import wfdb
+from wfdb.io import _header
 
 
 def test_write_uses_current_in_place_channel_edits(tmp_path):
@@ -410,6 +411,79 @@ def test_write_ignores_skew_already_applied_on_read(tmp_path):
     header = wfdb.read_header(path)
     assert header.n_signals == 1
     assert header.signals[0].skew is None
+
+
+def test_write_rejects_new_skew_on_aligned_values(tmp_path):
+    """A changed skew must fail before producing an unreadable output."""
+    source = wfdb.read_record("sample-data/100skew", stop=12, kind="digital")
+    source.skew[0] = 1
+    path = tmp_path / "copy"
+
+    with pytest.raises(ValueError, match="new skew for already aligned channel"):
+        source.write(path)
+
+    assert not path.with_suffix(".hea").exists()
+    assert not path.with_suffix(".dat").exists()
+    assert source.skew == [1, 3]
+
+
+def test_write_clears_retained_source_skew_on_aligned_values(tmp_path):
+    """Clearing one channel's skew keeps the other channel aligned."""
+    source = wfdb.read_record("sample-data/100skew", stop=12, kind="digital")
+    expected = source.d_signal.copy()
+    source.skew[0] = 0
+    path = tmp_path / "copy"
+
+    source.write(path)
+
+    assert [channel.skew for channel in wfdb.read_header(path).signals] == [
+        None,
+        None,
+    ]
+    np.testing.assert_array_equal(
+        wfdb.read_record(path, kind="digital").d_signal, expected
+    )
+    assert source.skew == [0, 3]
+
+
+def _keep_one_channel_in_place(record, index):
+    """Leave provenance untouched while editing the loaded channel fields."""
+    record.d_signal = record.d_signal[:, index : index + 1]
+    record.n_sig = 1
+    for field in _header.SIGNAL_SPECS.index:
+        values = getattr(record, field)
+        if values is not None:
+            setattr(record, field, values[index : index + 1])
+
+
+def test_write_accepts_manual_channel_removal_without_remaining_skew(tmp_path):
+    """A cleared-skew subset can be written despite old provenance length."""
+    source = wfdb.read_record("sample-data/100skew", stop=12, kind="digital")
+    expected = source.d_signal[:, :1].copy()
+    _keep_one_channel_in_place(source, 0)
+    assert source.skew == [None]
+    assert source._applied_skew == [None, 3]
+    path = tmp_path / "copy"
+
+    source.write(path)
+
+    assert wfdb.read_header(path).signals[0].skew is None
+    np.testing.assert_array_equal(
+        wfdb.read_record(path, kind="digital").d_signal, expected
+    )
+
+
+def test_write_rejects_unmapped_skew_after_manual_channel_removal(tmp_path):
+    """A nonzero skew needs a known mapping to the applied source channels."""
+    source = wfdb.read_record("sample-data/100skew", stop=12, kind="digital")
+    _keep_one_channel_in_place(source, 1)
+    assert source.skew == [3]
+    path = tmp_path / "copy"
+
+    with pytest.raises(ValueError, match="select channels with read_record"):
+        source.write(path)
+
+    assert not path.with_suffix(".hea").exists()
 
 
 def test_write_rejects_non_integer_signal_count(tmp_path):

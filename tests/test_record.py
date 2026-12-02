@@ -2078,12 +2078,14 @@ class TestWriteAppliedSkew:
         assert wfdb.rdheader(written).skew == wfdb.rdheader(source).skew
         self.assert_signals_equal(self.read(source), self.read(written))
 
-    def test_assigned_skew_is_written(self, tmp_path):
-        """A skew assigned after reading is written to the header."""
+    def test_assigned_skew_is_rejected(self, tmp_path):
+        """Aligned values cannot be written with a newly assigned skew."""
         record = self.read("sample-data/100skew", sampto=100)
         record.skew = [1, None]
-        record.wrsamp(expanded=True, write_dir=str(tmp_path))
-        assert wfdb.rdheader(str(tmp_path / "100skew")).skew == [1, None]
+        with pytest.raises(ValueError, match="new skew for already aligned channel"):
+            record.wrsamp(expanded=True, write_dir=str(tmp_path))
+        assert not (tmp_path / "100skew.hea").exists()
+        assert record.skew == [1, None]
 
     def test_wrheader_keeps_skew(self, tmp_path):
         """Writing only the header still describes the original signal file."""
