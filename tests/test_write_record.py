@@ -5,25 +5,38 @@ import numpy as np
 import pytest
 
 import wfdb
-from wfdb.io.record import _prepare_record_for_write, _snapshot_record_write_channels
 
 
-def test_write_snapshot_captures_in_place_channel_edits(tmp_path):
-    """One write uses the channel fields captured at its validation boundary."""
+def test_write_uses_current_in_place_channel_edits(tmp_path):
+    """Each write sees the current legacy channel fields without cached state."""
     source = wfdb.read_record("sample-data/100", stop=4, kind="digital")
     source.signal_names[0] = "Edited"
-    snapshot = _snapshot_record_write_channels(source, "d_signal", "uniform")
-    assert snapshot.channels[0].sig_name == "Edited"
-
+    first = tmp_path / "first"
+    source.write(first)
     source.sig_name[0] = "Later"
-    writable = _prepare_record_for_write(source, "copy", snapshot)
-    assert writable.sig_name[0] == "Edited"
+    second = tmp_path / "second"
+    source.write(second)
+
+    assert wfdb.read_header(first).signals[0].name == "Edited"
+    assert wfdb.read_header(second).signals[0].name == "Later"
     assert source.sig_name[0] == "Later"
+
+
+def test_write_accepts_numpy_and_tuple_channel_fields(tmp_path):
+    """The write boundary accepts aligned sequences and keeps the source type."""
+    source = wfdb.read_record("sample-data/100", stop=4, kind="digital")
+    source.adc_gain = np.array(source.adc_gain)
+    source.sig_name = tuple(source.sig_name)
 
     path = tmp_path / "copy"
     source.write(path)
-    assert wfdb.read_header(path).signals[0].name == "Later"
-    assert "_write_snapshot" not in vars(source)
+
+    result = wfdb.read_record(path, kind="digital")
+    np.testing.assert_array_equal(result.d_signal, source.d_signal)
+    np.testing.assert_array_equal(result.adc_gain, source.adc_gain)
+    assert result.sig_name == list(source.sig_name)
+    assert isinstance(source.adc_gain, np.ndarray)
+    assert isinstance(source.sig_name, tuple)
 
 
 def test_expanded_write_uses_default_one_sample_per_frame(tmp_path):

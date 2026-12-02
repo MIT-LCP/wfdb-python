@@ -167,8 +167,12 @@ class _SignalWriteSnapshot:
     present_fields: frozenset[str]
 
 
-def _capture_signal_write_snapshot(record, fields) -> _SignalWriteSnapshot:
+def _capture_signal_write_snapshot(
+    record, fields, n_channels: int | None = None
+) -> _SignalWriteSnapshot:
     """Capture validated parallel fields as signal-line objects."""
+    if n_channels is None:
+        n_channels = record.n_sig
     present = frozenset(name for name in fields if getattr(record, name) is not None)
     channels = tuple(
         _ParsedSignalLine(
@@ -177,9 +181,9 @@ def _capture_signal_write_snapshot(record, fields) -> _SignalWriteSnapshot:
                 for name in SIGNAL_SPECS.index
             }
         )
-        for channel in range(record.n_sig)
+        for channel in range(n_channels)
     )
-    return _SignalWriteSnapshot(record.n_sig, channels, present)
+    return _SignalWriteSnapshot(n_channels, channels, present)
 
 
 @dataclass(frozen=True)

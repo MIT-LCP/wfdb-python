@@ -4989,16 +4989,7 @@ def _snapshot_record_write_channels(
             "or update n_sig and per-channel fields together."
         )
 
-    channels = tuple(
-        _header._ParsedSignalLine(
-            **{
-                name: getattr(record, name)[channel] if name in present_fields else None
-                for name in _header.SIGNAL_SPECS.index
-            }
-        )
-        for channel in range(n_channels)
-    )
-    return _header._SignalWriteSnapshot(n_channels, channels, frozenset(present_fields))
+    return _header._capture_signal_write_snapshot(record, present_fields, n_channels)
 
 
 def _validate_record_write_frames(
