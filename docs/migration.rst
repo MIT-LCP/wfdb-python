@@ -70,6 +70,20 @@ The newer functions take one path or URI as their first argument, use
 ``start`` and an exclusive ``stop`` for sample ranges, and accept their other
 options as keywords.
 
+``read_signals(kind="digital")`` now returns NumPy masked arrays. Existing
+code that compares digital values with a
+format-specific missing marker should use
+``np.ma.getmaskarray(read.signals.values)`` instead. An expanded read has one
+masked array per channel. ``np.asarray`` and ``.data`` discard the mask, so
+handle gaps before passing digital values to code that expects plain arrays.
+``SignalRead.write`` preserves masked gaps and may require ``formats=`` when
+the loaded segments disagree about a channel's storage format.
+Passing a masked array to ``pd.DataFrame`` can upcast integer columns to
+floating columns with ``NaN``. Use a nullable integer dtype such as
+``pd.Series(values[:, 0], dtype="Int16")`` to retain integers and gaps.
+Choose a dtype wide enough for the channel's format: ``Int32`` for format 24
+or 32, for example.
+
 
 Functions
 ---------

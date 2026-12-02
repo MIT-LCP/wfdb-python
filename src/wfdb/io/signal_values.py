@@ -30,7 +30,8 @@ class UniformSignals:
 
     ``values`` has shape ``(n_frames, n_signals)``. Multi-frequency channels
     are smoothed to one value per frame, as with ``rdrecord`` by default.
-    Physical values use a floating dtype and digital values an integer dtype.
+    Physical values use a floating dtype and NaN for missing samples. Digital
+    values use an integer masked array; masked positions are missing samples.
     The array itself remains mutable.
     """
 
@@ -48,8 +49,9 @@ class ExpandedSignals:
 
     Channel ``i`` has ``n_frames * samples_per_frame[i]`` values. Its sample
     frequency is the record's base frequency times ``samples_per_frame[i]``.
-    Physical values use a floating dtype and digital values an integer dtype.
-    The arrays themselves remain mutable.
+    Physical values use a floating dtype and NaN for missing samples. Digital
+    values use one integer masked array per channel; masked positions are
+    missing samples. The arrays themselves remain mutable.
     """
 
     values: tuple[np.ndarray, ...]
@@ -81,7 +83,7 @@ class SignalRead:
     ``metadata`` describes the returned frame and channel selection. For a
     flattened multi-segment read, ``source_segments`` identifies the source
     segments. Conversions return another ``SignalRead`` and leave this one
-    unchanged. Use ``to_legacy_record`` to write with the existing WFDB writer.
+    unchanged. Use ``write`` to save the selected values.
     Construct results through ``read_signals``; ``dataclasses.replace``
     cannot construct one because it lacks the record needed for conversions.
     """
@@ -110,13 +112,14 @@ class SignalRead:
         raise TypeError("SignalRead objects are returned by read_signals")
 
     @classmethod
-    def _create(cls, signals, metadata, source_segments, record):
+    def _create(cls, signals, metadata, source_segments, record, write_formats):
         """Build a result with the record needed for conversions and writing."""
         result = object.__new__(cls)
         object.__setattr__(result, "signals", signals)
         object.__setattr__(result, "metadata", metadata)
         object.__setattr__(result, "source_segments", source_segments)
         object.__setattr__(result, "_record", record)
+        object.__setattr__(result, "_write_formats", write_formats)
         return result
 
     def to_physical(self, resolution: int = 64) -> "SignalRead":
@@ -136,25 +139,53 @@ class SignalRead:
             return _converted_read(self, values, "physical")
         _require_calibration(self._record)
         expanded = isinstance(self.signals, ExpandedSignals)
-        converted = self._record.dac(expanded=expanded, return_res=resolution)
+        source = _record_with_digital_missing_markers(self)
+        converted = source.dac(expanded=expanded, return_res=resolution)
+        _restore_unmasked_marker_values(self, converted, expanded)
         return _converted_read(self, converted, "physical")
 
     def to_digital(self) -> "SignalRead":
         """Return a new digital view, copying already digital values."""
         if self.signals.kind == "digital":
             values = _copy_signal_arrays(self.signals)
-            return _converted_read(self, values, "digital")
+            mask = (
+                [array.mask for array in values]
+                if isinstance(self.signals, ExpandedSignals)
+                else values.mask
+            )
+            return _converted_read(self, values, "digital", mask=mask)
         _require_calibration(self._record)
         expanded = isinstance(self.signals, ExpandedSignals)
         converted = self._record.adc(expanded=expanded)
-        return _converted_read(self, converted, "digital")
+        if expanded:
+            mask = [np.isnan(values) for values in self.signals.values]
+            if not any(np.any(channel_mask) for channel_mask in mask):
+                mask = None
+        else:
+            mask = np.isnan(self.signals.values)
+            if not np.any(mask):
+                mask = None
+        return _converted_read(self, converted, "digital", mask=mask)
 
     def to_legacy_record(self):
-        """Return an independent ``Record`` for writing, copying all signal values."""
-        return copy.deepcopy(self._record)
+        """Return an independent ``Record`` with legacy digital markers.
+
+        Legacy records cannot distinguish an unmasked value equal to a format's
+        missing marker from a gap, so that value becomes a gap in the result.
+        """
+        source = (
+            _record_with_digital_missing_markers(self)
+            if self.signals.kind == "digital"
+            else self._record
+        )
+        return copy.deepcopy(source)
 
     def write(
-        self, path: str | os.PathLike, *, signal_alignment: str | None = None
+        self,
+        path: str | os.PathLike,
+        *,
+        signal_alignment: str | None = None,
+        formats: str | tuple[str, ...] | list[str] | None = None,
     ) -> None:
         """Write this selected view under a new record name.
 
@@ -186,6 +217,11 @@ class SignalRead:
             Alignment of the selected values. Required when any channel has
             nonzero skew. This does not shift samples. Either value has no
             effect when the record has no skew.
+        formats : str or sequence of str, optional
+            Target storage format for all channels or one format per channel.
+            Required for digital channels whose loaded source segments do not
+            establish one format. Values must fit the target format, excluding
+            its reserved missing-sample marker.
         """
         from wfdb.io._cloud import is_cloud_path
         from wfdb.io._coreio import _split_path
@@ -215,10 +251,26 @@ class SignalRead:
             _snapshot_record_write_channels,
         )
 
-        source = self.to_legacy_record()
+        selected_formats = _select_write_formats(self, formats)
+        source = copy.deepcopy(self._record)
+        if formats is not None or self.signals.kind == "digital":
+            source.fmt = list(selected_formats)
+            files = source.file_name or [None] * len(selected_formats)
+            formats_by_file = {}
+            for file, fmt in zip(files, selected_formats):
+                if file in formats_by_file and formats_by_file[file] != fmt:
+                    source.file_name = [
+                        f"channel_{index}.dat" for index in range(len(selected_formats))
+                    ]
+                    break
+                formats_by_file[file] = fmt
         field = ("e_" if expanded else "") + (
             "p_signal" if self.signals.kind == "physical" else "d_signal"
         )
+        values = self.signals.values
+        if self.signals.kind == "digital":
+            values = _digital_values_for_write(values, selected_formats, expanded)
+        setattr(source, field, list(values) if expanded else values)
         _require_signal_alignment(source, signal_alignment)
         if signal_alignment is not None:
             source._declare_signal_alignment(signal_alignment, field)
@@ -230,6 +282,82 @@ class SignalRead:
             record.wrsamp(expanded=expanded, wfdb_archive=destination)
         else:
             record.wrsamp(expanded=expanded, write_dir=directory)
+
+
+def _select_write_formats(read: SignalRead, formats):
+    """Validate explicit formats or use unambiguous source channel formats."""
+    from wfdb.io._signal import WRITABLE_FMTS
+
+    if formats is None:
+        selected = read._write_formats
+    elif isinstance(formats, str):
+        selected = (formats,) * read.metadata.n_signals
+    elif isinstance(formats, (list, tuple)):
+        selected = tuple(formats)
+    else:
+        raise TypeError("formats must be a string or a sequence of strings")
+    if len(selected) != read.metadata.n_signals:
+        raise ValueError("formats must have one entry per selected channel")
+    if formats is not None:
+        invalid = [
+            (index, fmt)
+            for index, fmt in enumerate(selected)
+            if fmt not in WRITABLE_FMTS
+        ]
+        if invalid:
+            details = ", ".join(f"channel {index}: {fmt!r}" for index, fmt in invalid)
+            raise ValueError(
+                "Unsupported target format(s): "
+                + details
+                + "; supported formats are "
+                + ", ".join(WRITABLE_FMTS)
+            )
+    if read.signals.kind == "digital":
+        missing = [index for index, fmt in enumerate(selected) if fmt is None]
+        if missing:
+            raise ValueError(
+                "Digital write needs formats for channel(s) "
+                + ", ".join(map(str, missing))
+                + "; pass formats=... to SignalRead.write."
+            )
+    return selected
+
+
+def _digital_values_for_write(values, formats, expanded):
+    """Validate digital samples and fill gaps with target-format markers."""
+    from wfdb.io import _signal
+
+    def encode(array, fmt):
+        marker = _signal._digi_nan(fmt)
+        mask = array.mask
+        data = np.asarray(array)
+        valid = data if mask is np.ma.nomask else data[~mask]
+        if valid.size:
+            smallest, largest = np.min(valid), np.max(valid)
+            if marker is not None and smallest == marker:
+                raise ValueError(
+                    f"Unmasked digital value collides with format {fmt}'s "
+                    f"missing marker {marker}"
+                )
+            lower, upper = _signal.SAMPLE_VALUE_RANGE[fmt]
+            if smallest < lower or largest > upper:
+                raise ValueError(
+                    f"Unmasked digital values exceed format {fmt}'s "
+                    f"valid range {lower} to {upper}"
+                )
+        if mask is np.ma.nomask or not np.any(mask):
+            return data
+        dtype = np.promote_types(data.dtype, np.min_scalar_type(marker))
+        filled = data.astype(dtype, copy=True)
+        filled[mask] = marker
+        return filled
+
+    if expanded:
+        return tuple(encode(array, fmt) for array, fmt in zip(values, formats))
+    if len(set(formats)) == 1:
+        return encode(values, formats[0])
+    columns = [encode(values[:, channel], fmt) for channel, fmt in enumerate(formats)]
+    return np.column_stack(columns)
 
 
 def _copy_signal_arrays(signals, dtype=None):
@@ -263,7 +391,56 @@ def _require_calibration(record) -> None:
         )
 
 
-def _converted_read(read: SignalRead, values, kind: SignalKind) -> SignalRead:
+def _record_with_digital_missing_markers(read: SignalRead):
+    """Fill a masked digital view with its current format's missing markers."""
+    from wfdb.io._signal import _digi_nan
+
+    record = read._record
+    expanded = isinstance(read.signals, ExpandedSignals)
+    arrays = read.signals.values if expanded else (read.signals.values,)
+    record = copy.copy(record)
+
+    def marker(array, fmt):
+        return np.iinfo(array.dtype).min if fmt is None else _digi_nan(fmt)
+
+    if expanded:
+        record.e_d_signal = [
+            array.filled(marker(array, record.fmt[channel]))
+            for channel, array in enumerate(arrays)
+        ]
+    else:
+        values = np.asarray(read.signals.values)
+        mask = read.signals.values.mask
+        if mask is not np.ma.nomask and np.any(mask):
+            values = values.copy()
+            for channel, fmt in enumerate(record.fmt):
+                values[mask[:, channel], channel] = marker(values, fmt)
+        record.d_signal = values
+    return record
+
+
+def _restore_unmasked_marker_values(read: SignalRead, converted, expanded):
+    """Keep an unmasked marker-valued integer as a physical value."""
+    from wfdb.io._signal import _digi_nan
+
+    arrays = read.signals.values if expanded else read.signals.values.T
+    output = converted if expanded else converted.T
+    for channel, (values, physical) in enumerate(zip(arrays, output)):
+        marker = _digi_nan(read._record.fmt[channel])
+        if marker is None:
+            continue
+        positions = np.asarray(values) == marker
+        if values.mask is not np.ma.nomask:
+            positions &= ~np.ma.getmaskarray(values)
+        if np.any(positions):
+            physical[positions] = (
+                marker - read._record.baseline[channel]
+            ) / read._record.adc_gain[channel]
+
+
+def _converted_read(
+    read: SignalRead, values, kind: SignalKind, mask=None
+) -> SignalRead:
     """Build a converted view without changing the original record or arrays."""
     from wfdb.io.record import _LoadedSignalValues
 
@@ -273,10 +450,14 @@ def _converted_read(read: SignalRead, values, kind: SignalKind) -> SignalRead:
             setattr(record, name, value.copy())
     expanded = isinstance(read.signals, ExpandedSignals)
     _LoadedSignalValues(values, kind == "physical", expanded).set_on_record(record)
-    return _from_record(record, kind, expanded)
+    return _from_record(
+        record, kind, expanded, mask=mask, write_formats=read._write_formats
+    )
 
 
-def _from_record(record, kind: SignalKind, expanded: bool) -> SignalRead:
+def _from_record(
+    record, kind: SignalKind, expanded: bool, mask=None, write_formats=None
+) -> SignalRead:
     """Select the one loaded form requested from a legacy Record."""
     field_name = ("e_" if expanded else "") + (
         "p_signal" if kind == "physical" else "d_signal"
@@ -284,6 +465,17 @@ def _from_record(record, kind: SignalKind, expanded: bool) -> SignalRead:
     values = getattr(record, field_name)
     if values is None:
         raise ValueError("No signal values were returned for the selected channels")
+    if kind == "digital":
+        if expanded:
+            masks = mask if mask is not None else [np.ma.nomask] * len(values)
+            values = [
+                np.ma.array(array, mask=channel_mask, copy=False)
+                for array, channel_mask in zip(values, masks)
+            ]
+        else:
+            values = np.ma.array(
+                values, mask=np.ma.nomask if mask is None else mask, copy=False
+            )
     if expanded:
         spf = record.samps_per_frame
         signals = ExpandedSignals(
@@ -295,6 +487,12 @@ def _from_record(record, kind: SignalKind, expanded: bool) -> SignalRead:
     else:
         signals = UniformSignals(values, kind)
     metadata = record.metadata
+    if write_formats is None:
+        write_formats = tuple(record.fmt or [None] * record.n_sig)
     return SignalRead._create(
-        signals, metadata, tuple(record.source_segments or ()), record
+        signals,
+        metadata,
+        tuple(record.source_segments or ()),
+        record,
+        tuple(write_formats),
     )
