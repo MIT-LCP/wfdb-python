@@ -5,6 +5,8 @@ import operator
 from dataclasses import dataclass
 from typing import Literal
 
+from wfdb.io import _header
+
 
 @dataclass(frozen=True)
 class LogicalSignalMetadata:
@@ -92,31 +94,19 @@ def _from_record(record) -> RecordMetadata:
 
     signals = None
     if n_signals is not None:
-        fields = {name: getattr(record, name) for name in _SIGNAL_FIELDS}
         try:
-            fields_aligned = all(
-                values is None or len(values) == n_signals for values in fields.values()
-            )
-        except TypeError:
-            fields_aligned = False
-        if fields_aligned:
-
-            def channel_value(name, index):
-                values = fields[name]
-                return None if values is None else values[index]
-
-            try:
-                signals = tuple(
-                    LogicalSignalMetadata(
-                        name=channel_value("sig_name", channel),
-                        units=channel_value("units", channel),
-                        adc_gain=channel_value("adc_gain", channel),
-                        baseline=channel_value("baseline", channel),
-                    )
-                    for channel in range(n_signals)
+            snapshot = _header._capture_signal_fields(record, _SIGNAL_FIELDS, n_signals)
+            signals = tuple(
+                LogicalSignalMetadata(
+                    name=channel.sig_name,
+                    units=channel.units,
+                    adc_gain=channel.adc_gain,
+                    baseline=channel.baseline,
                 )
-            except (IndexError, KeyError, TypeError):
-                signals = None
+                for channel in snapshot.channels
+            )
+        except (IndexError, KeyError, TypeError, ValueError):
+            signals = None
 
     comments = record.comments
     if isinstance(comments, str):
