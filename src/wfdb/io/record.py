@@ -1426,7 +1426,9 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
         preserves their alignment. To write raw unaligned values with their
         source skew, start from a read with ``ignore_skew=True``. Such a read
         can preserve its original skew, but cannot assign a different nonzero
-        skew without supplying additional samples.
+        skew without supplying additional samples. After manually removing
+        channels, retained skew values must follow their original order; use
+        ``read_record(..., channels=[...])`` for explicit selection.
 
         The header file is named after `record_name`, and the signal files are
         named by `file_name`. A record that was read keeps the signal file
@@ -4975,7 +4977,18 @@ def _skew_for_write(record: Record):
     read_skew = getattr(record, "_read_skew", None)
     if applied is None:
         if read_skew is not None and current is not None and any(current):
-            if tuple(current) != read_skew:
+            if len(current) != len(read_skew):
+                source_values = iter(read_skew)
+                if not all(
+                    any(value == source for source in source_values)
+                    for value in current
+                ):
+                    raise ValueError(
+                        "Cannot match nonzero skew to source channels after a "
+                        "channel-count change; select channels with "
+                        "read_record(..., channels=[...]) or clear skew before writing."
+                    )
+            elif tuple(current) != read_skew:
                 raise ValueError(
                     "Cannot write new skew after an ignore_skew=True read; "
                     "the loaded values do not contain samples for the new skew."
@@ -5204,6 +5217,9 @@ def write_record(
     are assumed to have the loaded values' alignment. To write raw unaligned
     values with source skew, read with ``ignore_skew=True`` first; changing
     that read's skew is rejected because the values may lack the extra samples.
+    A manually reduced channel list can retain source skew when its values
+    remain in source order; use ``read_record(..., channels=[...])`` when
+    selecting channels from a source.
 
     """
     if isinstance(record, MultiRecord):
