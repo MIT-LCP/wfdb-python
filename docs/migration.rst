@@ -81,6 +81,8 @@ the loaded segments disagree about a channel's storage format.
 Passing a masked array to ``pd.DataFrame`` can upcast integer columns to
 floating columns with ``NaN``. Use a nullable integer dtype such as
 ``pd.Series(values[:, 0], dtype="Int16")`` to retain integers and gaps.
+Choose a dtype wide enough for the channel's format: ``Int32`` for format 24
+or 32, for example.
 
 
 Functions
