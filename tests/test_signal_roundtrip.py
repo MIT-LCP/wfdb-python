@@ -93,10 +93,10 @@ def test_write_skew_view_without_changing_alignment(tmp_path, ignore_skew):
     destination = tmp_path / "aligned"
     if ignore_skew:
         with pytest.raises(ValueError, match="extra tail samples"):
-            read.write(destination)
+            read.write(destination, signal_alignment="raw")
         assert not list(tmp_path.iterdir())
         return
-    read.write(destination)
+    read.write(destination, signal_alignment="aligned")
 
     written = wfdb.read_signals(
         destination,
@@ -121,7 +121,7 @@ def test_write_full_raw_skew_view(tmp_path):
     )
     destination = tmp_path / "copy"
 
-    read.write(destination)
+    read.write(destination, signal_alignment="raw")
 
     written = wfdb.read_signals(
         destination, layout="expanded", kind="digital", ignore_skew=True

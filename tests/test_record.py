@@ -2071,7 +2071,7 @@ class TestWriteAppliedSkew:
     def test_write_physical_record(self, tmp_path):
         """The new writer converts an unchanged aligned physical view."""
         record = wfdb.rdrecord("sample-data/100skew", sampto=100)
-        record.write(tmp_path / "copy")
+        record.write(tmp_path / "copy", signal_alignment="aligned")
         written = wfdb.rdrecord(str(tmp_path / "copy"), physical=False)
         expected = wfdb.rdrecord("sample-data/100skew", sampto=100, physical=False)
         np.testing.assert_array_equal(written.d_signal, expected.d_signal)
@@ -2099,7 +2099,7 @@ class TestWriteAppliedSkew:
 
         with pytest.raises(ValueError, match="extra tail samples"):
             if writer == "write":
-                record.write(tmp_path / "copy")
+                record.write(tmp_path / "copy", signal_alignment="raw")
             else:
                 record.wrsamp(expanded=True, write_dir=str(tmp_path))
         assert not list(tmp_path.iterdir())
@@ -2173,7 +2173,7 @@ class TestWriteAppliedSkew:
         record = wfdb.read_record("sample-data/100skew", stop=100)
         record.p_signal = record.p_signal - record.p_signal.mean(axis=0)
 
-        record.write(tmp_path / "copy")
+        record.write(tmp_path / "copy", signal_alignment="aligned")
 
         written = wfdb.read_record(tmp_path / "copy")
         assert not any(
@@ -2200,7 +2200,7 @@ class TestWriteAppliedSkew:
             kind="digital",
             layout="expanded",
         )
-        selected.write(tmp_path / "copy")
+        selected.write(tmp_path / "copy", signal_alignment="aligned")
         expected = wfdb.read_signals(
             "sample-data/100skew",
             stop=100,
@@ -2224,7 +2224,7 @@ class TestWriteAppliedSkew:
         record.skew = [4]
         with pytest.raises(ValueError, match="skew that differs from the source read"):
             if writer == "write":
-                record.write(tmp_path / "copy")
+                record.write(tmp_path / "copy", signal_alignment="raw")
             else:
                 record.wrsamp(expanded=True, write_dir=str(tmp_path))
         assert not list(tmp_path.iterdir())

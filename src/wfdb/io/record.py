@@ -1495,9 +1495,9 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
         layout : {"uniform", "expanded"}, optional
             Signal layout to write when needed to select a loaded form.
         signal_alignment : {"aligned", "raw"}, optional
-            Alignment of the selected values for this write when it differs
-            from the original read. This does not shift samples. Either value
-            has no effect when the record has no skew.
+            Alignment of the selected values. Required when any channel has
+            nonzero skew. This does not shift samples. Either value has no
+            effect when the record has no skew.
 
         Returns
         -------
@@ -5298,6 +5298,19 @@ def _prepare_record_for_write(
     return writable
 
 
+def _require_signal_alignment(record: Record, alignment: str | None) -> None:
+    """Require an explicit declaration before writing values with source skew."""
+    if alignment is not None and alignment not in ("aligned", "raw"):
+        raise ValueError("signal_alignment must be 'aligned' or 'raw'")
+    if alignment is None and record.skew is not None and any(record.skew):
+        raise ValueError(
+            "Nonzero skew requires signal_alignment: 'aligned' means skew "
+            "was applied when reading, or values were filtered or trimmed "
+            "from that aligned read; 'raw' means values still have the "
+            "file's skew, as from ignore_skew=True."
+        )
+
+
 def write_record(
     path: str | os.PathLike[str],
     record: Record,
@@ -5326,8 +5339,8 @@ def write_record(
     layout : {"uniform", "expanded"}, optional
         Signal layout to write when needed to select one loaded form.
     signal_alignment : {"aligned", "raw"}, optional
-        Alignment of the selected values for this write when it differs from
-        the original read. This does not shift samples or change ``record``.
+        Alignment of the selected values. Required when any channel has
+        nonzero skew. This does not shift samples or change ``record``.
         Either value has no effect when the record has no skew.
 
     Returns
@@ -5350,9 +5363,10 @@ def write_record(
     it from the selected array on a copy of the record. If ``sig_len`` is set,
     it must match the selected values' frame count; otherwise, the writer
     derives it from those values. New nonzero skew on samples already aligned
-    during reading is rejected before writing files. Replacement signal arrays
-    are assumed to have the loaded values' alignment. Pass
-    ``signal_alignment="raw"`` after replacing aligned values with raw values.
+    during reading is rejected before writing files. Writing a record with
+    nonzero skew requires an explicit alignment choice.
+    Pass ``signal_alignment="raw"`` after replacing aligned values with raw
+    values.
     To write raw unaligned values with source skew, read with
     ``ignore_skew=True`` first; changing
     that read's skew is rejected because the values may lack the extra samples.
@@ -5401,6 +5415,7 @@ def write_record(
         raise ValueError("path must be a record stem without a file extension")
     check_cloud_write(write_dir, archive_path)
 
+    _require_signal_alignment(record, signal_alignment)
     if signal_alignment is not None:
         record = copy.copy(record)
         record._declare_signal_alignment(signal_alignment, selected_field)
