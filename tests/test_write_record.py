@@ -7,6 +7,62 @@ import pytest
 import wfdb
 
 
+def test_write_uses_current_in_place_channel_edits(tmp_path):
+    """Each write sees the current legacy channel fields without cached state."""
+    source = wfdb.read_record("sample-data/100", stop=4, kind="digital")
+    source.signal_names[0] = "Edited"
+    first = tmp_path / "first"
+    source.write(first)
+    source.sig_name[0] = "Later"
+    second = tmp_path / "second"
+    source.write(second)
+
+    assert wfdb.read_header(first).signals[0].name == "Edited"
+    assert wfdb.read_header(second).signals[0].name == "Later"
+    assert source.sig_name[0] == "Later"
+
+
+def test_write_accepts_numpy_and_tuple_channel_fields(tmp_path):
+    """The write boundary accepts aligned sequences and keeps the source type."""
+    source = wfdb.read_record("sample-data/100", stop=4, kind="digital")
+    source.adc_gain = np.array(source.adc_gain)
+    source.sig_name = tuple(source.sig_name)
+
+    path = tmp_path / "copy"
+    source.write(path)
+
+    result = wfdb.read_record(path, kind="digital")
+    np.testing.assert_array_equal(result.d_signal, source.d_signal)
+    np.testing.assert_array_equal(result.adc_gain, source.adc_gain)
+    assert result.sig_name == list(source.sig_name)
+    assert isinstance(source.adc_gain, np.ndarray)
+    assert isinstance(source.sig_name, tuple)
+
+
+def test_expanded_write_uses_default_one_sample_per_frame(tmp_path):
+    """The data writer keeps the header's omitted per-channel default."""
+    source = wfdb.Record(
+        fs=100,
+        n_sig=2,
+        sig_len=3,
+        sig_name=["I", "II"],
+        units=["mV", "mV"],
+        fmt=["16", "16"],
+        adc_gain=[200, 200],
+        baseline=[0, 0],
+        samps_per_frame=[None, 2],
+        e_d_signal=[np.array([0, 1, 2]), np.array([0, 1, 2, 3, 4, 5])],
+    )
+    path = tmp_path / "copy"
+
+    wfdb.write_record(path, source)
+
+    result = wfdb.read_record(path, kind="digital", layout="expanded")
+    for actual, expected in zip(result.e_d_signal, source.e_d_signal):
+        np.testing.assert_array_equal(actual, expected)
+    assert source.samps_per_frame == [None, 2]
+
+
 def test_digital_round_trip_renames_files_and_preserves_source(tmp_path):
     """A selected digital read writes under the destination stem."""
     source = wfdb.read_record("sample-data/100", stop=100, kind="digital")

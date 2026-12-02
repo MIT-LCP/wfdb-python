@@ -159,7 +159,7 @@ class SignalMixin:
 
     """
 
-    def wr_dats(self, expanded, write_dir, wfdb_archive=None):
+    def wr_dats(self, expanded, write_dir, wfdb_archive=None, *, signal_snapshot=None):
         """Write all dat files of a record.
 
         Use expanded=True to use e_d_signal instead of d_signal.
@@ -203,7 +203,10 @@ class SignalMixin:
 
         # Write each of the specified dat files
         self.wr_dat_files(
-            expanded=expanded, write_dir=write_dir, wfdb_archive=wfdb_archive
+            expanded=expanded,
+            write_dir=write_dir,
+            wfdb_archive=wfdb_archive,
+            signal_snapshot=signal_snapshot,
         )
 
     def check_sig_cohesion(self, write_fields, expanded):
@@ -985,7 +988,9 @@ class SignalMixin:
             cs = _checksums(self.d_signal)
         return cs
 
-    def wr_dat_files(self, expanded=False, write_dir="", wfdb_archive=None):
+    def wr_dat_files(
+        self, expanded=False, write_dir="", wfdb_archive=None, *, signal_snapshot=None
+    ):
         """Write each of the specified dat files.
 
         Parameters
@@ -1006,19 +1011,31 @@ class SignalMixin:
         """
         # Get the set of dat files to be written, and
         # the channels to be written to each file.
-        file_names, dat_channels = describe_list_indices(self.file_name)
+        file_names, dat_channels = describe_list_indices(
+            [channel.file_name for channel in signal_snapshot.channels]
+            if signal_snapshot is not None
+            else self.file_name
+        )
+
+        def channel_value(field, channel):
+            if signal_snapshot is not None:
+                return getattr(signal_snapshot.channels[channel], field)
+            return getattr(self, field)[channel]
 
         # Get the fmt and byte offset corresponding to each dat file
         DAT_FMTS = {}
         dat_offsets = {}
         for fn in file_names:
-            DAT_FMTS[fn] = self.fmt[dat_channels[fn][0]]
+            DAT_FMTS[fn] = channel_value("fmt", dat_channels[fn][0])
 
             # byte_offset may not be present
-            if self.byte_offset is None:
+            if (
+                signal_snapshot is not None
+                and "byte_offset" not in signal_snapshot.present_fields
+            ) or (signal_snapshot is None and self.byte_offset is None):
                 dat_offsets[fn] = 0
             else:
-                dat_offsets[fn] = self.byte_offset[dat_channels[fn][0]]
+                dat_offsets[fn] = channel_value("byte_offset", dat_channels[fn][0])
 
         # Write the dat files
         if expanded:
@@ -1030,7 +1047,10 @@ class SignalMixin:
                     dat_offsets[fn],
                     True,
                     [self.e_d_signal[ch] for ch in dat_channels[fn]],
-                    [self.samps_per_frame[ch] for ch in dat_channels[fn]],
+                    [
+                        channel_value("samps_per_frame", ch) or 1
+                        for ch in dat_channels[fn]
+                    ],
                     write_dir=write_dir,
                     wfdb_archive=wfdb_archive,
                 )

@@ -1471,7 +1471,7 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
         if getattr(self, field) is None:
             field = "e_p_signal" if expanded else "p_signal"
         if getattr(self, field) is not None:
-            _validate_record_write_channels(
+            _snapshot_record_write_channels(
                 self,
                 field,
                 "expanded" if expanded else "uniform",
@@ -1574,14 +1574,17 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
             with archive_for_writing(wfdb_archive, write_dir) as archive:
                 # Perform field validity and cohesion checks, and write the
                 # header file.
-                self.wrheader(
-                    write_dir=write_dir, expanded=expanded, wfdb_archive=archive
+                signal_snapshot = self._write_checked_header(
+                    write_dir, expanded, archive
                 )
                 if has_signal_files:
                     # Perform signal validity and cohesion checks, and write the
                     # associated dat files.
                     self.wr_dats(
-                        expanded=expanded, write_dir=write_dir, wfdb_archive=archive
+                        expanded=expanded,
+                        write_dir=write_dir,
+                        wfdb_archive=archive,
+                        signal_snapshot=signal_snapshot,
                     )
         finally:
             self.skew = skew
@@ -4920,14 +4923,14 @@ def _destination_file_names(file_names, name: str, n_signals: int) -> list[str]:
     return ["~" if file == "~" else renamed[file] for file in file_names]
 
 
-def _validate_record_write_channels(
+def _snapshot_record_write_channels(
     record: Record,
     field: str,
     layout: str,
     *,
     ignored_fields: tuple[str, ...] = ("byte_offset", "init_value", "checksum"),
-) -> int:
-    """Check retained channel metadata against the selected signal array."""
+) -> _header._SignalWriteSnapshot:
+    """Capture aligned channel fields from the current mutable Record."""
     values = getattr(record, field)
     if layout == "uniform":
         if not isinstance(values, np.ndarray) or values.ndim != 2:
@@ -4951,6 +4954,7 @@ def _validate_record_write_channels(
         if declared != n_channels:
             mismatches.append(f"n_sig={declared}")
 
+    present_fields = set()
     for name in _header.SIGNAL_SPECS.index:
         # Each writer supplies fields it will regenerate or clear.
         if name in ignored_fields:
@@ -4974,6 +4978,8 @@ def _validate_record_write_channels(
             continue
         if count != n_channels:
             mismatches.append(f"{name} length {count}")
+        else:
+            present_fields.add(name)
 
     if mismatches:
         raise ValueError(
@@ -4983,16 +4989,20 @@ def _validate_record_write_channels(
             "or update n_sig and per-channel fields together."
         )
 
-    return n_channels
+    return _header._capture_signal_write_snapshot(record, present_fields, n_channels)
 
 
-def _validate_record_write_frames(record: Record, field: str, layout: str) -> None:
+def _validate_record_write_frames(
+    record: Record, field: str, layout: str, snapshot: _header._SignalWriteSnapshot
+) -> None:
     """Check a declared frame count before the writer recalculates it."""
     samples_per_frame = None
-    if layout == "expanded" and record.samps_per_frame is not None:
+    if layout == "expanded" and "samps_per_frame" in snapshot.present_fields:
         samples_per_frame = [
-            1 if item is None else _positive_samples_per_frame(item, channel)
-            for channel, item in enumerate(record.samps_per_frame)
+            1
+            if channel.samps_per_frame is None
+            else _positive_samples_per_frame(channel.samps_per_frame, index)
+            for index, channel in enumerate(snapshot.channels)
         ]
     if record.sig_len is None:
         return
@@ -5022,23 +5032,39 @@ def _validate_record_write_frames(record: Record, field: str, layout: str) -> No
             raise ValueError(
                 f"sig_len (n_frames) is {declared}, but {field}[{channel}] has "
                 f"{len(array)} samples; expected {expected} for "
-                f"samps_per_frame={record.samps_per_frame[channel]}"
+                f"samps_per_frame={factor}"
             )
 
 
 def _prepare_record_for_write(
-    record: Record, name: str, n_channels: int | None = None
+    record: Record, name: str, snapshot: _header._SignalWriteSnapshot
 ) -> Record:
-    """Copy a record's metadata and assign destination file names."""
+    """Project a validated channel snapshot onto a private writable Record."""
     writable = copy.copy(record)
     for field, value in vars(record).items():
         if isinstance(value, list):
             setattr(writable, field, value.copy())
     writable.record_name = name
-    if writable.n_sig is None and n_channels is not None:
-        writable.n_sig = n_channels
+    writable.n_sig = snapshot.n_channels
+    for field in _header.SIGNAL_SPECS.index:
+        if field in ("init_value", "checksum"):
+            # The two public writers regenerate these when needed, or retain
+            # their already calculated values for a SignalRead view.
+            continue
+        setattr(
+            writable,
+            field,
+            [getattr(channel, field) for channel in snapshot.channels]
+            if field in snapshot.present_fields
+            else None,
+        )
+    if "samps_per_frame" in snapshot.present_fields:
+        writable.samps_per_frame = [
+            1 if channel.samps_per_frame is None else channel.samps_per_frame
+            for channel in snapshot.channels
+        ]
     writable.file_name = _destination_file_names(
-        writable.file_name, name, writable.n_sig
+        writable.file_name, name, snapshot.n_channels
     )
     writable.byte_offset = None
     return writable
@@ -5131,11 +5157,9 @@ def write_record(
         raise ValueError("path must be a record stem without a file extension")
     check_cloud_write(write_dir, archive_path)
 
-    n_channels = _validate_record_write_channels(
-        record, selected_field, selected_layout
-    )
-    _validate_record_write_frames(record, selected_field, selected_layout)
-    writable = _prepare_record_for_write(record, record_name, n_channels)
+    snapshot = _snapshot_record_write_channels(record, selected_field, selected_layout)
+    _validate_record_write_frames(record, selected_field, selected_layout, snapshot)
+    writable = _prepare_record_for_write(record, record_name, snapshot)
     for field in forms.values():
         if field != selected_field:
             setattr(writable, field, None)
