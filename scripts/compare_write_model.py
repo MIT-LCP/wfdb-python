@@ -3,13 +3,13 @@
 Run from the candidate checkout, for example::
 
     python scripts/compare_write_model.py /path/to/v5.15.0 /path/to/candidate
-    python scripts/compare_write_model.py --masked /path/to/0be8ab5 /path/to/candidate
+    python scripts/compare_write_model.py --masked BASELINE CANDIDATE
 
 The checkouts use the same Python interpreter. Each case runs in a fresh
 process and writes into a separate temporary directory. The benchmark repeats
 the large no-gap case ten times in each checkout, alternating versions.
-The masked mode compares the prototype's new digital behavior against a
-pre-refactor prototype commit because 5.15.0 does not support that behavior.
+The masked mode compares the prototype's digital behavior against a pinned
+pre-encoder-refactor commit because 5.15.0 does not support that behavior.
 """
 
 import hashlib
@@ -133,43 +133,80 @@ def _write_cases(destination):
 
 
 def _masked_write_cases(destination):
-    """Compare masked digital output against the prior prototype head."""
+    """Check masked digital writes against a pinned prototype baseline."""
     import numpy as np
 
     import wfdb
 
     result = {}
-    for case, path, layout in (
-        ("mixed-uniform", "sample-data/mixedsignals", "uniform"),
-        ("mixed-expanded", "sample-data/mixedsignals", "expanded"),
-        ("skew-uniform", "sample-data/100skew", "uniform"),
-    ):
+
+    def files(folder):
+        return {
+            file.name: hashlib.sha256(file.read_bytes()).hexdigest()
+            for file in sorted(folder.iterdir())
+        }
+
+    def check_round_trip(expected, path, layout):
+        written = wfdb.read_signals(path, kind="digital", layout=layout)
+        actual = written.signals.values
+        if layout == "uniform":
+            expected = [expected[:, channel] for channel in range(expected.shape[1])]
+            actual = [actual[:, channel] for channel in range(actual.shape[1])]
+        assert len(expected) == len(actual)
+        for source, returned in zip(expected, actual):
+            source_mask = np.ma.getmaskarray(source)
+            np.testing.assert_array_equal(source_mask, np.ma.getmaskarray(returned))
+            np.testing.assert_array_equal(
+                np.asarray(source)[~source_mask],
+                np.asarray(returned)[~source_mask],
+            )
+
+    def successful(case, layout, expected, write):
         folder = destination / case
         folder.mkdir()
-        try:
-            read = wfdb.read_signals(path, kind="digital", layout=layout)
-            read.write(folder / "copy", signal_alignment="aligned")
-        except Exception as error:
-            result[case] = {"error": f"{type(error).__name__}: {error}"}
-        else:
-            result[case] = {
-                "files": {
-                    file.name: hashlib.sha256(file.read_bytes()).hexdigest()
-                    for file in sorted(folder.iterdir())
-                }
-            }
+        path = folder / "copy"
+        write(path)
+        check_round_trip(expected, path, layout)
+        result[case] = {"files": files(folder)}
+
+    for case, path, layout, stop in (
+        ("mixed-uniform", "sample-data/mixedsignals", "uniform", None),
+        ("mixed-expanded", "sample-data/mixedsignals", "expanded", None),
+        ("skew-uniform", "sample-data/100skew", "uniform", None),
+        ("skew-expanded", "sample-data/100skew", "expanded", None),
+        ("fixed-uniform", "sample-data/multi-segment/041s/041s", "uniform", None),
+        ("fixed-expanded", "sample-data/multi-segment/041s/041s", "expanded", None),
+        (
+            "variable-uniform",
+            "sample-data/multi-segment/s00001/s00001-2896-10-10-00-31",
+            "uniform",
+            10000,
+        ),
+        (
+            "variable-expanded",
+            "sample-data/multi-segment/s00001/s00001-2896-10-10-00-31",
+            "expanded",
+            10000,
+        ),
+    ):
+        read = wfdb.read_signals(path, kind="digital", layout=layout, stop=stop)
+        successful(
+            case,
+            layout,
+            read.signals.values,
+            lambda output, read=read: read.write(output, signal_alignment="aligned"),
+        )
 
     for case, layout in (
         ("two-formats-uniform", "uniform"),
         ("two-formats-expanded", "expanded"),
     ):
-        folder = destination / case
-        folder.mkdir()
         values = np.ma.array(
             [[1, 2], [3, 4], [5, 6]],
             mask=[[False, False], [False, True], [False, False]],
             dtype="int16",
         )
+        expanded = [values[:, 0], values[:, 1]]
         record = wfdb.Record(
             n_sig=2,
             fs=100,
@@ -183,23 +220,157 @@ def _masked_write_cases(destination):
             **(
                 {"d_signal": values}
                 if layout == "uniform"
-                else {
-                    "e_d_signal": [values[:, 0], values[:, 1]],
-                    "samps_per_frame": [1, 1],
-                }
+                else {"e_d_signal": expanded, "samps_per_frame": [1, 1]}
             ),
         )
+        successful(
+            case,
+            layout,
+            values if layout == "uniform" else expanded,
+            lambda output, record=record, layout=layout: wfdb.write_record(
+                output, record, layout=layout
+            ),
+        )
+
+    segments = []
+    for name, fmt, samples in (
+        ("segment16", "16", [1, -32768, 3]),
+        ("segment212", "212", [4, -2048, 6]),
+    ):
+        segment = wfdb.Record(
+            record_name=name,
+            n_sig=1,
+            fs=100,
+            sig_len=3,
+            sig_name=["I"],
+            units=["mV"],
+            fmt=[fmt],
+            adc_gain=[200.0],
+            baseline=[0],
+            init_value=[samples[0]],
+            checksum=[sum(samples)],
+            d_signal=np.asarray(samples, dtype="int32").reshape(-1, 1),
+        )
+        segment.set_defaults()
+        segments.append(segment)
+    wfdb.MultiRecord(
+        record_name="mixed_segments",
+        n_sig=1,
+        fs=100,
+        sig_len=6,
+        seg_name=[segment.record_name for segment in segments],
+        seg_len=[3, 3],
+        segments=segments,
+        layout="fixed",
+    ).wrsamp(write_dir=str(destination))
+    for layout in ("uniform", "expanded"):
+        read = wfdb.read_signals(
+            destination / "mixed_segments", kind="digital", layout=layout
+        )
+        successful(
+            f"mixed-segments-{layout}",
+            layout,
+            read.signals.values,
+            lambda output, read=read: read.write(output),
+        )
+
+    source = destination / "source212"
+    wfdb.write_record(
+        source,
+        wfdb.Record(
+            n_sig=1,
+            fs=100,
+            sig_len=3,
+            sig_name=["I"],
+            units=["mV"],
+            fmt=["212"],
+            adc_gain=[200.0],
+            baseline=[0],
+            d_signal=np.array([[1], [-2048], [3]], dtype="int16"),
+        ),
+    )
+    read212 = wfdb.read_signals(source, kind="digital", layout="uniform")
+    recoded = wfdb.Record(
+        n_sig=1,
+        fs=100,
+        sig_len=3,
+        sig_name=["I"],
+        units=["mV"],
+        fmt=["16"],
+        adc_gain=[200.0],
+        baseline=[0],
+        d_signal=read212.signals.values.copy(),
+    )
+    successful(
+        "recode-212-to-16",
+        "uniform",
+        recoded.d_signal,
+        lambda output: wfdb.write_record(output, recoded),
+    )
+    recoded_file = wfdb.read_record(
+        destination / "recode-212-to-16" / "copy",
+        kind="digital",
+        layout="uniform",
+    )
+    assert recoded_file.fmt == ["16"]
+    assert recoded_file.d_signal[1, 0] == -32768
+    read212.signals.values[1, 0] = 7
+    successful(
+        "filled-gap",
+        "uniform",
+        read212.signals.values,
+        lambda output: read212.write(output),
+    )
+
+    for case, value, message in (
+        ("marker-collision", -2048, "collides with format 212"),
+        ("out-of-range", 2048, "exceed format 212"),
+    ):
+        folder = destination / case
+        folder.mkdir()
+        record = wfdb.Record(
+            n_sig=1,
+            fs=100,
+            sig_len=1,
+            sig_name=["I"],
+            units=["mV"],
+            fmt=["212"],
+            adc_gain=[200.0],
+            baseline=[0],
+            d_signal=np.ma.array([[value]], mask=np.ma.nomask, dtype="int16"),
+        )
         try:
-            wfdb.write_record(folder / "copy", record, layout=layout)
-        except Exception as error:
-            result[case] = {"error": f"{type(error).__name__}: {error}"}
+            wfdb.write_record(folder / "copy", record)
+        except ValueError as error:
+            assert message in str(error)
+            assert not list(folder.iterdir()), "Validation created an output file"
+            result[case] = {"error": str(error), "folder_empty": True}
         else:
-            result[case] = {
-                "files": {
-                    file.name: hashlib.sha256(file.read_bytes()).hexdigest()
-                    for file in sorted(folder.iterdir())
-                }
-            }
+            raise AssertionError(f"{case} unexpectedly wrote a file")
+
+    for path in sorted(Path("sample-data/multi-segment").rglob("*.hea")):
+        for kind in ("physical", "digital"):
+            for layout in ("uniform", "expanded"):
+                case = (
+                    "multi-signals-"
+                    + str(path.relative_to("sample-data")).replace("/", "-")
+                    + f"-{kind}-{layout}"
+                )
+                folder = destination / case
+                folder.mkdir()
+                try:
+                    read = wfdb.read_signals(
+                        path.with_suffix(""),
+                        kind=kind,
+                        layout=layout,
+                        stop=20,
+                    )
+                    read.write(folder / "copy", signal_alignment="aligned")
+                except Exception as error:
+                    message = str(error).replace(str(Path.cwd()), "<checkout>")
+                    result[case] = {"error": f"{type(error).__name__}: {message}"}
+                else:
+                    result[case] = {"files": files(folder)}
     return result
 
 
@@ -344,8 +515,6 @@ def main():
             sort_keys=True,
         )
     )
-    if mismatches:
-        raise SystemExit(1)
     if mismatches:
         raise SystemExit(1)
 

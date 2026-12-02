@@ -30,10 +30,17 @@ arrays.
   with the encoder. A masked gap is recoded to the *target* format's marker;
   filling it first writes the filled value. A valid value colliding with the
   marker, or outside the target range, fails before a file is made.
-  The script's `--masked` mode compares five masked digital write cases against
-  the prototype head before the direct writer work (`0be8ab5`). All five
-  currently produce the same files. The released 5.15.0 writer cannot serve
-  as the baseline for these new masked-array cases.
+  The script's `--masked` mode now checks masked writes from single and
+  multi-segment reads, including absent channels, mixed formats, skew in
+  both layouts, recoding to a new target format, a filled gap, and errors
+  that must leave the destination empty. Successful cases are read back and
+  checked for the same mask and unmasked values. It also exercises all 54
+  multi-segment headers through `SignalRead.write` in both kinds and layouts,
+  using a short selection to keep the comparison bounded. That makes 232
+  masked-mode cases, including 216 from the multi-segment header set. This
+  mode should use the prototype head immediately before the direct encoder
+  change as its baseline. The released 5.15.0 writer does not support these
+  masks.
 - `read_signals(kind="digital")` now builds a mask from each loaded segment
   before flattening. Fixed and variable layouts, absent channels, expanded
   values, uniform partial frames, and digital-to-physical-to-digital
@@ -42,6 +49,10 @@ arrays.
   match channels by position, since names can repeat or be blank; variable
   layouts retain name matching. Regression tests cover both duplicate and
   blank names across formats 16 and 212.
+  A variable-layout digital read may have gaps in channels whose flattened
+  format is unknown. When writing such a masked view, the prototype now
+  chooses format 32 before filling missing samples, so the marker and the
+  saved format agree. The source values are widened first if necessary.
 - `np.asarray`, `.data`, and SciPy `filtfilt` drop a digital mask. Pandas
   nullable integers preserve it, including across chunk boundaries. NumPy
   masked reductions respect it, but a reduction after `np.asarray` does not.
@@ -61,7 +72,7 @@ Run from this checkout with the same Python environment in both worktrees:
 
 ```sh
 python scripts/compare_write_model.py /path/to/v5.15.0 /path/to/prototype
-python scripts/compare_write_model.py --masked /path/to/0be8ab5 /path/to/prototype
+python scripts/compare_write_model.py --masked /path/to/pre-encoder /path/to/prototype
 ```
 
 The benchmark reads all 650,000 frames of `sample-data/100skew` as digital,

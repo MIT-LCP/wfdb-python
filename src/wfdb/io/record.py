@@ -5477,7 +5477,8 @@ class _WriteModel:
         }
         fields["record_name"] = name
         fields["n_sig"] = self.channels.n_channels
-        values = self._digital_values_for_encoder()
+        target_formats = self._masked_flattened_target_formats()
+        values = self._digital_values_for_encoder(target_formats)
         fields[self.field] = list(values) if self.layout == "expanded" else values
         writable = Record(**fields)
         for field in _header.SIGNAL_SPECS.index:
@@ -5495,6 +5496,8 @@ class _WriteModel:
                 1 if channel.samps_per_frame is None else channel.samps_per_frame
                 for channel in self.channels.channels
             ]
+        if target_formats is not None:
+            writable.fmt = target_formats
         writable.file_name = _destination_file_names(
             writable.file_name, name, self.channels.n_channels
         )
@@ -5504,7 +5507,28 @@ class _WriteModel:
             writable.source_segments = ()
         return writable
 
-    def _digital_values_for_encoder(self):
+    def _masked_flattened_target_formats(self) -> list[str] | None:
+        """Choose one writable format when masked segments cannot share theirs."""
+        if not self.from_segments or self.field not in ("d_signal", "e_d_signal"):
+            return None
+        arrays = self.values if self.layout == "expanded" else (self.values,)
+        if not any(
+            isinstance(array, np.ma.MaskedArray) and np.any(array.mask)
+            for array in arrays
+        ):
+            return None
+        formats = [channel.fmt for channel in self.channels.channels]
+        if any(fmt is None for fmt in formats):
+            return ["32"] * len(formats)
+        files = [channel.file_name for channel in self.channels.channels]
+        by_file = {}
+        for file, fmt in zip(files, formats):
+            if file in by_file and by_file[file] != fmt:
+                return ["32"] * len(formats)
+            by_file[file] = fmt
+        return None
+
+    def _digital_values_for_encoder(self, target_formats=None):
         """Try the masked-array contract without copying no-gap values."""
         if self.field not in ("d_signal", "e_d_signal"):
             return self.values
@@ -5534,23 +5558,34 @@ class _WriteModel:
                     )
             if mask is np.ma.nomask or not np.any(mask):
                 return np.asarray(array)
-            return np.asarray(array.filled(marker))
+            # The selected target marker may require more bits than the
+            # flattened source array (for example, 32 after a 212 segment).
+            data = np.asarray(array)
+            dtype = np.promote_types(data.dtype, np.min_scalar_type(marker))
+            filled = data.astype(dtype, copy=True)
+            filled[mask] = marker
+            return filled
 
         if self.layout == "uniform":
             if not isinstance(self.values, np.ma.MaskedArray):
                 return self.values
-            formats = {channel.fmt for channel in self.channels.channels}
+            formats_by_channel = target_formats or [
+                channel.fmt for channel in self.channels.channels
+            ]
+            formats = set(formats_by_channel)
             if len(formats) == 1:
                 return encode(self.values, formats.pop())
             output = []
-            for index, channel in enumerate(self.channels.channels):
-                output.append(encode(self.values[:, index], channel.fmt))
+            for index, fmt in enumerate(formats_by_channel):
+                output.append(encode(self.values[:, index], fmt))
             if self.values.mask is np.ma.nomask:
                 return np.asarray(self.values)
             return np.column_stack(output)
+        formats_by_channel = target_formats or [
+            channel.fmt for channel in self.channels.channels
+        ]
         return tuple(
-            encode(values, channel.fmt)
-            for values, channel in zip(self.values, self.channels.channels)
+            encode(values, fmt) for values, fmt in zip(self.values, formats_by_channel)
         )
 
 
