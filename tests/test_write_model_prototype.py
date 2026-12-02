@@ -409,6 +409,12 @@ def test_masked_flattened_write_requires_target_fmt(tmp_path):
     assert written.signals.values[:, 0].compressed().tolist() == [1, 3]
 
 
+def test_integer_header_field_accepts_numpy_scalar_types():
+    """Header validation accepts integer dtypes outside a fixed-width list."""
+    record = wfdb.Record(n_sig=1, init_value=[np.uint32(5)])
+    record.check_field("init_value")
+
+
 @pytest.mark.parametrize("layout", ["uniform", "expanded"])
 def test_mixed_segment_masked_read_writes_with_same_gaps(tmp_path, layout):
     """A flattened read preserves gaps from both source formats on write."""
