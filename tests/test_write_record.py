@@ -486,6 +486,47 @@ def test_write_rejects_unmapped_skew_after_manual_channel_removal(tmp_path):
     assert not path.with_suffix(".hea").exists()
 
 
+@pytest.mark.parametrize("writer", ["write", "wrsamp"])
+def test_ignored_skew_accepts_manual_channel_subset(tmp_path, writer):
+    """A retained source skew follows a manually selected raw channel."""
+    source = wfdb.read_record(
+        "sample-data/100skew", stop=200, kind="digital", ignore_skew=True
+    )
+    _keep_one_channel_in_place(source, 1)
+    source.record_name = "copy"
+    source.file_name = ["copy.dat"]
+
+    if writer == "write":
+        source.write(tmp_path / "copy")
+    else:
+        source.wrsamp(write_dir=str(tmp_path))
+
+    assert wfdb.read_header(tmp_path / "copy").signals[0].skew == 3
+    assert wfdb.read_record(tmp_path / "copy", kind="digital").d_signal.shape == (
+        200,
+        1,
+    )
+
+
+@pytest.mark.parametrize("writer", ["write", "wrsamp"])
+def test_ignored_skew_rejects_unmapped_channel_subset(tmp_path, writer):
+    """An unmatched skew after channel removal gets selection guidance."""
+    source = wfdb.read_record(
+        "sample-data/100skew", stop=200, kind="digital", ignore_skew=True
+    )
+    _keep_one_channel_in_place(source, 1)
+    source.skew = [4]
+    source.record_name = "copy"
+    source.file_name = ["copy.dat"]
+
+    with pytest.raises(ValueError, match="select channels with read_record"):
+        if writer == "write":
+            source.write(tmp_path / "copy")
+        else:
+            source.wrsamp(write_dir=str(tmp_path))
+    assert not (tmp_path / "copy.hea").exists()
+
+
 def test_write_rejects_non_integer_signal_count(tmp_path):
     """A count with the wrong type raises TypeError before writing."""
     source = wfdb.read_record("sample-data/100", stop=4)

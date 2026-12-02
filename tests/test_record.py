@@ -2068,6 +2068,14 @@ class TestWriteAppliedSkew:
         expected = wfdb.rdrecord("sample-data/100skew", sampto=1000, physical=False)
         np.testing.assert_array_equal(written.d_signal, expected.d_signal)
 
+    def test_write_physical_record(self, tmp_path):
+        """The new writer converts an unchanged aligned physical view."""
+        record = wfdb.rdrecord("sample-data/100skew", sampto=100)
+        record.write(tmp_path / "copy")
+        written = wfdb.rdrecord(str(tmp_path / "copy"), physical=False)
+        expected = wfdb.rdrecord("sample-data/100skew", sampto=100, physical=False)
+        np.testing.assert_array_equal(written.d_signal, expected.d_signal)
+
     def test_ignore_skew_keeps_skew(self, tmp_path):
         """Signals read without applying the skew are written with it."""
         source = "sample-data/100skew"
@@ -2086,6 +2094,87 @@ class TestWriteAppliedSkew:
             record.wrsamp(expanded=True, write_dir=str(tmp_path))
         assert not (tmp_path / "100skew.hea").exists()
         assert record.skew == [1, None]
+
+    def test_processed_aligned_values_can_be_written(self, tmp_path):
+        """A new array derived from aligned values retains their alignment."""
+        record = wfdb.read_record("sample-data/100skew", stop=100)
+        record.p_signal = record.p_signal - record.p_signal.mean(axis=0)
+
+        record.write(tmp_path / "copy")
+
+        written = wfdb.read_record(tmp_path / "copy")
+        assert not any(
+            signal.skew for signal in wfdb.read_header(tmp_path / "copy").signals
+        )
+        np.testing.assert_allclose(written.p_signal, record.p_signal, atol=0.01)
+
+    def test_trimmed_aligned_values_can_be_written(self, tmp_path):
+        """A copied slice of aligned digital values is still aligned."""
+        record = self.read("sample-data/100skew", sampto=200)
+        record.e_d_signal = [array[50:150].copy() for array in record.e_d_signal]
+        record.sig_len = 100
+
+        record.wrsamp(expanded=True, write_dir=str(tmp_path))
+
+        self.assert_signals_equal(record, self.read(str(tmp_path / "100skew")))
+
+    def test_selected_signal_read_writes_without_double_skew(self, tmp_path):
+        """A copied SignalRead retains alignment through its write method."""
+        selected = wfdb.read_signals(
+            "sample-data/100skew",
+            stop=100,
+            channels=[1],
+            kind="digital",
+            layout="expanded",
+        )
+        selected.write(tmp_path / "copy")
+        expected = wfdb.read_signals(
+            "sample-data/100skew",
+            stop=100,
+            channels=[1],
+            kind="digital",
+            layout="expanded",
+        )
+        written = wfdb.read_signals(
+            tmp_path / "copy", kind="digital", layout="expanded"
+        )
+        np.testing.assert_array_equal(
+            written.signals.values[0], expected.signals.values[0]
+        )
+
+    @pytest.mark.parametrize("writer", ["write", "wrsamp"])
+    def test_new_skew_on_unaligned_read_is_rejected(self, tmp_path, writer):
+        """An ignored source skew cannot be changed without extra samples."""
+        record = self.read(
+            "sample-data/100skew", sampto=100, ignore_skew=True, channels=[1]
+        )
+        record.skew = [4]
+        with pytest.raises(ValueError, match="new skew after an ignore_skew"):
+            if writer == "write":
+                record.write(tmp_path / "copy")
+            else:
+                record.wrsamp(expanded=True, write_dir=str(tmp_path))
+        assert not list(tmp_path.iterdir())
+
+    @pytest.mark.parametrize("copy_mode", ["deepcopy", "pickle"])
+    def test_skew_provenance_survives_copy(self, tmp_path, copy_mode):
+        """Copied ignored-skew reads still reject changed skew."""
+        import copy
+        import pickle
+
+        record = self.read("sample-data/100skew", ignore_skew=True)
+        if copy_mode == "deepcopy":
+            copied = copy.deepcopy(record)
+        else:
+            copied = pickle.loads(pickle.dumps(record))
+        copied.wrsamp(expanded=True, write_dir=str(tmp_path))
+        self.assert_signals_equal(
+            self.read("sample-data/100skew"),
+            self.read(str(tmp_path / "100skew")),
+        )
+        copied.skew = [None, 4]
+        with pytest.raises(ValueError, match="new skew after an ignore_skew"):
+            copied.wrsamp(expanded=True, write_dir=str(tmp_path))
 
     def test_wrheader_keeps_skew(self, tmp_path):
         """Writing only the header still describes the original signal file."""

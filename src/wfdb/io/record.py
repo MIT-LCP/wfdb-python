@@ -1227,6 +1227,8 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
         self.source_segments = source_segments
         # The skew already applied to the signals when they were read, if any
         self._applied_skew = None
+        # The source skew retained when a read leaves the samples unaligned.
+        self._read_skew = None
 
     @property
     def physical_signals(self):
@@ -1337,7 +1339,12 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
             return False
 
         # Read provenance does not affect whether record contents are equal.
-        read_metadata = {"_applied_skew", "source_segments", "_read_source"}
+        read_metadata = {
+            "_applied_skew",
+            "_read_skew",
+            "source_segments",
+            "_read_source",
+        }
         att1 = {k: v for k, v in self.__dict__.items() if k not in read_metadata}
         att2 = {k: v for k, v in other.__dict__.items() if k not in read_metadata}
 
@@ -1434,6 +1441,14 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
         `skew` attribute is not changed. Assigning a new nonzero skew to an
         already aligned channel raises ``ValueError`` before writing files;
         the loaded values do not contain samples for that new skew.
+        Replacement signal arrays are assumed to have the same alignment as
+        the loaded values. For example, filtering or trimming aligned values
+        preserves their alignment. To write raw unaligned values with their
+        source skew, start from a read with ``ignore_skew=True``. Such a read
+        can preserve its original skew, but cannot assign a different nonzero
+        skew without supplying additional samples. After manually removing
+        channels, retained skew values must follow their original order; use
+        ``read_record(..., channels=[...])`` for explicit selection.
 
         The header file is named after `record_name`, and the signal files are
         named by `file_name`. A record that was read keeps the signal file
@@ -3233,6 +3248,8 @@ def _record_from_single_segment_read(read: _SingleSegmentReadResult) -> Record:
 
     if not read.ignore_skew and record.skew is not None and any(record.skew):
         record._applied_skew = list(record.skew)
+    if read.ignore_skew and record.skew is not None and any(record.skew):
+        record._read_skew = tuple(record.skew)
 
     return record
 
@@ -4974,10 +4991,30 @@ def _select_signal_field_lists(record: Record, channels) -> None:
 
 
 def _skew_for_write(record: Record):
-    """Omit skew already applied to samples; reject newly assigned skew."""
+    """Omit applied skew and reject a changed skew on an unaligned read."""
     current = record.skew
     applied = getattr(record, "_applied_skew", None)
-    if applied is None or current is None:
+    read_skew = getattr(record, "_read_skew", None)
+    if applied is None:
+        if read_skew is not None and current is not None and any(current):
+            if len(current) != len(read_skew):
+                source_values = iter(read_skew)
+                if not all(
+                    any(value == source for source in source_values)
+                    for value in current
+                ):
+                    raise ValueError(
+                        "Cannot match nonzero skew to source channels after a "
+                        "channel-count change; select channels with "
+                        "read_record(..., channels=[...]) or clear skew before writing."
+                    )
+            elif tuple(current) != read_skew:
+                raise ValueError(
+                    "Cannot write new skew after an ignore_skew=True read; "
+                    "the loaded values do not contain samples for the new skew."
+                )
+        return current
+    if current is None:
         return current
     if len(current) != len(applied):
         if all(value in (None, 0) for value in current):
@@ -5196,7 +5233,13 @@ def write_record(
     it from the selected array on a copy of the record. If ``sig_len`` is set,
     it must match the selected values' frame count; otherwise, the writer
     derives it from those values. New nonzero skew on samples already aligned
-    during reading is rejected before writing files.
+    during reading is rejected before writing files. Replacement signal arrays
+    are assumed to have the loaded values' alignment. To write raw unaligned
+    values with source skew, read with ``ignore_skew=True`` first; changing
+    that read's skew is rejected because the values may lack the extra samples.
+    A manually reduced channel list can retain source skew when its values
+    remain in source order; use ``read_record(..., channels=[...])`` when
+    selecting channels from a source.
 
     """
     if isinstance(record, MultiRecord):
@@ -5240,6 +5283,7 @@ def write_record(
     snapshot = _snapshot_record_write_channels(record, selected_field, selected_layout)
     _validate_record_write_frames(record, selected_field, selected_layout, snapshot)
     writable = _prepare_record_for_write(record, record_name, snapshot)
+    _skew_for_write(writable)
     for field in forms.values():
         if field != selected_field:
             setattr(writable, field, None)
