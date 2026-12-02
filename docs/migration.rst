@@ -16,8 +16,9 @@ call comes from another installed package. The legacy names will be removed
 in a future major release. Names whose replacement does not yet cover every
 use do not warn: ``rdheader``, the module-level ``wrsamp`` and ``wrann``,
 ``mrgann``, ``dl_files`` and ``MultiRecord.wrsamp``. Nor do the legacy
-attribute and argument names. ``pn_dir`` emits a ``FutureWarning`` instead
-(see `Remote sources`_).
+attribute and argument names. Legacy readers still accept ``pn_dir`` with a
+``FutureWarning``; newer readers require a complete path or URI (see
+`Remote sources`_).
 
 To find the calls that need updating, run your code or tests with
 deprecation warnings shown as errors, for example
@@ -286,9 +287,9 @@ Processing functions accept the newer argument names alongside the older ones.
 Remote sources
 --------------
 
-The ``pn_dir`` argument is deprecated. Passing it emits a ``FutureWarning``
-that suggests the equivalent path when one can be formed. Put the source in
-the path instead:
+Newer readers do not accept ``pn_dir``. Legacy readers still accept it with
+a ``FutureWarning`` that suggests the equivalent path when one can be formed.
+Put the source in the path instead:
 
 .. list-table::
    :header-rows: 1
