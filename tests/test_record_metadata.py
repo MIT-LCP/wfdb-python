@@ -212,6 +212,14 @@ def test_metadata_handles_scalar_channel_field():
     assert record.metadata.signals is None
 
 
+def test_metadata_rejects_string_channel_field():
+    """A string cannot stand in for a per-channel name list."""
+    record = wfdb.Record(n_sig=2, sig_name="II")
+
+    assert record.metadata.n_signals == 2
+    assert record.metadata.signals is None
+
+
 def test_metadata_preserves_single_string_comment():
     """A manually supplied comment string remains one comment."""
     record = wfdb.Record(comments="made by hand")

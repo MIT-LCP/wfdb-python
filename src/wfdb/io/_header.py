@@ -159,12 +159,52 @@ class _ParsedSignalLine:
 
 
 @dataclass(frozen=True)
+class _SignalStorageFields:
+    """Declared storage fields for one channel in a current Record view.
+
+    These are copied from mutable Record attributes. They are not necessarily
+    the bytes that a future write will produce: a writer may rename files,
+    clear offsets, or omit skew that has already been applied to loaded values.
+    """
+
+    file_name: str | None
+    fmt: str | None
+    samps_per_frame: int | None
+    skew: int | None
+    byte_offset: int | None
+    adc_res: int | None
+    adc_zero: int | None
+    init_value: int | None
+    checksum: int | None
+    block_size: int | None
+
+
+@dataclass(frozen=True)
 class _SignalFieldSnapshot:
     """One immutable view of aligned per-channel Record fields."""
 
     n_channels: int
     channels: tuple[_ParsedSignalLine, ...]
     present_fields: frozenset[str]
+
+    @property
+    def storage(self) -> tuple[_SignalStorageFields, ...]:
+        """Group each channel's current storage declarations."""
+        return tuple(
+            _SignalStorageFields(
+                file_name=channel.file_name,
+                fmt=channel.fmt,
+                samps_per_frame=channel.samps_per_frame,
+                skew=channel.skew,
+                byte_offset=channel.byte_offset,
+                adc_res=channel.adc_res,
+                adc_zero=channel.adc_zero,
+                init_value=channel.init_value,
+                checksum=channel.checksum,
+                block_size=channel.block_size,
+            )
+            for channel in self.channels
+        )
 
 
 def _capture_signal_fields(
@@ -181,10 +221,13 @@ def _capture_signal_fields(
         if name not in present:
             continue
         values = getattr(record, name)
-        try:
-            aligned = len(values) == n_channels
-        except TypeError:
+        if isinstance(values, (str, bytes)):
             aligned = False
+        else:
+            try:
+                aligned = len(values) == n_channels
+            except TypeError:
+                aligned = False
         if not aligned:
             raise ValueError(f"{name} must have {n_channels} channel entries")
     channels = tuple(

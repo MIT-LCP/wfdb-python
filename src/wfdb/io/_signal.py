@@ -1011,15 +1011,16 @@ class SignalMixin:
         """
         # Get the set of dat files to be written, and
         # the channels to be written to each file.
+        storage = signal_snapshot.storage if signal_snapshot is not None else None
         file_names, dat_channels = describe_list_indices(
-            [channel.file_name for channel in signal_snapshot.channels]
-            if signal_snapshot is not None
+            [channel.file_name for channel in storage]
+            if storage is not None
             else self.file_name
         )
 
         def channel_value(field, channel):
-            if signal_snapshot is not None:
-                return getattr(signal_snapshot.channels[channel], field)
+            if storage is not None:
+                return getattr(storage[channel], field)
             return getattr(self, field)[channel]
 
         # Get the fmt and byte offset corresponding to each dat file
