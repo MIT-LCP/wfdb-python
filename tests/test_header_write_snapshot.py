@@ -59,12 +59,21 @@ def test_uniform_header_ignores_expanded_only_field(tmp_path):
     assert "x2" not in (tmp_path / "copy.hea").read_text()
 
 
-def test_string_channel_field_keeps_type_error(tmp_path):
-    """A scalar string is not accepted as a per-channel field list."""
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("units", "mV"),
+        ("adc_gain", 200.0),
+        ("baseline", 0),
+        ("adc_gain", (200.0, 200.0)),
+    ],
+)
+def test_non_list_channel_field_keeps_type_error(tmp_path, field, value):
+    """Per-channel fields must be lists, including when scalar or tuple."""
     record = wfdb.rdheader("sample-data/100")
     record.record_name = "copy"
-    record.units = "mV"
+    setattr(record, field, value)
 
-    with pytest.raises(TypeError, match=r"Field `units` must be a list"):
+    with pytest.raises(TypeError, match=rf"Field `{field}` must be a list"):
         record.wrheader(write_dir=str(tmp_path))
     assert not (tmp_path / "copy.hea").exists()

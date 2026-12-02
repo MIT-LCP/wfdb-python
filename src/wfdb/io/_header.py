@@ -519,7 +519,8 @@ class HeaderMixin(BaseHeaderMixin):
             else SIGNAL_SPECS.index.drop("samps_per_frame")
         )
         for field in fields:
-            if isinstance(getattr(self, field), (str, bytes)):
+            value = getattr(self, field)
+            if value is not None and not isinstance(value, list):
                 raise TypeError(f"Field `{field}` must be a list.")
         snapshot = _capture_signal_fields(self, fields)
         # Get all the fields used to write the header
