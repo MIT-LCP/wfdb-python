@@ -294,7 +294,7 @@ class BaseHeaderMixin:
 
     """
 
-    def get_write_subset(self, spec_type):
+    def get_write_subset(self, spec_type, signal_snapshot=None):
         """Get the fields used to write a 'record' or 'signal' header.
 
         Helper function for `get_write_fields`. Gets the default required fields, the
@@ -305,6 +305,8 @@ class BaseHeaderMixin:
         spec_type : str
             The set of specification fields desired. Either 'record' or
             'signal'.
+        signal_snapshot : _SignalFieldSnapshot, optional
+            Current channel fields to use for signal-field selection.
 
         Returns
         -------
@@ -349,19 +351,23 @@ class BaseHeaderMixin:
             write_fields = []
             signal_specs = SIGNAL_SPECS.copy()
 
-            for ch in range(self.n_sig):
+            channels = signal_snapshot.channels if signal_snapshot is not None else None
+            n_channels = len(channels) if channels is not None else self.n_sig
+            for ch in range(n_channels):
                 # The fields needed for this channel
                 write_fields_ch = []
                 for field in signal_specs.index[-1::-1]:
                     if field in write_fields_ch:
                         continue
 
-                    item = getattr(self, field)
+                    if channels is not None:
+                        has_value = getattr(channels[ch], field) is not None
+                    else:
+                        item = getattr(self, field)
+                        has_value = item is not None and item[ch] is not None
                     # If the field is required by default or has been defined by the
                     # user
-                    if signal_specs.loc[field, "write_required"] or (
-                        item is not None and item[ch] is not None
-                    ):
+                    if signal_specs.loc[field, "write_required"] or has_value:
                         req_field = field
                         # Add the field and its recursive dependencies
                         while req_field is not None:
@@ -381,7 +387,7 @@ class BaseHeaderMixin:
             ):
                 dict_write_fields[field] = []
 
-                for ch in range(self.n_sig):
+                for ch in range(n_channels):
                     if field in write_fields[ch]:
                         dict_write_fields[field].append(ch)
 
@@ -506,10 +512,17 @@ class HeaderMixin(BaseHeaderMixin):
 
     def _write_checked_header(self, write_dir, expanded, wfdb_archive):
         """Validate and write a header using one channel snapshot."""
+        self.check_field("n_sig")
+        fields = (
+            SIGNAL_SPECS.index
+            if expanded
+            else SIGNAL_SPECS.index.drop("samps_per_frame")
+        )
+        snapshot = _capture_signal_fields(self, fields)
         # Get all the fields used to write the header
         # sig_write_fields is a dictionary of
         # {field_name:required_channels}
-        rec_write_fields, sig_write_fields = self.get_write_fields()
+        rec_write_fields, sig_write_fields = self.get_write_fields(snapshot)
         if not expanded:
             sig_write_fields.pop("samps_per_frame", None)
 
@@ -520,13 +533,18 @@ class HeaderMixin(BaseHeaderMixin):
 
         # Signal specification fields.
         for field in sig_write_fields:
-            self.check_field(field, required_channels=sig_write_fields[field])
+            self.check_field(
+                field,
+                required_channels=sig_write_fields[field],
+                signal_snapshot=snapshot,
+            )
 
         # Check the cohesion of fields used to write the header
-        self.check_field_cohesion(rec_write_fields, list(sig_write_fields))
+        self.check_field_cohesion(
+            rec_write_fields, list(sig_write_fields), signal_snapshot=snapshot
+        )
 
         # Write the header file using the specified fields
-        snapshot = _capture_signal_fields(self, sig_write_fields or ())
         self.wr_header_file(
             rec_write_fields,
             sig_write_fields,
@@ -536,7 +554,7 @@ class HeaderMixin(BaseHeaderMixin):
         )
         return snapshot
 
-    def get_write_fields(self):
+    def get_write_fields(self, signal_snapshot=None):
         """Get the header fields to write, split into record and signal fields.
 
         Returns the default required fields, the user defined fields, and their
@@ -544,9 +562,13 @@ class HeaderMixin(BaseHeaderMixin):
 
         Does NOT include `d_signal` or `e_d_signal`.
 
+        When a channel snapshot is supplied, signal-field selection uses its
+        values rather than reading the mutable lists again.
+
         Parameters
         ----------
-        N/A
+        signal_snapshot : _SignalFieldSnapshot, optional
+            Current channel fields to use for signal-field selection.
 
         Returns
         -------
@@ -570,7 +592,7 @@ class HeaderMixin(BaseHeaderMixin):
         self.check_field("n_sig")
 
         if self.n_sig > 0:
-            sig_write_fields = self.get_write_subset("signal")
+            sig_write_fields = self.get_write_subset("signal", signal_snapshot)
         else:
             sig_write_fields = None
 
@@ -658,7 +680,9 @@ class HeaderMixin(BaseHeaderMixin):
                 [SIGNAL_SPECS.loc[field, "write_default"]] * self.n_sig,
             )
 
-    def check_field_cohesion(self, rec_write_fields, sig_write_fields):
+    def check_field_cohesion(
+        self, rec_write_fields, sig_write_fields, signal_snapshot=None
+    ):
         """Check the cohesion of fields used to write the header.
 
         Parameters
@@ -668,6 +692,8 @@ class HeaderMixin(BaseHeaderMixin):
         sig_write_fields : dict
             Dictionary of signal specification fields to write, values
             being equal to a list of channels to write for each field.
+        signal_snapshot : _SignalFieldSnapshot, optional
+            Current channel fields to use for cohesion checks.
 
         Returns
         -------
@@ -676,36 +702,48 @@ class HeaderMixin(BaseHeaderMixin):
         """
         # If there are no signal specification fields, there is nothing to check.
         if self.n_sig > 0:
+            if signal_snapshot is not None:
+                storage = signal_snapshot.storage
+                n_channels = signal_snapshot.n_channels
+                file_names = [channel.file_name for channel in storage]
+                formats = [channel.fmt for channel in storage]
+                offsets = [channel.byte_offset for channel in storage]
+            else:
+                n_channels = self.n_sig
+                file_names = self.file_name
+                formats = self.fmt
+                offsets = self.byte_offset
             # The length of all signal specification fields must match n_sig
             # even if some of its elements are None.
-            for f in sig_write_fields:
-                if len(getattr(self, f)) != self.n_sig:
-                    raise ValueError(
-                        "The length of field: " + f + " must match field n_sig."
-                    )
+            if signal_snapshot is None:
+                for f in sig_write_fields:
+                    if len(getattr(self, f)) != self.n_sig:
+                        raise ValueError(
+                            "The length of field: " + f + " must match field n_sig."
+                        )
 
             # Each file_name must correspond to only one fmt, (and only one byte offset
             # if defined).
             datfmts = {}
-            for ch in range(self.n_sig):
-                if self.file_name[ch] not in datfmts:
-                    datfmts[self.file_name[ch]] = self.fmt[ch]
+            for ch in range(n_channels):
+                if file_names[ch] not in datfmts:
+                    datfmts[file_names[ch]] = formats[ch]
                 else:
-                    if datfmts[self.file_name[ch]] != self.fmt[ch]:
+                    if datfmts[file_names[ch]] != formats[ch]:
                         raise ValueError(
                             "Each file_name (dat file) specified must have the same fmt"
                         )
 
             datoffsets = {}
-            if self.byte_offset is not None:
+            if offsets is not None:
                 # At least one byte offset value exists
-                for ch in range(self.n_sig):
-                    if self.byte_offset[ch] is None:
+                for ch in range(n_channels):
+                    if offsets[ch] is None:
                         continue
-                    if self.file_name[ch] not in datoffsets:
-                        datoffsets[self.file_name[ch]] = self.byte_offset[ch]
+                    if file_names[ch] not in datoffsets:
+                        datoffsets[file_names[ch]] = offsets[ch]
                     else:
-                        if datoffsets[self.file_name[ch]] != self.byte_offset[ch]:
+                        if datoffsets[file_names[ch]] != offsets[ch]:
                             raise ValueError(
                                 "Each file_name (dat file) specified must have the same byte offset"
                             )
@@ -756,9 +794,12 @@ class HeaderMixin(BaseHeaderMixin):
         header_lines = [record_line]
 
         # Create signal specification lines (if any) one channel at a time
-        if self.n_sig > 0:
-            signal_lines = self.n_sig * [""]
-            for ch in range(self.n_sig):
+        n_channels = (
+            signal_snapshot.n_channels if signal_snapshot is not None else self.n_sig
+        )
+        if n_channels > 0:
+            signal_lines = n_channels * [""]
+            for ch in range(n_channels):
                 # Traverse the signal fields
                 for field in SIGNAL_SPECS.index:
                     # If the field is being used, add each of its
