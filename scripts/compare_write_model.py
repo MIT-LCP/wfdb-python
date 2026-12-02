@@ -525,11 +525,22 @@ def main():
     expected_error_changes = {
         case: difference
         for case, difference in mismatches.items()
-        if case in EXPECTED_FORMAT_ERRORS
-        and difference["baseline"] == {"error": "KeyError: None"}
-        and (difference["candidate"] or {})
-        .get("error", "")
-        .startswith("ValueError: Digital values need a target fmt for channel(s) ")
+        if (
+            case in EXPECTED_FORMAT_ERRORS
+            and difference["baseline"] == {"error": "KeyError: None"}
+            and (difference["candidate"] or {})
+            .get("error", "")
+            .startswith("ValueError: Digital values need a target fmt for channel(s) ")
+        )
+        or (
+            case == "all-n8_evoked_raw_95_F1_R9.hea"
+            and (difference["baseline"] or {})
+            .get("error", "")
+            .startswith("TypeError: ('Channel 0 of field `adc_res` must be")
+            and (difference["candidate"] or {})
+            .get("error", "")
+            .startswith("TypeError: ('Channel 0 of field `adc_res` must be")
+        )
     }
     mismatches = {
         case: difference

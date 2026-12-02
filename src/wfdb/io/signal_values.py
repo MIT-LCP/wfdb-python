@@ -300,11 +300,10 @@ class SignalRead:
         model = _WriteModel.from_record(
             source, field, "expanded" if expanded else "uniform", signal_alignment
         )
-        record = model.to_encoder_record(name)
         if archive:
-            record.wrsamp(expanded=expanded, wfdb_archive=destination)
+            model.write(name, archive_path=destination, derive_features=False)
         else:
-            record.wrsamp(expanded=expanded, write_dir=directory)
+            model.write(name, write_dir=directory, derive_features=False)
 
 
 def _copy_signal_arrays(signals, dtype=None):

@@ -30,12 +30,34 @@ def test_write_model_captures_current_fields_without_copying_values():
 
     record.sig_name[0] = "LATER"
     record.comments[0] = "after"
-    writable = model.to_encoder_record("copy")
-    assert writable.sig_name[0] == "EDITED"
-    assert writable.comments == ["before"]
-    assert writable._applied_skew is None
-    assert writable._read_skew is None
-    assert writable.skew is None
+    assert model.sig_name[0] == "EDITED"
+    assert model.comments == ["before"]
+    assert not hasattr(model, "_applied_skew")
+    assert not hasattr(model, "_read_skew")
+
+
+@pytest.mark.parametrize("reader", [wfdb.read_record, wfdb.read_signals])
+def test_modern_writer_does_not_construct_record_adapter(reader, monkeypatch, tmp_path):
+    """Both modern writers pass their model to the encoders directly."""
+    from wfdb.io.record import Record
+
+    result = reader(
+        "sample-data/multi-segment/041s/041s",
+        stop=100,
+        kind="digital",
+        layout="uniform",
+    )
+
+    def reject_adapter(*args, **kwargs):
+        raise AssertionError("writer constructed a Record adapter")
+
+    monkeypatch.setattr(Record, "__init__", reject_adapter)
+    if reader is wfdb.read_record:
+        wfdb.write_record(tmp_path / "copy", result)
+    else:
+        result.write(tmp_path / "copy")
+    assert (tmp_path / "copy.hea").is_file()
+    assert (tmp_path / "copy.dat").is_file()
 
 
 @pytest.mark.parametrize("copy_method", [copy.copy, copy.deepcopy, pickle.loads])

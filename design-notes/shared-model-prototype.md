@@ -3,11 +3,11 @@
 This is an experiment for #852, #857, #744, and #749. It makes no public
 result-type change. The current modern writers convert the current mutable
 `Record` fields into `_WriteModel` immediately before writing. The model holds
-one immutable per-channel field snapshot and references the selected sample
-array. It resolves skew before creating a short lived `Record` adapter for the
-existing encoder. The adapter has no `_applied_skew` or `_read_skew` history.
-`SignalRead.write` now takes the same path without deep-copying its sample
-arrays.
+one per-channel field snapshot and references the selected sample array. It
+resolves skew at conversion, then invokes the header and signal encoders
+directly. Neither modern writer constructs a temporary `Record`; a regression
+test pins this down. `SignalRead.write` takes the same path without deep-copying
+its sample arrays.
 
 ## Results so far
 
@@ -99,14 +99,19 @@ measurement. Memory columns show medians of each run's peak.
 
 | Path | Version | Time ms (range) | Python MiB | RSS MiB |
 | --- | --- | ---: | ---: | ---: |
-| Record | 5.15.0 | 21.85 (21.28–22.43) | 31.775 | 121.90 |
-| Record | Prototype | 21.72 (21.25–32.67) | 31.774 | 123.17 |
-| Signals | 5.15.0 | 18.11 (17.78–19.70) | 41.685 | 134.22 |
-| Signals | Prototype | 19.56 (19.00–21.78) | 42.924 | 137.05 |
+| Record | 5.15.0 | 21.93 (21.81–22.27) | 31.775 | 122.60 |
+| Record | Direct model | 21.62 (21.56–22.08) | 31.773 | 122.84 |
+| Signals | 5.15.0 | 17.72 (17.43–18.03) | 41.685 | 132.66 |
+| Signals | Direct model | 19.45 (19.00–19.64) | 42.923 | 137.39 |
 
-The median time and memory differences are within 10%. This checks the no-gap
-path; it does not predict the cost when gaps exist. One candidate `Record`
-time is an outlier, so medians are more informative than maxima here.
+The median time and memory differences are within 10%. The `SignalRead` path is
+9.7% slower and uses 3.0% more peak Python allocation than 5.15.0. This
+checks the no-gap path; it does not predict the cost when gaps exist. The
+comparison covers 360 cases. All 306 successful write cases have byte-identical
+files. Six missing-format cases now raise a specific `ValueError` instead of
+`KeyError: None`; one invalid-header case keeps the same `TypeError` with an
+updated list of accepted NumPy integer types. The 234-case masked comparison
+against the pinned pre-encoder prototype has no byte or outcome differences.
 
 For nullable DataFrames, run `scripts/benchmark_nullable_dataframe.py` with
 `PYTHONPATH=src`. On the same machine with pandas 3.1.1, converting an already
@@ -118,26 +123,32 @@ conversion cost, but small in absolute terms relative to reading the chunk.
 ## Boundary still to test
 
 Source-segment provenance no longer travels through the write model; a boolean
-selects the existing flattened write path. The legacy encoder still needs
-`init_value` and `checksum`, which the model now carries separately as
-per-channel encoder fields. Dropping those fields makes direct
-`SignalRead.write` fail because the existing encoder requires `init_value`.
+selects flattened write preparation. `init_value` and `checksum` still travel
+as encoder fields because the header writer needs them. The model invokes
+some legacy helper code on its own fields, notably flattened format preparation
+and overwrite warnings; those helpers should become independent functions.
 
-The read path still constructs a `Record` before `SignalRead`, and the encoder
-still accepts a short lived `Record` adapter. This prototype proves that one
-conversion from the *current* mutable fields can preserve existing writes,
-and that per-segment missing masks can survive the tested read paths. It does
-not yet prove a single model built by readers and consumed directly by the
-encoder. The next step is to move the captured fields and mask into one
-private model that owns `SignalRead`'s data without a hidden `_record`, then
-change the encoder to consume that model without an adapter. That step also
-needs to resolve skew inside the model conversion instead of calling
-`Record._declare_signal_alignment`, and remove the remaining encoder-specific
-fields from the shared model when the direct encoder path is ready.
+The read path still constructs a `Record` before `SignalRead`, and
+`SignalRead` retains that object for conversions and source provenance. The
+writer no longer constructs an adapter, but this is not yet the single model
+built by readers and consumed directly by writers. Mutable `Record` writes
+still consult read provenance while resolving skew at the conversion boundary.
+The explicit alignment choice remains necessary because arrays can be edited.
 
-The current evidence supports keeping `Record` as the legacy mutable type and
-using one model-backed modern read result. `SignalRead` is the closest public
-shape, but its hidden `_record` must be removed before it can be that result.
-The final choice for #744 and #749 should follow that direct model path.
-Masked arrays remain a candidate because the explicit policy for bare digital
-arrays can catch mask loss, but they are not yet the public contract.
+## Decision for #744 and #749
+
+Keep `Record` as the mutable compatibility object. Its parallel lists can
+continue to support edits such as `record.sig_name[0] = "ECG"`; converting its
+*current* fields at the write boundary works across the tested edits and does
+not copy the sample array. Do not add another mutable metadata object to
+`Record`. The private model should own grouped channel entries and storage
+details. Counts and name lists for a future modern result can be derived from
+those entries, with legacy lists projected only when a `Record` is requested.
+
+Use one modern selected read result. `SignalRead` is the closest public shape:
+it already represents exactly one kind and layout, and the masked tests show
+that it can preserve segment-specific missing samples. Removing its hidden
+`_record` requires moving conversion and provenance data into the private model
+first. Keep the PR in draft until that reader boundary is tested. This evidence
+supports the direction for #744 and #749, but does not yet justify declaring
+the public result type or masked arrays stable.

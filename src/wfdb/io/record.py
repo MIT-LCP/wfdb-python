@@ -5424,14 +5424,13 @@ def _prepare_record_for_write(
     return writable
 
 
-@dataclass(frozen=True)
-class _WriteModel:
+@dataclass(eq=False)
+class _WriteModel(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
     """Capture one selected value form and current fields for a private write.
 
     This prototype owns no second mutable metadata copy. The selected arrays
-    remain shared until the existing encoder needs a writable Record adapter.
-    Skew is resolved while converting a mutable Record, so the encoder does
-    not need the read's private skew history.
+    remain shared until encoding needs a digital conversion. The header and
+    signal encoders consume this model directly, without a temporary Record.
     """
 
     values: "np.ndarray | tuple[np.ndarray, ...]"
@@ -5442,6 +5441,54 @@ class _WriteModel:
     encoder_signal_fields: tuple[tuple[str, object], ...]
     skew: tuple[int | None, ...] | None
     from_segments: bool
+
+    def __post_init__(self) -> None:
+        """Initialize the encoder fields from the model's channel snapshot."""
+        resolved_skew = self.skew
+        fields = dict(self.record_fields + self.encoder_signal_fields)
+        self.record_name = None
+        self.n_sig = self.channels.n_channels
+        for field in (
+            "fs",
+            "counter_freq",
+            "base_counter",
+            "sig_len",
+            "base_time",
+            "base_date",
+            "comments",
+        ):
+            value = fields.get(field)
+            setattr(
+                self,
+                field,
+                list(value) if field == "comments" and value is not None else value,
+            )
+        for field in _header.SIGNAL_SPECS.index:
+            if field in ("init_value", "checksum"):
+                value = fields.get(field)
+                setattr(self, field, list(value) if value is not None else None)
+            else:
+                setattr(
+                    self,
+                    field,
+                    [getattr(channel, field) for channel in self.channels.channels]
+                    if field in self.channels.present_fields
+                    else None,
+                )
+        if "samps_per_frame" in self.channels.present_fields:
+            self.samps_per_frame = [
+                1 if channel.samps_per_frame is None else channel.samps_per_frame
+                for channel in self.channels.channels
+            ]
+        self.byte_offset = None
+        self.skew = None if resolved_skew is None else list(resolved_skew)
+        self.p_signal = self.d_signal = None
+        self.e_p_signal = self.e_d_signal = None
+        setattr(
+            self,
+            self.field,
+            list(self.values) if self.layout == "expanded" else self.values,
+        )
 
     @classmethod
     def from_record(
@@ -5506,40 +5553,138 @@ class _WriteModel:
             from_segments=record.source_segments is not None,
         )
 
-    def to_encoder_record(self, name: str) -> Record:
-        """Adapt the model to the existing Record encoder without read history."""
-        fields = {
-            field: list(value) if isinstance(value, tuple) else value
-            for field, value in self.record_fields + self.encoder_signal_fields
-        }
-        fields["record_name"] = name
-        fields["n_sig"] = self.channels.n_channels
-        values = self._digital_values_for_encoder()
-        fields[self.field] = list(values) if self.layout == "expanded" else values
-        writable = Record(**fields)
-        for field in _header.SIGNAL_SPECS.index:
-            if field in ("init_value", "checksum"):
-                continue
+    def write(
+        self,
+        name: str,
+        write_dir: str = "",
+        archive_path=None,
+        *,
+        derive_features: bool = True,
+    ) -> None:
+        """Validate, prepare, and encode this model without a Record adapter."""
+        self.record_name = name
+        self.file_name = _destination_file_names(self.file_name, name, self.n_sig)
+        expanded = self.layout == "expanded"
+        physical = self.field in ("p_signal", "e_p_signal")
+        if not physical:
+            encoded = self._digital_values_for_encoder()
             setattr(
-                writable,
-                field,
-                [getattr(channel, field) for channel in self.channels.channels]
-                if field in self.channels.present_fields
-                else None,
+                self,
+                self.field,
+                list(encoded) if expanded else encoded,
             )
-        if "samps_per_frame" in self.channels.present_fields:
-            writable.samps_per_frame = [
-                1 if channel.samps_per_frame is None else channel.samps_per_frame
-                for channel in self.channels.channels
+
+        if physical:
+            if self.fmt is None and (
+                self.adc_gain is not None or self.baseline is not None
+            ):
+                raise ValueError("fmt is required when adc_gain or baseline is set")
+            if (self.adc_gain is None) != (self.baseline is None):
+                raise ValueError("adc_gain and baseline must be provided together")
+        else:
+            missing = [
+                field
+                for field in ("fmt", "adc_gain", "baseline")
+                if getattr(self, field) is None
             ]
-        writable.file_name = _destination_file_names(
-            writable.file_name, name, self.channels.n_channels
-        )
-        writable.skew = None if self.skew is None else list(self.skew)
-        writable.byte_offset = None
+            if missing:
+                raise ValueError(
+                    "Digital values require " + ", ".join(missing) + " to write"
+                )
+
+        self._check_writable_formats()
+
         if self.from_segments:
-            writable.source_segments = ()
-        return writable
+            if derive_features:
+                # The modern Record writer defaults the selected header
+                # before adapting flattened segments to their target format.
+                self.set_defaults()
+            Record._prepare_flattened_write(self, expanded)
+            digital = self.e_d_signal if expanded else self.d_signal
+            if digital is None:
+                converted = self.adc(expanded=expanded)
+                if expanded:
+                    self.e_d_signal = converted
+                else:
+                    self.d_signal = converted
+            self.set_d_features(expanded=expanded)
+        elif derive_features:
+            self.set_d_features(do_adc=physical, expanded=expanded)
+        elif physical:
+            converted = self.adc(expanded=expanded)
+            if expanded:
+                self.e_d_signal = converted
+            else:
+                self.d_signal = converted
+        if derive_features or self.from_segments:
+            self.set_defaults()
+        self._write_files(write_dir, archive_path)
+
+    def _write_files(self, write_dir: str, archive_path) -> None:
+        """Write the prepared model through the shared low-level encoders."""
+        check_cloud_write(write_dir, archive_path)
+        if is_cloud_path(write_dir):
+            if self.n_sig and self.file_name:
+                Record._warn_about_replacing_other_files(self, write_dir)
+            with staged_cloud_write(write_dir, self.record_name + ".hea") as staging:
+                self._write_files(staging, None)
+            return
+
+        self._check_writable_formats()
+
+        expanded = self.layout == "expanded"
+        has_signal_files = self.n_sig > 0 and (
+            self.file_name is None or any(name != "~" for name in self.file_name)
+        )
+        if has_signal_files and self.file_name is not None and "~" in self.file_name:
+            raise ValueError(
+                "Writing a record with both null signals (file name '~') and "
+                "signals with samples is not supported"
+            )
+        if self.checksum is not None and has_signal_files:
+            checksums = self.calc_checksum(expanded=expanded)
+            for channel, previous in enumerate(self.checksum):
+                if (
+                    previous is None
+                    or (checksums[channel] - previous) % _signal.CHECKSUM_MODULUS == 0
+                ):
+                    checksums[channel] = previous
+            self.checksum = checksums
+
+        if archive_path is None and has_signal_files and self.file_name:
+            Record._warn_about_replacing_other_files(self, write_dir)
+        with archive_for_writing(archive_path, write_dir) as archive:
+            snapshot = self._write_checked_header(write_dir, expanded, archive)
+            if has_signal_files:
+                self.wr_dats(
+                    expanded=expanded,
+                    write_dir=write_dir,
+                    wfdb_archive=archive,
+                    signal_snapshot=snapshot,
+                )
+
+    def _check_writable_formats(self) -> None:
+        """Reject unsupported formats before physical-to-digital conversion."""
+        if self.fmt is not None:
+            unsupported = sorted(
+                (
+                    fmt
+                    for fmt in set(self.fmt)
+                    if fmt is not None
+                    and fmt != "0"
+                    and fmt not in _signal.WRITABLE_FMTS
+                ),
+                key=str,
+            )
+            if unsupported:
+                raise ValueError(
+                    "This library currently only supports writing the "
+                    "following formats: "
+                    + ", ".join(_signal.WRITABLE_FMTS)
+                    + " (unsupported: "
+                    + ", ".join(map(str, unsupported))
+                    + ")"
+                )
 
     def _digital_values_for_encoder(self):
         """Try the masked-array contract without copying no-gap values."""
@@ -5739,37 +5884,7 @@ def write_record(
     model = _WriteModel.from_record(
         record, selected_field, selected_layout, signal_alignment
     )
-    writable = model.to_encoder_record(record_name)
-
-    if selected_kind == "physical":
-        if writable.fmt is None and (
-            writable.adc_gain is not None or writable.baseline is not None
-        ):
-            raise ValueError("fmt is required when adc_gain or baseline is set")
-        if (writable.adc_gain is None) != (writable.baseline is None):
-            raise ValueError("adc_gain and baseline must be provided together")
-    elif selected_kind == "digital":
-        missing = [
-            field
-            for field in ("fmt", "adc_gain", "baseline")
-            if getattr(writable, field) is None
-        ]
-        if missing:
-            raise ValueError(
-                "Digital values require " + ", ".join(missing) + " to write"
-            )
-    if getattr(writable, "source_segments", None) is None:
-        writable.set_d_features(
-            do_adc=selected_kind == "physical",
-            expanded=selected_layout == "expanded",
-        )
-    writable.set_defaults()
-
-    writable.wrsamp(
-        expanded=selected_layout == "expanded",
-        write_dir=write_dir,
-        wfdb_archive=archive_path,
-    )
+    model.write(record_name, write_dir, archive_path)
 
 
 def wrsamp(
