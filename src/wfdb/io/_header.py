@@ -41,8 +41,8 @@ The read vs write default values are different for 2 reasons:
    be clear that the fields are missing.
 
 """
-int_types = (int, np.int64, np.int32, np.int16, np.int8)
-float_types = (float, np.float64, np.float32) + int_types
+int_types = (int, np.integer)
+float_types = (float, np.floating) + int_types
 
 _SPECIFICATION_COLUMNS = [
     "allowed_types",
