@@ -166,8 +166,7 @@ Reading arguments
      -
    * - ``smooth_frames=True`` or ``False``
      - ``layout="uniform"`` or ``"expanded"``
-     - ``read_signals`` requires ``layout``; ``read_record`` defaults to
-       ``"uniform"``.
+     - ``read_signals`` and ``read_record`` both require ``layout``.
    * - ``m2s``
      - ``combine_segments``
      - ``read_signals`` always combines segments; use
@@ -189,10 +188,19 @@ Reading arguments
      - A ``physionet://`` or HTTP URL in ``path``
      - See `Remote sources`_.
 
-``ignore_skew=True`` becomes ``signal_alignment="raw"`` on ``read_record``
-and ``read_signals``. Their default is ``"aligned"``. The legacy
-``rdrecord`` keeps ``ignore_skew``. ``channels``, ``channel_names`` and
-``force_channels`` keep their names.
+``ignore_skew=True`` becomes ``signal_alignment="raw"`` on ``read_record``,
+``read_signals``, and ``iter_dataframes``. Their default is ``"aligned"``.
+The legacy ``rdrecord`` keeps ``ignore_skew``. ``channels``,
+``channel_names`` and ``force_channels`` keep their names.
+
+``iter_dataframes`` retains its name and ``chunk_size``. Replace
+``sampfrom``/``sampto`` with ``start``/``stop``, ``physical=False`` with
+``kind="digital"``, ``ignore_skew=True`` with ``signal_alignment="raw"``,
+``return_res`` with ``resolution``, and ``pn_dir`` with a complete
+``physionet://`` URI in ``path``. It always returns uniform DataFrames,
+averaging channels with multiple samples per frame; there is no ``layout``
+argument. Use ``read_signals`` with ``layout="expanded"`` when every channel
+sample is needed.
 
 
 Record attributes

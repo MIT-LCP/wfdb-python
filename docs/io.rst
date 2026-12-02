@@ -12,8 +12,8 @@ WFDB Records
     :members: rdrecord, read_record, write_record, find_record,
               wfdb_search_path, rdheader, read_header,
               read_multi_segment_headers, read_channel_header,
-              read_signals,
-              rdsamp, iter_dataframes, wrsamp, sampfreq, signame, wfdbdesc,
+              read_signals, iter_dataframes,
+              rdsamp, wrsamp, sampfreq, signame, wfdbdesc,
               wfdbtime
 
 ``read_record(path, layout="uniform")`` returns the same mutable ``Record``
@@ -696,6 +696,16 @@ headers are reused within one iterator, including for remote records:
         "physionet://mitdb/1.0.0/100", chunk_size=3600
     ):
         print(chunk.shape)
+
+``iter_dataframes`` yields uniform tables and averages channels that have
+multiple samples per frame. It accepts ``start``, ``stop``, ``kind``,
+``signal_alignment``, and ``resolution``, like the newer record reader.
+Use ``read_signals(..., layout="expanded")`` if every sample is needed.
+For code using the previous chunked-reader signature, replace ``sampfrom``
+and ``sampto`` with ``start`` and ``stop``, ``physical=False`` with
+``kind="digital"``, ``ignore_skew=True`` with
+``signal_alignment="raw"``, and ``return_res`` with ``resolution``.
+Replace ``pn_dir`` with a complete ``physionet://`` URI.
 
 .. autoclass:: wfdb.io.Record
     :no-index:

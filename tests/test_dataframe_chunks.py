@@ -41,10 +41,10 @@ def test_range_and_channel_selection():
         wfdb.iter_dataframes(
             path,
             chunk_size=6,
-            sampfrom=3,
-            sampto=17,
+            start=3,
+            stop=17,
             channel_names=["V5"],
-            physical=False,
+            kind="digital",
         )
     )
 
@@ -52,11 +52,58 @@ def test_range_and_channel_selection():
     pd.testing.assert_frame_equal(pd.concat(chunks), expected.iloc[3:17][["V5"]])
 
 
+def test_uniform_table_averages_multi_frequency_channels():
+    """The DataFrame contract states the smoothing it performs."""
+    path = "sample-data/test01_00s_frame"
+    chunks = list(wfdb.iter_dataframes(path, 2, stop=4))
+    expected = wfdb.read_record(path, layout="uniform", stop=4).to_dataframe()
+    pd.testing.assert_frame_equal(pd.concat(chunks), expected)
+
+
+@pytest.mark.parametrize("alignment", ["aligned", "raw"])
+def test_chunked_skew_selection_matches_read_record(alignment):
+    path = "sample-data/100skew"
+    options = {
+        "kind": "digital",
+        "signal_alignment": alignment,
+        "channels": [1],
+    }
+    chunks = list(wfdb.iter_dataframes(path, 7, stop=20, **options))
+    expected = wfdb.read_record(
+        path, layout="uniform", stop=20, **options
+    ).to_dataframe()
+    pd.testing.assert_frame_equal(pd.concat(chunks), expected)
+
+
+def test_header_filename_and_modern_channel_policy():
+    chunks = list(
+        wfdb.iter_dataframes(
+            "sample-data/100.hea",
+            3,
+            stop=3,
+            channel_names=["V5", "absent"],
+            missing_channels="ignore",
+        )
+    )
+    assert list(chunks[0].columns) == ["V5"]
+    with pytest.raises(ValueError, match="Unknown channel name.*absent"):
+        list(wfdb.iter_dataframes("sample-data/100", 3, channel_names=["absent"]))
+
+
+def test_invalid_modern_options_fail_before_reading():
+    with pytest.raises(ValueError, match="kind must be"):
+        wfdb.iter_dataframes("missing", 3, kind="analog")
+    with pytest.raises(ValueError, match="signal_alignment must be"):
+        wfdb.iter_dataframes("missing", 3, signal_alignment="shifted")
+    with pytest.raises(TypeError, match="unexpected keyword argument 'pn_dir'"):
+        wfdb.iter_dataframes("missing", 3, pn_dir="mitdb")
+    with pytest.raises(TypeError, match="unexpected keyword argument 'sampfrom'"):
+        wfdb.iter_dataframes("missing", 3, sampfrom=2)
+
+
 def test_chunks_cross_multi_segment_boundary():
     path = "sample-data/multi-segment/fixed1/v102s"
-    chunks = list(
-        wfdb.iter_dataframes(path, chunk_size=7, sampfrom=74995, sampto=75005)
-    )
+    chunks = list(wfdb.iter_dataframes(path, chunk_size=7, start=74995, stop=75005))
 
     assert [len(chunk) for chunk in chunks] == [7, 3]
     expected = wfdb.rdrecord(path, sampto=75005).to_dataframe().iloc[74995:75005]
@@ -65,7 +112,7 @@ def test_chunks_cross_multi_segment_boundary():
 
 def test_chunks_cross_variable_layout_boundary():
     path = "sample-data/multi-segment/p000878/p000878-2137-10-26-16-57"
-    chunks = list(wfdb.iter_dataframes(path, 7, sampfrom=3745, sampto=3760))
+    chunks = list(wfdb.iter_dataframes(path, 7, start=3745, stop=3760))
 
     expected = wfdb.rdrecord(path, sampto=3760).to_dataframe().iloc[3745:3760]
     pd.testing.assert_frame_equal(pd.concat(chunks), expected)
@@ -76,7 +123,7 @@ def test_digital_chunks_with_absent_variable_layout_channels(return_res):
     path = "sample-data/multi-segment/p000878/p000878-2137-10-26-16-57"
     chunks = list(
         wfdb.iter_dataframes(
-            path, 1000, sampto=7500, physical=False, return_res=return_res
+            path, 1000, stop=7500, kind="digital", resolution=return_res
         )
     )
 
@@ -89,7 +136,7 @@ def test_digital_chunks_with_absent_variable_layout_channels(return_res):
 
 def test_missing_header_length_is_inferred():
     path = "sample-data/drive02-no-len"
-    chunks = list(wfdb.iter_dataframes(path, chunk_size=7, sampto=20))
+    chunks = list(wfdb.iter_dataframes(path, chunk_size=7, stop=20))
 
     expected = wfdb.rdrecord(path, sampto=20).to_dataframe()
     pd.testing.assert_frame_equal(pd.concat(chunks), expected)
@@ -124,8 +171,8 @@ def test_invalid_chunk_size(chunk_size):
 
 
 def test_invalid_range_and_missing_record_raise_at_call():
-    with pytest.raises(ValueError, match="sampto"):
-        wfdb.iter_dataframes("sample-data/100", 10, sampfrom=20, sampto=10)
+    with pytest.raises(ValueError, match="stop"):
+        wfdb.iter_dataframes("sample-data/100", 10, start=20, stop=10)
     with pytest.raises(FileNotFoundError):
         wfdb.iter_dataframes("sample-data/does-not-exist", 10)
 
@@ -141,7 +188,7 @@ def test_read_is_lazy(monkeypatch):
         return read_record(*args, **kwargs)
 
     monkeypatch.setattr(record, "_rdrecord", spy)
-    chunks = wfdb.iter_dataframes("sample-data/100", chunk_size=5, sampto=12)
+    chunks = wfdb.iter_dataframes("sample-data/100", chunk_size=5, stop=12)
     assert calls == []
     first = next(chunks)
     assert len(first) == 5
