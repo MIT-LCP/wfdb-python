@@ -140,7 +140,7 @@ FIELD_SPECS = pd.concat((RECORD_SPECS, SIGNAL_SPECS, SEGMENT_SPECS))
 
 @dataclass(frozen=True)
 class _ParsedSignalLine:
-    """Fields from one signal line in a single-segment header."""
+    """Fields from one signal line, parsed or captured for writing."""
 
     file_name: str | None
     fmt: str | None
@@ -156,6 +156,30 @@ class _ParsedSignalLine:
     checksum: int | None
     block_size: int | None
     sig_name: str | None
+
+
+@dataclass(frozen=True)
+class _SignalWriteSnapshot:
+    """One checked view of the per-channel fields used by a write."""
+
+    n_channels: int
+    channels: tuple[_ParsedSignalLine, ...]
+    present_fields: frozenset[str]
+
+
+def _capture_signal_write_snapshot(record, fields) -> _SignalWriteSnapshot:
+    """Capture validated parallel fields as signal-line objects."""
+    present = frozenset(name for name in fields if getattr(record, name) is not None)
+    channels = tuple(
+        _ParsedSignalLine(
+            **{
+                name: getattr(record, name)[channel] if name in present else None
+                for name in SIGNAL_SPECS.index
+            }
+        )
+        for channel in range(record.n_sig)
+    )
+    return _SignalWriteSnapshot(record.n_sig, channels, present)
 
 
 @dataclass(frozen=True)
@@ -418,6 +442,10 @@ class HeaderMixin(BaseHeaderMixin):
         must be set beforehand.
 
         """
+        self._write_checked_header(write_dir, expanded, wfdb_archive)
+
+    def _write_checked_header(self, write_dir, expanded, wfdb_archive):
+        """Validate and write a header using one channel snapshot."""
         # Get all the fields used to write the header
         # sig_write_fields is a dictionary of
         # {field_name:required_channels}
@@ -438,7 +466,15 @@ class HeaderMixin(BaseHeaderMixin):
         self.check_field_cohesion(rec_write_fields, list(sig_write_fields))
 
         # Write the header file using the specified fields
-        self.wr_header_file(rec_write_fields, sig_write_fields, write_dir, wfdb_archive)
+        snapshot = _capture_signal_write_snapshot(self, sig_write_fields or ())
+        self.wr_header_file(
+            rec_write_fields,
+            sig_write_fields,
+            write_dir,
+            wfdb_archive,
+            signal_snapshot=snapshot,
+        )
+        return snapshot
 
     def get_write_fields(self):
         """Get the header fields to write, split into record and signal fields.
@@ -615,7 +651,13 @@ class HeaderMixin(BaseHeaderMixin):
                             )
 
     def wr_header_file(
-        self, rec_write_fields, sig_write_fields, write_dir, wfdb_archive=None
+        self,
+        rec_write_fields,
+        sig_write_fields,
+        write_dir,
+        wfdb_archive=None,
+        *,
+        signal_snapshot=None,
     ):
         """Write a header file using the specified fields.
 
@@ -663,8 +705,13 @@ class HeaderMixin(BaseHeaderMixin):
                     # elements with the delimiter to the appropriate
                     # line
                     if field in sig_write_fields and ch in sig_write_fields[field]:
+                        value = (
+                            getattr(signal_snapshot.channels[ch], field)
+                            if signal_snapshot is not None
+                            else getattr(self, field)[ch]
+                        )
                         signal_lines[ch] += SIGNAL_SPECS.loc[field, "delimiter"] + str(
-                            getattr(self, field)[ch]
+                            value
                         )
                     # The 'baseline' field needs to be closed with ')'
                     if field == "baseline":

@@ -197,10 +197,20 @@ class SignalRead:
         elif name.lower().endswith((".hea", ".dat")):
             raise ValueError("path must be a record stem, not a .hea or .dat file")
 
-        from wfdb.io.record import _prepare_record_for_write
-
-        record = _prepare_record_for_write(self.to_legacy_record(), name)
         expanded = isinstance(self.signals, ExpandedSignals)
+        from wfdb.io.record import (
+            _prepare_record_for_write,
+            _snapshot_record_write_channels,
+        )
+
+        source = self.to_legacy_record()
+        field = ("e_" if expanded else "") + (
+            "p_signal" if self.signals.kind == "physical" else "d_signal"
+        )
+        snapshot = _snapshot_record_write_channels(
+            source, field, "expanded" if expanded else "uniform"
+        )
+        record = _prepare_record_for_write(source, name, snapshot)
         if archive:
             record.wrsamp(expanded=expanded, wfdb_archive=destination)
         else:

@@ -5,6 +5,49 @@ import numpy as np
 import pytest
 
 import wfdb
+from wfdb.io.record import _prepare_record_for_write, _snapshot_record_write_channels
+
+
+def test_write_snapshot_captures_in_place_channel_edits(tmp_path):
+    """One write uses the channel fields captured at its validation boundary."""
+    source = wfdb.read_record("sample-data/100", stop=4, kind="digital")
+    source.signal_names[0] = "Edited"
+    snapshot = _snapshot_record_write_channels(source, "d_signal", "uniform")
+    assert snapshot.channels[0].sig_name == "Edited"
+
+    source.sig_name[0] = "Later"
+    writable = _prepare_record_for_write(source, "copy", snapshot)
+    assert writable.sig_name[0] == "Edited"
+    assert source.sig_name[0] == "Later"
+
+    path = tmp_path / "copy"
+    source.write(path)
+    assert wfdb.read_header(path).signals[0].name == "Later"
+    assert "_write_snapshot" not in vars(source)
+
+
+def test_expanded_write_uses_default_one_sample_per_frame(tmp_path):
+    """The data writer keeps the header's omitted per-channel default."""
+    source = wfdb.Record(
+        fs=100,
+        n_sig=2,
+        sig_len=3,
+        sig_name=["I", "II"],
+        units=["mV", "mV"],
+        fmt=["16", "16"],
+        adc_gain=[200, 200],
+        baseline=[0, 0],
+        samps_per_frame=[None, 2],
+        e_d_signal=[np.array([0, 1, 2]), np.array([0, 1, 2, 3, 4, 5])],
+    )
+    path = tmp_path / "copy"
+
+    wfdb.write_record(path, source)
+
+    result = wfdb.read_record(path, kind="digital", layout="expanded")
+    for actual, expected in zip(result.e_d_signal, source.e_d_signal):
+        np.testing.assert_array_equal(actual, expected)
+    assert source.samps_per_frame == [None, 2]
 
 
 def test_digital_round_trip_renames_files_and_preserves_source(tmp_path):
