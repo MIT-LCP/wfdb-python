@@ -242,6 +242,15 @@ def _capture_signal_fields(
     return _SignalFieldSnapshot(n_channels, channels, present)
 
 
+def _capture_write_signal_fields(record, fields) -> _SignalFieldSnapshot:
+    """Capture channel fields after checking the writer's list contract."""
+    for field in fields:
+        value = getattr(record, field)
+        if value is not None and not isinstance(value, list):
+            raise TypeError(f"Field `{field}` must be a list.")
+    return _capture_signal_fields(record, fields)
+
+
 @dataclass(frozen=True)
 class _ParsedSegmentLine:
     """Fields from one segment line in a multi-segment header."""
@@ -471,11 +480,13 @@ class HeaderMixin(BaseHeaderMixin):
         See also `set_p_features` and `set_d_features`.
 
         """
-        rfields, sfields = self.get_write_fields()
+        self.check_field("n_sig")
+        snapshot = _capture_write_signal_fields(self, SIGNAL_SPECS.index)
+        rfields, sfields = self.get_write_fields(snapshot)
         for f in rfields:
             self.set_default(f)
         for f in sfields:
-            self.set_default(f)
+            self.set_default(f, signal_snapshot=snapshot)
 
     def wrheader(self, write_dir="", expanded=True, wfdb_archive=None):
         """Write a WFDB header file.
@@ -518,11 +529,7 @@ class HeaderMixin(BaseHeaderMixin):
             if expanded
             else SIGNAL_SPECS.index.drop("samps_per_frame")
         )
-        for field in fields:
-            value = getattr(self, field)
-            if value is not None and not isinstance(value, list):
-                raise TypeError(f"Field `{field}` must be a list.")
-        snapshot = _capture_signal_fields(self, fields)
+        snapshot = _capture_write_signal_fields(self, fields)
         # Get all the fields used to write the header
         # sig_write_fields is a dictionary of
         # {field_name:required_channels}
@@ -602,9 +609,15 @@ class HeaderMixin(BaseHeaderMixin):
 
         return rec_write_fields, sig_write_fields
 
-    def _auto_signal_file_names(self):
-        fmt = self.fmt or [None] * self.n_sig
-        spf = self.samps_per_frame or [None] * self.n_sig
+    def _auto_signal_file_names(self, signal_snapshot=None):
+        if signal_snapshot is None:
+            fmt = self.fmt or [None] * self.n_sig
+            spf = self.samps_per_frame or [None] * self.n_sig
+            n_channels = self.n_sig
+        else:
+            fmt = [channel.fmt for channel in signal_snapshot.channels]
+            spf = [channel.samps_per_frame for channel in signal_snapshot.channels]
+            n_channels = signal_snapshot.n_channels
         num_groups = 0
         group_number = []
         prev_fmt = prev_spf = None
@@ -624,7 +637,7 @@ class HeaderMixin(BaseHeaderMixin):
             prev_spf = ch_spf
 
         if num_groups < 2:
-            return [self.record_name + ".dat"] * self.n_sig
+            return [self.record_name + ".dat"] * n_channels
         else:
             digits = len(str(group_number[-1]))
             return [
@@ -632,7 +645,7 @@ class HeaderMixin(BaseHeaderMixin):
                 for g in group_number
             ]
 
-    def set_default(self, field):
+    def set_default(self, field, *, signal_snapshot=None):
         """Set a missing attribute to its default value, if it has one.
 
         Not responsible for initializing the attribute. That is done by the constructor.
@@ -641,6 +654,8 @@ class HeaderMixin(BaseHeaderMixin):
         ----------
         field : str
             The desired attribute of the object.
+        signal_snapshot : _SignalFieldSnapshot, optional
+            Current channel values to use when deriving signal defaults.
 
         Returns
         -------
@@ -662,26 +677,40 @@ class HeaderMixin(BaseHeaderMixin):
         # Setting entire list default, not filling in blanks in lists.
         elif field in SIGNAL_SPECS.index:
             # Specific dynamic case
-            if field == "file_name" and self.file_name is None:
-                self.file_name = self._auto_signal_file_names()
+            present = (
+                getattr(self, field) is not None
+                if signal_snapshot is None
+                else field in signal_snapshot.present_fields
+            )
+            if field == "file_name" and not present:
+                self.file_name = self._auto_signal_file_names(signal_snapshot)
                 return
-
-            item = getattr(self, field)
 
             # Return if no default to set, or if the field is already
             # present.
-            if SIGNAL_SPECS.loc[field, "write_default"] is None or item is not None:
+            if SIGNAL_SPECS.loc[field, "write_default"] is None or present:
                 return
 
             # Set more specific defaults if possible
-            if field == "adc_res" and self.fmt is not None:
-                self.adc_res = _signal._fmt_res(self.fmt)
-                return
+            if field == "adc_res":
+                formats = (
+                    self.fmt
+                    if signal_snapshot is None
+                    else (
+                        [channel.fmt for channel in signal_snapshot.channels]
+                        if "fmt" in signal_snapshot.present_fields
+                        else None
+                    )
+                )
+                if formats is not None:
+                    self.adc_res = _signal._fmt_res(formats)
+                    return
 
             setattr(
                 self,
                 field,
-                [SIGNAL_SPECS.loc[field, "write_default"]] * self.n_sig,
+                [SIGNAL_SPECS.loc[field, "write_default"]]
+                * (signal_snapshot.n_channels if signal_snapshot else self.n_sig),
             )
 
     def check_field_cohesion(
