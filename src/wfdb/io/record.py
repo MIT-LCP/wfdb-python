@@ -3876,6 +3876,7 @@ def read_signals(
     """
     from wfdb.io.signal_values import _from_record
 
+    expanded = layout == "expanded"
     record = read_record(
         path,
         start=start,
@@ -3888,8 +3889,129 @@ def read_signals(
         force_channels=force_channels,
         channel_names=channel_names,
         missing_channels=missing_channels,
+        combine_segments=kind == "physical",
     )
-    return _from_record(record, kind, layout == "expanded")
+    mask = None
+    write_formats = None
+    if kind == "digital":
+        if isinstance(record, MultiRecord):
+            segmented = record
+            record = segmented.multi_to_single(
+                physical=False, return_res=resolution, expanded=expanded
+            )
+            record.convert_dtype(False, resolution, not expanded)
+            record._read_source = segmented._read_source
+            mask = _digital_missing_mask(record, expanded, segmented)
+            write_formats = _digital_write_formats(record, segmented)
+        else:
+            mask = _digital_missing_mask(record, expanded)
+    return _from_record(record, kind, expanded, mask=mask, write_formats=write_formats)
+
+
+def _digital_write_formats(record: Record, segmented: MultiRecord):
+    """Find a format per selected channel when loaded segments agree."""
+    seen = [set() for _ in range(record.n_sig)]
+    for segment, length in zip(segmented.segments, segmented.seg_len):
+        if segment is None or not length or segment.fmt is None:
+            continue
+        for channel in range(record.n_sig):
+            if segmented.layout == "fixed":
+                source_channel = channel
+            else:
+                name = record.sig_name[channel]
+                if name not in segment.sig_name:
+                    continue
+                source_channel = segment.sig_name.index(name)
+            if source_channel >= len(segment.fmt):
+                continue
+            fmt = segment.fmt[source_channel]
+            if fmt not in (None, "0"):
+                seen[channel].add(fmt)
+    return tuple(next(iter(formats)) if len(formats) == 1 else None for formats in seen)
+
+
+def _digital_missing_mask(record: Record, expanded: bool, segmented=None):
+    """Find digital gaps using each loaded segment's own storage format."""
+    field = "e_d_signal" if expanded else "d_signal"
+    values = getattr(record, field)
+    if segmented is None and not expanded and record.fmt:
+        formats = set(record.fmt)
+        if len(formats) == 1:
+            fmt = formats.pop()
+            marker = _signal._digi_nan(fmt) if fmt is not None else None
+            if marker is None:
+                return None
+            missing = values == marker
+            return missing if np.any(missing) else None
+    if expanded:
+        mask = None
+
+        def mark(channel, start, stop, missing):
+            nonlocal mask
+            if not np.any(missing):
+                return
+            if mask is None:
+                mask = [np.zeros(len(array), dtype=bool) for array in values]
+            mask[channel][start:stop] = missing
+
+    else:
+        mask = None
+
+        def mark(channel, start, stop, missing):
+            nonlocal mask
+            if not np.any(missing):
+                return
+            if mask is None:
+                mask = np.zeros(values.shape, dtype=bool)
+            mask[start:stop, channel] = missing
+
+    if segmented is None:
+        segments = [(record, 0, record.sig_len)]
+    else:
+        segments = []
+        start = 0
+        for segment, length in zip(segmented.segments, segmented.seg_len):
+            stop = start + length
+            if length:
+                segments.append((segment, start, stop))
+            start = stop
+
+    for segment, first, last in segments:
+        for channel in range(record.n_sig):
+            factor = (
+                record.samps_per_frame[channel]
+                if expanded and record.samps_per_frame is not None
+                else 1
+            )
+            factor = 1 if factor is None else factor
+            start, stop = first * factor, last * factor
+            if segment is None:
+                mark(channel, start, stop, True)
+                continue
+            if segmented is None or segmented.layout == "fixed":
+                source_channel = channel
+            else:
+                name = record.sig_name[channel]
+                if name not in segment.sig_name:
+                    mark(channel, start, stop, True)
+                    continue
+                source_channel = segment.sig_name.index(name)
+            source_values = getattr(segment, field)
+            if source_values is None:
+                mark(channel, start, stop, True)
+                continue
+            source = (
+                source_values[source_channel]
+                if expanded
+                else source_values[:, source_channel]
+            )
+            fmt = segment.fmt[source_channel]
+            marker = (
+                np.iinfo(source.dtype).min if fmt is None else _signal._digi_nan(fmt)
+            )
+            if marker is not None:
+                mark(channel, start, stop, source == marker)
+    return mask
 
 
 def _rdrecord(

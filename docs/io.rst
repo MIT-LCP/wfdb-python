@@ -437,6 +437,30 @@ view, not necessarily the whole source header.
 The expanded arrays on a mutable ``Record`` are lists; ``read_signals`` returns
 a tuple of arrays within ``ExpandedSignals``.
 
+Physical values use ``NaN`` for missing samples. Digital ``read_signals``
+values are NumPy masked arrays: one 2D array for uniform layout, or one 1D
+array per channel for expanded layout. A missing sample has a true mask entry;
+the underlying integer at that position is not a valid sample. With no gaps,
+``values.mask is np.ma.nomask``. Assigning a value to a masked position clears
+its mask. Legacy ``read_record`` and ``rdrecord`` still return integer marker
+values in their digital arrays.
+
+.. code-block:: python
+
+    import numpy as np
+    import wfdb
+
+    read = wfdb.read_signals("sample-data/100", layout="uniform", kind="digital")
+    values = read.signals.values
+    missing = np.ma.getmaskarray(values)
+    valid = values.compressed()
+
+Use ``np.ma.getmaskarray(values)`` to find gaps rather than comparing values
+with a format-specific marker such as ``-32768``. ``np.asarray(values)`` and
+``values.data`` discard the mask; many SciPy functions do the same. Handle
+gaps explicitly before filtering or converting to a plain array. For
+expanded data, inspect each channel's mask separately.
+
 The result shape depends on ``layout``, not the number of selected channels.
 Even with one channel, expanded values remain a tuple containing one 1D array,
 and uniform values remain a 2D array with one column. To obtain a single
@@ -534,7 +558,8 @@ not need the original padding. The source ``SignalRead`` is unchanged.
 The round-trip promise is about the logical data. A digital read written in
 the same format retains its sample values. Physical values are subject to
 encoding precision, and a format change may recode digital missing-value
-markers. Frame count, channel names, sample frequency, and starting date and
+markers while preserving their masked positions. Frame count, channel names,
+sample frequency, and starting date and
 time come from the selected view. Missing or incompatible channel metadata
 may be normalized by the existing writer. The writer does not promise the
 same file bytes or source file layout. Flattened multi-segment data becomes
@@ -547,6 +572,14 @@ The supported writable signal formats are those of ``Record.wrsamp``: 80,
 212, 16, 24, 32, 508, 516, and 524. Other formats and invalid channel
 groupings fail through the existing writer. Writing copies the signal arrays,
 so it can use substantial memory for a large record.
+
+For digital writes, the writer infers each selected channel's target format
+only when its loaded source segments agree. Pass ``formats="16"`` for all
+channels or ``formats=["16", "212"]`` to choose per channel when source
+formats differ or a channel is absent from the loaded segments. An unmasked
+value equal to the target format's missing marker, or outside its valid range,
+raises an error before any file is created. Filling a masked sample before
+writing makes it a valid value.
 
 .. code-block:: python
 
