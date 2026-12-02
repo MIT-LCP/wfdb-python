@@ -31,8 +31,10 @@ def test_selected_variable_layout_distinguishes_layout_gap_and_data():
     """Offsets in both result forms refer to the returned frame selection."""
     header = wfdb.read_header(VARIABLE)
     bundle = wfdb.read_multi_segment_headers(VARIABLE)
-    multi = wfdb.read_record(VARIABLE, start=25735, stop=25750, combine_segments=False)
-    combined = wfdb.read_record(VARIABLE, start=25735, stop=25750)
+    multi = wfdb.read_record(
+        VARIABLE, layout="uniform", start=25735, stop=25750, combine_segments=False
+    )
+    combined = wfdb.read_record(VARIABLE, layout="uniform", start=25735, stop=25750)
 
     assert [(ref.name, ref.n_frames) for ref in header.segments[:3]] == [
         ("3234460_layout", 0),
@@ -69,8 +71,10 @@ def test_fixed_layout_descriptors_relate_source_and_selected_frames():
     path = "sample-data/multi-segment/041s/041s"
     header = wfdb.read_header(path)
     bundle = wfdb.read_multi_segment_headers(path)
-    preserved = wfdb.read_record(path, start=900, stop=1100, combine_segments=False)
-    combined = wfdb.read_record(path, start=900, stop=1100)
+    preserved = wfdb.read_record(
+        path, layout="uniform", start=900, stop=1100, combine_segments=False
+    )
+    combined = wfdb.read_record(path, layout="uniform", start=900, stop=1100)
     signals = wfdb.read_signals(path, start=900, stop=1100, layout="uniform")
 
     assert [(ref.name, ref.n_frames) for ref in header.segments] == [
@@ -102,6 +106,7 @@ def test_unloaded_data_segment_is_not_called_a_gap():
     """A missing selected channel can leave a data segment's Record absent."""
     multi = wfdb.read_record(
         VARIABLE,
+        layout="uniform",
         start=25740,
         stop=25750,
         channel_names=["ABP"],

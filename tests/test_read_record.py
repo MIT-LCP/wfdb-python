@@ -8,10 +8,10 @@ import wfdb
 from wfdb.io import record as record_module
 
 
-def test_default_and_selected_read_match_rdrecord():
-    """The new reader keeps the legacy default and selection semantics."""
+def test_uniform_selected_read_matches_rdrecord():
+    """An explicit uniform layout retains the legacy selection semantics."""
     path = "sample-data/100"
-    actual = wfdb.read_record(path, start=10, stop=20, channels=[1])
+    actual = wfdb.read_record(path, layout="uniform", start=10, stop=20, channels=[1])
     expected = wfdb.rdrecord(path, sampfrom=10, sampto=20, channels=[1])
 
     assert isinstance(actual, wfdb.Record)
@@ -19,6 +19,12 @@ def test_default_and_selected_read_match_rdrecord():
     assert actual.sig_name == ["V5"]
     np.testing.assert_array_equal(actual.p_signal, expected.p_signal)
     assert actual.metadata == expected.metadata
+
+
+def test_read_record_requires_layout():
+    """A caller must choose whether multi-frequency samples are smoothed."""
+    with pytest.raises(TypeError, match="required keyword-only argument: 'layout'"):
+        wfdb.read_record("sample-data/100")
 
 
 @pytest.mark.parametrize("reader", [wfdb.read_record, wfdb.read_signals])
@@ -100,6 +106,7 @@ def test_multi_segment_return_type_and_selection(combine_segments):
     path = "sample-data/multi-segment/041s/041s"
     actual = wfdb.read_record(
         path,
+        layout="uniform",
         start=900,
         stop=1100,
         kind="digital",
@@ -132,7 +139,7 @@ def test_local_archive_path(tmp_path):
 
     archive = tmp_path / "100.wfdb"
     create_archive(["sample-data/100.hea", "sample-data/100.dat"], archive)
-    actual = wfdb.read_record(archive, stop=10)
+    actual = wfdb.read_record(archive, layout="uniform", stop=10)
     expected = wfdb.rdrecord("sample-data/100", sampto=10)
 
     np.testing.assert_array_equal(actual.p_signal, expected.p_signal)
@@ -141,18 +148,20 @@ def test_local_archive_path(tmp_path):
 @pytest.mark.parametrize("reader", [wfdb.read_record, wfdb.read_signals])
 def test_header_filename_is_accepted(reader):
     """New readers accept a header filename as well as a record stem."""
-    extra = {"layout": "uniform"} if reader is wfdb.read_signals else {}
+    extra = {"layout": "uniform"}
     actual = reader("sample-data/100.hea", stop=3, **extra)
     expected = reader("sample-data/100", stop=3, **extra)
-    values = actual.signals.values if extra else actual.p_signal
-    expected_values = expected.signals.values if extra else expected.p_signal
+    values = actual.signals.values if reader is wfdb.read_signals else actual.p_signal
+    expected_values = (
+        expected.signals.values if reader is wfdb.read_signals else expected.p_signal
+    )
     np.testing.assert_array_equal(values, expected_values)
 
 
 @pytest.mark.parametrize("reader", [wfdb.read_record, wfdb.read_signals])
 def test_conflicting_channel_selectors_fail(reader):
     """Named selection must not silently discard index selection."""
-    extra = {"layout": "uniform"} if reader is wfdb.read_signals else {}
+    extra = {"layout": "uniform"}
     with pytest.raises(ValueError, match="channels and channel_names"):
         reader("sample-data/100", channels=[0], channel_names=["V5"], **extra)
 
@@ -172,7 +181,7 @@ def test_conflicting_channel_selectors_fail(reader):
 )
 def test_unknown_channel_names_are_explicit(reader, path, present, missing):
     """A typo fails before samples are read unless skipping is requested."""
-    extra = {"layout": "uniform"} if reader is wfdb.read_signals else {}
+    extra = {"layout": "uniform"}
     with pytest.raises(ValueError, match=f"Unknown channel name.*{missing}"):
         reader(path, channel_names=[present, missing], stop=5, **extra)
 
@@ -185,7 +194,7 @@ def test_unknown_channel_names_are_explicit(reader, path, present, missing):
     )
     names = (
         [signal.name for signal in selected.metadata.signals]
-        if extra
+        if reader is wfdb.read_signals
         else selected.sig_name
     )
     assert names == [present]
@@ -195,6 +204,7 @@ def test_layout_channel_absent_from_window_is_still_valid():
     """Strict names use the layout header, not selected segment contents."""
     record = wfdb.read_record(
         "sample-data/multi-segment/p000878/p000878-2137-10-26-16-57",
+        layout="uniform",
         channel_names=["V"],
         stop=10,
     )
@@ -205,15 +215,15 @@ def test_unknown_name_fails_before_signal_file_is_opened(tmp_path):
     """A missing data file cannot hide an unknown channel-name error."""
     (tmp_path / "r.hea").write_text("r 1 100 2\nmissing.dat 16 200/mV 16 0 0 0 0 I\n")
     with pytest.raises(ValueError, match="Unknown channel name.*II"):
-        wfdb.read_record(tmp_path / "r", channel_names=["II"])
+        wfdb.read_record(tmp_path / "r", layout="uniform", channel_names=["II"])
 
 
 def test_missing_channel_policy_is_validated_before_reading():
     """An invalid policy or name list fails without opening the source."""
     with pytest.raises(ValueError, match="missing_channels"):
-        wfdb.read_record("missing", missing_channels="maybe")
+        wfdb.read_record("missing", layout="uniform", missing_channels="maybe")
     with pytest.raises(TypeError, match="channel_names"):
-        wfdb.read_record("missing", channel_names="MLII")
+        wfdb.read_record("missing", layout="uniform", channel_names="MLII")
 
 
 @pytest.mark.parametrize("reader", [wfdb.read_record, wfdb.read_signals])
@@ -231,7 +241,7 @@ def test_missing_channel_policy_is_validated_before_reading():
 )
 def test_invalid_channel_selection_has_clear_error(reader, selection, message):
     """Bad selectors fail before reaching the legacy reader internals."""
-    extra = {"layout": "uniform"} if reader is wfdb.read_signals else {}
+    extra = {"layout": "uniform"}
     with pytest.raises((TypeError, ValueError), match=message):
         reader("sample-data/100", **selection, **extra)
 
@@ -239,7 +249,7 @@ def test_invalid_channel_selection_has_clear_error(reader, selection, message):
 @pytest.mark.parametrize("reader", [wfdb.read_record, wfdb.read_signals])
 def test_data_filename_suggests_record_stem(reader):
     """A .dat filename has a useful error before a .dat.hea lookup."""
-    extra = {"layout": "uniform"} if reader is wfdb.read_signals else {}
+    extra = {"layout": "uniform"}
     with pytest.raises(ValueError, match="record stem or .hea file"):
         reader("sample-data/100.dat", **extra)
 
@@ -247,7 +257,7 @@ def test_data_filename_suggests_record_stem(reader):
 @pytest.mark.parametrize("reader", [wfdb.read_record, wfdb.read_signals])
 def test_ignoring_all_missing_names_reports_empty_selection(reader):
     """An optional channel policy cannot silently return no channels."""
-    extra = {"layout": "uniform"} if reader is wfdb.read_signals else {}
+    extra = {"layout": "uniform"}
     with pytest.raises(ValueError, match="None of the requested channel names"):
         reader(
             "sample-data/100",
@@ -269,7 +279,7 @@ def test_legacy_reader_still_skips_unknown_names():
 @pytest.mark.parametrize("reader", [wfdb.read_record, wfdb.read_signals])
 def test_warn_empty_is_removed_from_new_readers(reader):
     """The unsupported keyword has the usual Python signature error."""
-    extra = {"layout": "uniform"} if reader is wfdb.read_signals else {}
+    extra = {"layout": "uniform"}
     with pytest.raises(TypeError, match="unexpected keyword argument 'warn_empty'"):
         reader("sample-data/100", stop=2, warn_empty=False, **extra)
 
@@ -285,11 +295,11 @@ def test_warn_empty_is_removed_from_new_readers(reader):
 )
 def test_channel_selection_accepts_sequences_and_numpy_arrays(reader, selection):
     """Modern readers accept common array-like channel selectors."""
-    extra = {"layout": "uniform"} if reader is wfdb.read_signals else {}
+    extra = {"layout": "uniform"}
     selected = reader("sample-data/100", stop=2, **selection, **extra)
     names = (
         [signal.name for signal in selected.metadata.signals]
-        if extra
+        if reader is wfdb.read_signals
         else selected.sig_name
     )
     assert names == ["MLII", "V5"]
@@ -308,12 +318,12 @@ def test_memory_uri_source(tmp_path):
         write_dir=directory,
     )
     path = f"{directory}/copy"
-    actual = wfdb.read_record(path)
+    actual = wfdb.read_record(path, layout="uniform")
     expected = wfdb.rdrecord(path)
 
     np.testing.assert_array_equal(actual.p_signal, expected.p_signal)
     with pytest.raises(TypeError, match="unexpected keyword argument 'pn_dir'"):
-        wfdb.read_record(path, pn_dir="mitdb")
+        wfdb.read_record(path, layout="uniform", pn_dir="mitdb")
     fsspec.filesystem("memory").rm(directory, recursive=True)
 
 
@@ -329,13 +339,13 @@ def test_memory_uri_source(tmp_path):
 def test_invalid_representation_options_fail_early(options, message):
     """Invalid new options fail before the source is opened."""
     with pytest.raises(ValueError, match=message):
-        wfdb.read_record("missing", **options)
+        wfdb.read_record("missing", **({"layout": "uniform"} | options))
 
 
 @pytest.mark.parametrize(
     ("reader", "extra"),
     [
-        (wfdb.read_record, {}),
+        (wfdb.read_record, {"layout": "uniform"}),
         (wfdb.read_signals, {"layout": "uniform"}),
     ],
 )
@@ -399,6 +409,6 @@ def test_all_arguments_forward_to_reader(monkeypatch):
         )
     ]
 
-    wfdb.read_record("100", channels=[0], start=1, stop=3)
+    wfdb.read_record("100", layout="uniform", channels=[0], start=1, stop=3)
     assert calls[-1][1]["channels"] == [0]
     assert calls[-1][1]["channel_names"] is None

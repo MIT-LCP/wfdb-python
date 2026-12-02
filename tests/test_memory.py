@@ -48,7 +48,7 @@ def test_read_remote_archive(memory_fs, tmp_path):
 
     signals = wfdb.read_signals(uri, start=100, stop=200, layout="uniform")
     np.testing.assert_array_equal(signals.signals.values, expected.p_signal)
-    modern_record = wfdb.read_record(uri, start=100, stop=200)
+    modern_record = wfdb.read_record(uri, layout="uniform", start=100, stop=200)
     np.testing.assert_array_equal(modern_record.p_signal, expected.p_signal)
 
     annotation = wfdb.read_annotations(uri, annotator="atr", stop=1000)
@@ -110,10 +110,10 @@ def test_read_http_archive_with_ranges(tmp_path):
         {remote_path: archive_path.read_bytes()}, allow_gzip=False
     ) as server:
         uri = server.url(remote_path)
-        record = wfdb.read_record(uri, start=100, stop=200)
+        record = wfdb.read_record(uri, layout="uniform", start=100, stop=200)
         assert wfdb.read_header(uri).record_name == "100"
 
-    expected = wfdb.read_record(archive_path, start=100, stop=200)
+    expected = wfdb.read_record(archive_path, layout="uniform", start=100, stop=200)
     np.testing.assert_array_equal(record.p_signal, expected.p_signal)
     assert server.ranges
     assert all(request is not None for request in server.ranges)
@@ -131,7 +131,7 @@ def test_http_archive_requires_ranges(tmp_path):
         allow_range=False,
     ) as server:
         with pytest.raises(ValueError, match="range requests"):
-            wfdb.read_record(server.url("100.wfdb"), stop=100)
+            wfdb.read_record(server.url("100.wfdb"), layout="uniform", stop=100)
 
 
 def test_read_remote_multi_segment_archive(memory_fs, tmp_path):
@@ -142,8 +142,8 @@ def test_read_remote_multi_segment_archive(memory_fs, tmp_path):
     memory_fs.pipe("/wfdb-test/v102s.wfdb", archive_path.read_bytes())
     uri = "memory://wfdb-test/v102s.wfdb"
 
-    expected = wfdb.read_record(archive_path, stop=100)
-    result = wfdb.read_record(uri, stop=100)
+    expected = wfdb.read_record(archive_path, layout="uniform", stop=100)
+    result = wfdb.read_record(uri, layout="uniform", stop=100)
     np.testing.assert_array_equal(result.p_signal, expected.p_signal)
     headers = wfdb.read_multi_segment_headers(uri)
     assert headers.main_header.record_name == "v102s"

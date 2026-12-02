@@ -8,7 +8,9 @@ from wfdb.io import _header
 
 def test_current_channel_view_reflects_in_place_edits():
     """A later view sees a list edit without retaining an earlier copy."""
-    record = wfdb.read_record("sample-data/100skew", stop=8, kind="digital")
+    record = wfdb.read_record(
+        "sample-data/100skew", layout="uniform", stop=8, kind="digital"
+    )
     before = _header._capture_signal_fields(record, _header.SIGNAL_SPECS.index)
 
     record.sig_name[0] = "edited"
@@ -21,7 +23,9 @@ def test_current_channel_view_reflects_in_place_edits():
 
 def test_current_channel_view_rejects_misaligned_fields():
     """A channel view cannot silently drop a shortened parallel field."""
-    record = wfdb.read_record("sample-data/100", stop=8, kind="digital")
+    record = wfdb.read_record(
+        "sample-data/100", layout="uniform", stop=8, kind="digital"
+    )
     record.sig_name = record.sig_name[:1]
 
     with pytest.raises(ValueError, match="sig_name must have 2 channel entries"):
@@ -31,7 +35,7 @@ def test_current_channel_view_rejects_misaligned_fields():
 def test_selection_keeps_shared_file_and_skew_with_each_channel():
     """Reordering channels carries their file references and skew together."""
     selected = wfdb.read_record(
-        "sample-data/100skew", stop=8, channels=[1, 0], kind="digital"
+        "sample-data/100skew", layout="uniform", stop=8, channels=[1, 0], kind="digital"
     )
 
     assert selected.sig_name == ["V5", "MLII"]
@@ -59,6 +63,7 @@ def test_variable_layout_selection_projects_layout_header_channels():
     """The selected layout segment retains aligned null-signal fields."""
     selected = wfdb.read_record(
         "sample-data/multi-segment/p000878/p000878-2137-10-26-16-57",
+        layout="uniform",
         stop=100,
         channels=[1, 0],
         kind="digital",

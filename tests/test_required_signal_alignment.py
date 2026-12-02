@@ -55,7 +55,11 @@ def test_unskewed_values_do_not_need_choice(tmp_path, writer):
         )
     else:
         source = wfdb.read_record(
-            "sample-data/100skew", stop=20, channels=[0], kind="digital"
+            "sample-data/100skew",
+            layout="uniform",
+            stop=20,
+            channels=[0],
+            kind="digital",
         )
     _write(writer, source, tmp_path / "copy")
     _write(writer, source, tmp_path / "explicit", "raw")
@@ -73,13 +77,16 @@ def test_raw_full_read_retains_skew(tmp_path, writer):
         )
     else:
         source = wfdb.read_record(
-            "sample-data/100skew", kind="digital", signal_alignment="raw"
+            "sample-data/100skew",
+            layout="uniform",
+            kind="digital",
+            signal_alignment="raw",
         )
     path = tmp_path / "copy"
     _write(writer, source, path, "raw")
     assert wfdb.read_header(path).signals[1].skew == 3
-    expected = wfdb.read_record("sample-data/100skew", kind="digital")
-    actual = wfdb.read_record(path, kind="digital")
+    expected = wfdb.read_record("sample-data/100skew", layout="uniform", kind="digital")
+    actual = wfdb.read_record(path, layout="uniform", kind="digital")
     np.testing.assert_array_equal(actual.d_signal, expected.d_signal)
 
 
@@ -104,7 +111,9 @@ def test_signal_read_in_place_replacement_requires_choice(tmp_path):
 @pytest.mark.parametrize("copy_mode", ["copy", "deepcopy", "pickle"])
 def test_copied_skewed_records_still_require_choice(tmp_path, copy_mode):
     """Copying an aligned read cannot erase the explicit write contract."""
-    source = wfdb.read_record("sample-data/100skew", stop=20, kind="digital")
+    source = wfdb.read_record(
+        "sample-data/100skew", layout="uniform", stop=20, kind="digital"
+    )
     copied = {
         "copy": lambda: copy.copy(source),
         "deepcopy": lambda: copy.deepcopy(source),

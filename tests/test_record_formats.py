@@ -69,7 +69,7 @@ def test_formats_alias_survives_copy_and_pickle():
 
 
 def test_selected_read_and_write_use_formats_alias(tmp_path):
-    record = wfdb.read_record("sample-data/100", stop=4, channels=[1])
+    record = wfdb.read_record("sample-data/100", layout="uniform", stop=4, channels=[1])
     assert record.formats == record.fmt == ["212"]
     assert record.source_header.signals[1].format == "212"
 
@@ -81,7 +81,10 @@ def test_selected_read_and_write_use_formats_alias(tmp_path):
 
 def test_multirecord_has_no_top_level_formats():
     multi = wfdb.read_record(
-        "sample-data/multi-segment/041s/041s", stop=10, combine_segments=False
+        "sample-data/multi-segment/041s/041s",
+        layout="uniform",
+        stop=10,
+        combine_segments=False,
     )
     assert not hasattr(multi, "formats")
     assert multi.segments[0].formats is multi.segments[0].fmt

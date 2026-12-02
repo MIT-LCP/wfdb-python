@@ -439,10 +439,12 @@ def test_explicit_http_record_path_reads_files_from_one_server():
     }
     with DummyHTTPServer(files, allow_gzip=False) as server:
         stem = server.url("db/100")
-        record = wfdb.read_record(stem, stop=4, kind="digital")
+        record = wfdb.read_record(stem, layout="uniform", stop=4, kind="digital")
         annotation = wfdb.read_annotations(stem + ".atr", stop=100)
 
-    local = wfdb.read_record("sample-data/100", stop=4, kind="digital")
+    local = wfdb.read_record(
+        "sample-data/100", layout="uniform", stop=4, kind="digital"
+    )
     np.testing.assert_array_equal(record.digital_signals, local.digital_signals)
     assert annotation.sample_indices.size > 0
     assert any(value is not None for value in server.ranges)
@@ -457,13 +459,18 @@ def test_explicit_http_record_path_uses_uncompressed_byte_ranges():
     with DummyHTTPServer(files, allow_gzip=True) as server:
         record = wfdb.read_record(
             server.url("db/100-no-len"),
+            layout="uniform",
             start=649990,
             stop=650000,
             kind="digital",
         )
 
     expected = wfdb.read_record(
-        "sample-data/100-no-len", start=649990, stop=650000, kind="digital"
+        "sample-data/100-no-len",
+        layout="uniform",
+        start=649990,
+        stop=650000,
+        kind="digital",
     )
     np.testing.assert_array_equal(record.digital_signals, expected.digital_signals)
     assert any(value is not None for value in server.ranges)

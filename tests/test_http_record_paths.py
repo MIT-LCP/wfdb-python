@@ -26,10 +26,12 @@ def test_explicit_http_paths_read_record_and_annotation(monkeypatch, scheme):
     monkeypatch.setattr(fsspec, "open", open_mirror)
 
     header = wfdb.read_header(base + "/100")
-    record = wfdb.read_record(base + "/100", stop=4, kind="digital")
+    record = wfdb.read_record(base + "/100", layout="uniform", stop=4, kind="digital")
     signal_read = wfdb.read_signals(base + "/100", stop=4, layout="uniform")
     annotation = wfdb.read_annotations(base + "/100.atr", stop=100)
-    local = wfdb.read_record("sample-data/100", stop=4, kind="digital")
+    local = wfdb.read_record(
+        "sample-data/100", layout="uniform", stop=4, kind="digital"
+    )
 
     assert header.record_name == "100"
     np.testing.assert_array_equal(record.digital_signals, local.digital_signals)

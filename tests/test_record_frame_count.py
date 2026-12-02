@@ -89,8 +89,10 @@ def test_frame_count_on_header_only_and_segmented_reads():
     assert header.p_signal is None
 
     path = "sample-data/multi-segment/041s/041s"
-    multi = wfdb.read_record(path, start=900, stop=1100, combine_segments=False)
-    combined = wfdb.read_record(path, start=900, stop=1100)
+    multi = wfdb.read_record(
+        path, layout="uniform", start=900, stop=1100, combine_segments=False
+    )
+    combined = wfdb.read_record(path, layout="uniform", start=900, stop=1100)
     assert multi.n_frames == combined.n_frames == 200
     assert multi.n_frames == sum(multi.seg_len)
     assert combined.metadata.n_frames == 200
@@ -98,7 +100,7 @@ def test_frame_count_on_header_only_and_segmented_reads():
 
 def test_record_writer_uses_frame_count_alias(tmp_path):
     """An edited frame count cannot silently produce an inconsistent header."""
-    record = wfdb.read_record("sample-data/100", stop=4)
+    record = wfdb.read_record("sample-data/100", layout="uniform", stop=4)
     record.n_frames = 5
 
     with pytest.raises(ValueError):
@@ -123,7 +125,7 @@ def test_expanded_writer_checks_each_channel_length(tmp_path):
 
 def test_writer_infers_unset_frame_count_on_copy(tmp_path):
     """An absent declaration is filled from the selected values on output."""
-    record = wfdb.read_record("sample-data/100", stop=4)
+    record = wfdb.read_record("sample-data/100", layout="uniform", stop=4)
     record.n_frames = None
 
     record.write(tmp_path / "copy")
@@ -135,7 +137,10 @@ def test_writer_infers_unset_frame_count_on_copy(tmp_path):
 def test_multi_record_writer_uses_frame_count_alias(tmp_path):
     """The master frame count must match the total segment lengths."""
     record = wfdb.read_record(
-        "sample-data/multi-segment/041s/041s", stop=10, combine_segments=False
+        "sample-data/multi-segment/041s/041s",
+        layout="uniform",
+        stop=10,
+        combine_segments=False,
     )
     record.n_frames = 11
 

@@ -10,7 +10,9 @@ from wfdb.io import _header
 
 def test_write_uses_current_in_place_channel_edits(tmp_path):
     """Each write sees the current legacy channel fields without cached state."""
-    source = wfdb.read_record("sample-data/100", stop=4, kind="digital")
+    source = wfdb.read_record(
+        "sample-data/100", layout="uniform", stop=4, kind="digital"
+    )
     source.signal_names[0] = "Edited"
     first = tmp_path / "first"
     source.write(first)
@@ -25,14 +27,16 @@ def test_write_uses_current_in_place_channel_edits(tmp_path):
 
 def test_write_accepts_numpy_and_tuple_channel_fields(tmp_path):
     """The write boundary accepts aligned sequences and keeps the source type."""
-    source = wfdb.read_record("sample-data/100", stop=4, kind="digital")
+    source = wfdb.read_record(
+        "sample-data/100", layout="uniform", stop=4, kind="digital"
+    )
     source.adc_gain = np.array(source.adc_gain)
     source.sig_name = tuple(source.sig_name)
 
     path = tmp_path / "copy"
     source.write(path)
 
-    result = wfdb.read_record(path, kind="digital")
+    result = wfdb.read_record(path, layout="uniform", kind="digital")
     np.testing.assert_array_equal(result.d_signal, source.d_signal)
     np.testing.assert_array_equal(result.adc_gain, source.adc_gain)
     assert result.sig_name == list(source.sig_name)
@@ -66,7 +70,9 @@ def test_expanded_write_uses_default_one_sample_per_frame(tmp_path):
 
 def test_digital_round_trip_renames_files_and_preserves_source(tmp_path):
     """A selected digital read writes under the destination stem."""
-    source = wfdb.read_record("sample-data/100", stop=100, kind="digital")
+    source = wfdb.read_record(
+        "sample-data/100", layout="uniform", stop=100, kind="digital"
+    )
     old_files = source.file_name.copy()
     old_checksum = source.checksum.copy()
     old_values = source.d_signal.copy()
@@ -74,7 +80,7 @@ def test_digital_round_trip_renames_files_and_preserves_source(tmp_path):
 
     assert wfdb.write_record(path, source) is None
 
-    result = wfdb.read_record(path, kind="digital")
+    result = wfdb.read_record(path, layout="uniform", kind="digital")
     np.testing.assert_array_equal(result.d_signal, old_values)
     assert result.file_name == ["copy.dat", "copy.dat"]
     assert result.sig_name == source.sig_name
@@ -87,7 +93,9 @@ def test_digital_round_trip_renames_files_and_preserves_source(tmp_path):
 
 def test_record_write_method_selects_loaded_form(tmp_path):
     """The method accepts a destination and writes the requested signal form."""
-    source = wfdb.read_record("sample-data/100", stop=10, kind="digital")
+    source = wfdb.read_record(
+        "sample-data/100", layout="uniform", stop=10, kind="digital"
+    )
     source.p_signal = source.dac()
     path = tmp_path / "copy"
 
@@ -95,7 +103,7 @@ def test_record_write_method_selects_loaded_form(tmp_path):
         source.write(path)
     assert source.write(path, kind="digital") is None
 
-    result = wfdb.read_record(path, kind="digital")
+    result = wfdb.read_record(path, layout="uniform", kind="digital")
     np.testing.assert_array_equal(result.d_signal, source.d_signal)
     assert source.record_name == "100"
     assert source.file_name == ["100.dat", "100.dat"]
@@ -103,10 +111,10 @@ def test_record_write_method_selects_loaded_form(tmp_path):
 
 def test_physical_round_trip(tmp_path):
     """A physical read can be written and read within its quantization."""
-    source = wfdb.read_record("sample-data/100", stop=100)
+    source = wfdb.read_record("sample-data/100", layout="uniform", stop=100)
     path = tmp_path / "copy"
     wfdb.write_record(path, source)
-    result = wfdb.read_record(path)
+    result = wfdb.read_record(path, layout="uniform")
     np.testing.assert_allclose(
         result.p_signal,
         source.p_signal,
@@ -129,7 +137,7 @@ def test_physical_record_built_in_code(tmp_path):
     )
     path = tmp_path / "x"
     wfdb.write_record(path, source)
-    result = wfdb.read_record(path)
+    result = wfdb.read_record(path, layout="uniform")
     np.testing.assert_allclose(result.p_signal, source.p_signal, atol=0.01, rtol=0)
     assert source.fmt is None
     assert source.adc_gain is None
@@ -153,18 +161,20 @@ def test_physical_record_with_calibration_gets_header_defaults(tmp_path):
     )
     path = tmp_path / "x"
     wfdb.write_record(path, source)
-    result = wfdb.read_record(path)
+    result = wfdb.read_record(path, layout="uniform")
     np.testing.assert_array_equal(result.p_signal, source.p_signal)
     assert source.block_size is None
 
 
 def test_source_byte_offset_is_not_written_to_new_file(tmp_path):
     """A copied signal file starts at byte zero regardless of its source offset."""
-    source = wfdb.read_record("sample-data/a103l", kind="digital", stop=100)
+    source = wfdb.read_record(
+        "sample-data/a103l", layout="uniform", kind="digital", stop=100
+    )
     assert source.byte_offset is not None
     path = tmp_path / "copy"
     wfdb.write_record(path, source)
-    result = wfdb.read_record(path, kind="digital")
+    result = wfdb.read_record(path, layout="uniform", kind="digital")
     np.testing.assert_array_equal(result.d_signal, source.d_signal)
     assert result.byte_offset is None or all(
         offset in (None, 0) for offset in result.byte_offset
@@ -195,18 +205,20 @@ def test_expanded_digital_round_trip_preserves_file_groups(tmp_path):
 
 def test_loaded_forms_need_an_unambiguous_selection(tmp_path):
     """The writer does not silently choose among loaded signal arrays."""
-    source = wfdb.read_record("sample-data/100", stop=20, kind="digital")
+    source = wfdb.read_record(
+        "sample-data/100", layout="uniform", stop=20, kind="digital"
+    )
     source.p_signal = source.dac() + 0.1
     path = tmp_path / "copy"
     with pytest.raises(ValueError, match="Multiple signal forms"):
         wfdb.write_record(path, source)
 
     wfdb.write_record(path, source, kind="digital")
-    digital = wfdb.read_record(path, kind="digital").d_signal.copy()
+    digital = wfdb.read_record(path, layout="uniform", kind="digital").d_signal.copy()
     np.testing.assert_array_equal(digital, source.d_signal)
 
     wfdb.write_record(path, source, kind="physical")
-    physical = wfdb.read_record(path, kind="digital").d_signal
+    physical = wfdb.read_record(path, layout="uniform", kind="digital").d_signal
     assert np.any(physical != digital)
     assert source.p_signal is not None
     np.testing.assert_array_equal(source.d_signal, digital)
@@ -218,7 +230,7 @@ def test_both_layouts_require_layout(tmp_path):
         "sample-data/mixedsignals", stop=10, kind="physical", layout="expanded"
     )
     source.p_signal = wfdb.read_record(
-        "sample-data/mixedsignals", stop=10, kind="physical"
+        "sample-data/mixedsignals", layout="uniform", stop=10, kind="physical"
     ).p_signal
     with pytest.raises(ValueError, match="Multiple signal forms"):
         wfdb.write_record(tmp_path / "copy", source, kind="physical")
@@ -228,6 +240,7 @@ def test_flattened_selection_writes_current_view(tmp_path):
     """A combined multi-segment selection is written as one Record."""
     source = wfdb.read_record(
         "sample-data/multi-segment/041s/041s",
+        layout="uniform",
         start=900,
         stop=1100,
         kind="digital",
@@ -235,7 +248,7 @@ def test_flattened_selection_writes_current_view(tmp_path):
     assert source.source_segments is not None
     path = tmp_path / "copy"
     wfdb.write_record(path, source)
-    result = wfdb.read_record(path, kind="digital")
+    result = wfdb.read_record(path, layout="uniform", kind="digital")
     assert type(result) is wfdb.Record
     np.testing.assert_array_equal(result.d_signal, source.d_signal)
     assert source.source_segments is not None
@@ -243,10 +256,12 @@ def test_flattened_selection_writes_current_view(tmp_path):
 
 def test_local_archive_round_trip(tmp_path):
     """The output path may select a local WFDB archive."""
-    source = wfdb.read_record("sample-data/100", stop=10, kind="digital")
+    source = wfdb.read_record(
+        "sample-data/100", layout="uniform", stop=10, kind="digital"
+    )
     path = tmp_path / "copy.wfdb"
     wfdb.write_record(path, source)
-    result = wfdb.read_record(path, kind="digital")
+    result = wfdb.read_record(path, layout="uniform", kind="digital")
     np.testing.assert_array_equal(result.d_signal, source.d_signal)
     assert not (tmp_path / "copy.hea").exists()
 
@@ -254,11 +269,13 @@ def test_local_archive_round_trip(tmp_path):
 @pytest.mark.parametrize("path", ["memory://write-record/copy", "memory://copy"])
 def test_memory_uri_round_trip(path):
     """A cloud record stem uses the existing staged writer."""
-    source = wfdb.read_record("sample-data/100", stop=10, kind="digital")
+    source = wfdb.read_record(
+        "sample-data/100", layout="uniform", stop=10, kind="digital"
+    )
     memory = fsspec.filesystem("memory")
     try:
         wfdb.write_record(path, source)
-        result = wfdb.read_record(path, kind="digital")
+        result = wfdb.read_record(path, layout="uniform", kind="digital")
         np.testing.assert_array_equal(result.d_signal, source.d_signal)
     finally:
         for suffix in (".hea", ".dat"):
@@ -268,9 +285,14 @@ def test_memory_uri_round_trip(path):
 
 def test_invalid_record_and_destinations(tmp_path):
     """Unsupported inputs fail before creating files."""
-    source = wfdb.read_record("sample-data/100", stop=10, kind="digital")
+    source = wfdb.read_record(
+        "sample-data/100", layout="uniform", stop=10, kind="digital"
+    )
     multi = wfdb.read_record(
-        "sample-data/multi-segment/041s/041s", combine_segments=False, kind="digital"
+        "sample-data/multi-segment/041s/041s",
+        layout="uniform",
+        combine_segments=False,
+        kind="digital",
     )
     with pytest.raises(TypeError, match="MultiRecord"):
         wfdb.write_record(tmp_path / "copy", multi)
@@ -287,7 +309,9 @@ def test_invalid_record_and_destinations(tmp_path):
 
 def test_missing_or_mismatched_values(tmp_path):
     """A header-only record or a mismatched request has no values to write."""
-    source = wfdb.read_record("sample-data/100", stop=10, kind="digital")
+    source = wfdb.read_record(
+        "sample-data/100", layout="uniform", stop=10, kind="digital"
+    )
     with pytest.raises(ValueError, match="No loaded signal values"):
         wfdb.write_record(tmp_path / "copy", source, kind="physical")
     source.d_signal = None
@@ -321,7 +345,7 @@ def test_write_rejects_stated_count_that_disagrees_with_values(
 
 def test_record_write_reports_sliced_signal_width(tmp_path):
     """An edited array gets a clear count error before conversion or files."""
-    source = wfdb.read_record("sample-data/100", stop=4)
+    source = wfdb.read_record("sample-data/100", layout="uniform", stop=4)
     source.p_signal = source.p_signal[:, :1]
     path = tmp_path / "copy"
 
@@ -335,7 +359,7 @@ def test_record_write_reports_sliced_signal_width(tmp_path):
 @pytest.mark.parametrize("field", ["signal_names", "fmt", "file_name"])
 def test_write_rejects_per_channel_field_length(tmp_path, field):
     """Header fields must align with the selected signal array."""
-    source = wfdb.read_record("sample-data/100", stop=4)
+    source = wfdb.read_record("sample-data/100", layout="uniform", stop=4)
     setattr(source, field, getattr(source, field)[:1])
     path = tmp_path / "copy"
     header_field = "sig_name" if field == "signal_names" else field
@@ -348,7 +372,7 @@ def test_write_rejects_per_channel_field_length(tmp_path, field):
 
 def test_write_lists_all_retained_field_mismatches(tmp_path):
     """A subset edit names every field that still needs a matching channel."""
-    source = wfdb.read_record("sample-data/100", stop=4)
+    source = wfdb.read_record("sample-data/100", layout="uniform", stop=4)
     source.p_signal = source.p_signal[:, :1]
     source.n_sig = 1
     for field in ("sig_name", "units", "fmt", "adc_gain", "baseline", "file_name"):
@@ -369,7 +393,9 @@ def test_write_lists_all_retained_field_mismatches(tmp_path):
 
 def test_write_ignores_fields_it_replaces(tmp_path):
     """Stale generated values do not block writing a valid selected view."""
-    source = wfdb.read_record("sample-data/100", stop=4, kind="digital")
+    source = wfdb.read_record(
+        "sample-data/100", layout="uniform", stop=4, kind="digital"
+    )
     source.byte_offset = [0]
     source.init_value = [0]
     source.checksum = [0]
@@ -387,7 +413,7 @@ def test_write_ignores_fields_it_replaces(tmp_path):
 
 def test_write_ignores_skew_already_applied_on_read(tmp_path):
     """Aligned values do not need a source skew list in the output header."""
-    source = wfdb.read_record("sample-data/100skew", stop=4)
+    source = wfdb.read_record("sample-data/100skew", layout="uniform", stop=4)
     assert source.skew == source._applied_skew == [None, 3]
     source.p_signal = source.p_signal[:, :1]
     source.n_sig = 1
@@ -415,7 +441,9 @@ def test_write_ignores_skew_already_applied_on_read(tmp_path):
 
 def test_write_rejects_new_skew_on_aligned_values(tmp_path):
     """A changed skew must fail before producing an unreadable output."""
-    source = wfdb.read_record("sample-data/100skew", stop=12, kind="digital")
+    source = wfdb.read_record(
+        "sample-data/100skew", layout="uniform", stop=12, kind="digital"
+    )
     source.skew[0] = 1
     path = tmp_path / "copy"
 
@@ -429,7 +457,9 @@ def test_write_rejects_new_skew_on_aligned_values(tmp_path):
 
 def test_write_clears_retained_source_skew_on_aligned_values(tmp_path):
     """Clearing one channel's skew keeps the other channel aligned."""
-    source = wfdb.read_record("sample-data/100skew", stop=12, kind="digital")
+    source = wfdb.read_record(
+        "sample-data/100skew", layout="uniform", stop=12, kind="digital"
+    )
     expected = source.d_signal.copy()
     source.skew[0] = 0
     path = tmp_path / "copy"
@@ -441,7 +471,7 @@ def test_write_clears_retained_source_skew_on_aligned_values(tmp_path):
         None,
     ]
     np.testing.assert_array_equal(
-        wfdb.read_record(path, kind="digital").d_signal, expected
+        wfdb.read_record(path, layout="uniform", kind="digital").d_signal, expected
     )
     assert source.skew == [0, 3]
 
@@ -458,7 +488,9 @@ def _keep_one_channel_in_place(record, index):
 
 def test_write_accepts_manual_channel_removal_without_remaining_skew(tmp_path):
     """A cleared-skew subset can be written despite old provenance length."""
-    source = wfdb.read_record("sample-data/100skew", stop=12, kind="digital")
+    source = wfdb.read_record(
+        "sample-data/100skew", layout="uniform", stop=12, kind="digital"
+    )
     expected = source.d_signal[:, :1].copy()
     _keep_one_channel_in_place(source, 0)
     assert source.skew == [None]
@@ -469,13 +501,15 @@ def test_write_accepts_manual_channel_removal_without_remaining_skew(tmp_path):
 
     assert wfdb.read_header(path).signals[0].skew is None
     np.testing.assert_array_equal(
-        wfdb.read_record(path, kind="digital").d_signal, expected
+        wfdb.read_record(path, layout="uniform", kind="digital").d_signal, expected
     )
 
 
 def test_write_rejects_unmapped_skew_after_manual_channel_removal(tmp_path):
     """A nonzero skew needs a known mapping to the applied source channels."""
-    source = wfdb.read_record("sample-data/100skew", stop=12, kind="digital")
+    source = wfdb.read_record(
+        "sample-data/100skew", layout="uniform", stop=12, kind="digital"
+    )
     _keep_one_channel_in_place(source, 1)
     assert source.skew == [3]
     path = tmp_path / "copy"
@@ -490,7 +524,7 @@ def test_write_rejects_unmapped_skew_after_manual_channel_removal(tmp_path):
 def test_ignored_skew_accepts_manual_channel_subset(tmp_path, writer):
     """A retained source skew follows a manually selected raw channel."""
     source = wfdb.read_record(
-        "sample-data/100skew", kind="digital", signal_alignment="raw"
+        "sample-data/100skew", layout="uniform", kind="digital", signal_alignment="raw"
     )
     _keep_one_channel_in_place(source, 1)
     source.record_name = "copy"
@@ -502,7 +536,9 @@ def test_ignored_skew_accepts_manual_channel_subset(tmp_path, writer):
         source.wrsamp(write_dir=str(tmp_path))
 
     assert wfdb.read_header(tmp_path / "copy").signals[0].skew == 3
-    assert wfdb.read_record(tmp_path / "copy", kind="digital").d_signal.shape == (
+    assert wfdb.read_record(
+        tmp_path / "copy", layout="uniform", kind="digital"
+    ).d_signal.shape == (
         source.sig_len,
         1,
     )
@@ -512,7 +548,11 @@ def test_ignored_skew_accepts_manual_channel_subset(tmp_path, writer):
 def test_ignored_skew_rejects_unmapped_channel_subset(tmp_path, writer):
     """An unmatched skew after channel removal gets selection guidance."""
     source = wfdb.read_record(
-        "sample-data/100skew", stop=200, kind="digital", signal_alignment="raw"
+        "sample-data/100skew",
+        layout="uniform",
+        stop=200,
+        kind="digital",
+        signal_alignment="raw",
     )
     _keep_one_channel_in_place(source, 1)
     source.skew = [4]
@@ -529,7 +569,7 @@ def test_ignored_skew_rejects_unmapped_channel_subset(tmp_path, writer):
 
 def test_write_rejects_non_integer_signal_count(tmp_path):
     """A count with the wrong type raises TypeError before writing."""
-    source = wfdb.read_record("sample-data/100", stop=4)
+    source = wfdb.read_record("sample-data/100", layout="uniform", stop=4)
     source.n_sig = "2"
     path = tmp_path / "copy"
     with pytest.raises(TypeError, match="n_sig must be an integer"):
@@ -539,20 +579,24 @@ def test_write_rejects_non_integer_signal_count(tmp_path):
 
 def test_write_validates_only_selected_signal_form(tmp_path):
     """Other loaded forms need not have the selected form's channel count."""
-    source = wfdb.read_record("sample-data/100", stop=4, kind="digital")
+    source = wfdb.read_record(
+        "sample-data/100", layout="uniform", stop=4, kind="digital"
+    )
     source.p_signal = source.dac()[:, :1]
 
     with pytest.raises(ValueError, match="p_signal channel count 1"):
         source.write(tmp_path / "physical", kind="physical")
 
     source.write(tmp_path / "digital", kind="digital")
-    written = wfdb.read_record(tmp_path / "digital", kind="digital")
+    written = wfdb.read_record(tmp_path / "digital", layout="uniform", kind="digital")
     np.testing.assert_array_equal(written.d_signal, source.d_signal)
 
 
 def test_write_can_infer_an_unset_signal_count(tmp_path):
     """An absent n_sig can still be filled from the selected values."""
-    source = wfdb.read_record("sample-data/100", stop=4, kind="digital")
+    source = wfdb.read_record(
+        "sample-data/100", layout="uniform", stop=4, kind="digital"
+    )
     source.n_sig = None
     source.file_name = None
     path = tmp_path / "copy"

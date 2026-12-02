@@ -15,7 +15,7 @@ SAMPLE = "sample-data/100"
 
 def legacy_calls(tmp_path):
     """Each legacy name, the name it points to, and a call that uses it."""
-    record = wfdb.read_record(SAMPLE, stop=10)
+    record = wfdb.read_record(SAMPLE, layout="uniform", stop=10)
     annotation = wfdb.read_annotations(SAMPLE + ".atr", stop=2000)
     return [
         ("rdrecord", "read_record", lambda: wfdb.rdrecord(SAMPLE, sampto=10)),
@@ -67,7 +67,7 @@ def test_newer_api_and_internal_legacy_calls_do_not_warn(tmp_path):
     """The package's own use of legacy implementations stays silent."""
     with warnings.catch_warnings():
         warnings.simplefilter("error", DeprecationWarning)
-        record = wfdb.read_record(SAMPLE, stop=10)
+        record = wfdb.read_record(SAMPLE, layout="uniform", stop=10)
         wfdb.read_signals(SAMPLE, layout="uniform", stop=10)
         wfdb.read_header(SAMPLE)
         annotation = wfdb.read_annotations(SAMPLE + ".atr", stop=2000)
@@ -81,13 +81,16 @@ def test_newer_api_and_internal_legacy_calls_do_not_warn(tmp_path):
         processing.bxb_record(SAMPLE, "atr", "qrs")
         processing.compare_annotations(np.array([10, 20]), np.array([11, 19]), 2)
         wfdb.read_record(
-            "sample-data/multi-segment/041s/041s", stop=10, combine_segments=False
+            "sample-data/multi-segment/041s/041s",
+            layout="uniform",
+            stop=10,
+            combine_segments=False,
         ).wrsamp(write_dir=tmp_path)
 
 
 def test_names_without_a_complete_replacement_do_not_warn(tmp_path):
     """rdheader and the module-level writers have no full replacement yet."""
-    record = wfdb.read_record(SAMPLE, stop=10)
+    record = wfdb.read_record(SAMPLE, layout="uniform", stop=10)
     annotation = wfdb.read_annotations(SAMPLE + ".atr", stop=2000)
     with warnings.catch_warnings():
         warnings.simplefilter("error", DeprecationWarning)

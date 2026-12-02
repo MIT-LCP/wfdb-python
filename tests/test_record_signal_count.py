@@ -79,7 +79,9 @@ def test_count_alias_survives_copy_and_pickle(record_type):
 
 def test_count_alias_describes_declared_view_not_array_shape():
     """Loaded forms and array edits do not implicitly change the count."""
-    record = wfdb.read_record("sample-data/100", stop=4, kind="digital")
+    record = wfdb.read_record(
+        "sample-data/100", layout="uniform", stop=4, kind="digital"
+    )
     record.p_signal = record.dac()
     assert record.n_signals == record.metadata.n_signals == 2
     assert record.metadata.loaded_forms == ("physical_uniform", "digital_uniform")
@@ -108,7 +110,7 @@ def test_count_alias_on_header_only_and_segmented_records():
 
 def test_writer_rejects_count_changed_through_alias(tmp_path):
     """The alias does not bypass write validation of loaded values."""
-    record = wfdb.read_record("sample-data/100", stop=4)
+    record = wfdb.read_record("sample-data/100", layout="uniform", stop=4)
     record.n_signals = 3
 
     with pytest.raises(ValueError, match="n_sig=3"):
@@ -132,7 +134,7 @@ def test_writer_rejects_count_changed_through_alias(tmp_path):
 )
 def test_multi_record_writer_rejects_master_count_mismatch(tmp_path, path, expected):
     """A master header cannot declare more channels than its layout defines."""
-    record = wfdb.read_record(path, stop=10, combine_segments=False)
+    record = wfdb.read_record(path, layout="uniform", stop=10, combine_segments=False)
     record.n_signals += 1
 
     with pytest.raises(ValueError, match=expected) as error:
