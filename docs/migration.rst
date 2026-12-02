@@ -99,7 +99,9 @@ Functions
        the source object unchanged. The module-level ``wrsamp`` takes arrays
        and header fields directly; with the newer API, build a ``Record``
        first, for example ``write_record(path, wfdb.Record(...))``. It does
-       not warn.
+       not warn. For records with nonzero skew, the newer writers require
+       ``signal_alignment="aligned"`` or ``"raw"``; ``wrsamp`` still infers
+       the alignment from the read.
    * - ``wrann``, ``Annotation.wrann``
      - ``write_annotations(path, annotation)``, ``Annotation.write(path)``
      - The path includes the annotator extension, such as ``"out/100.atr"``.

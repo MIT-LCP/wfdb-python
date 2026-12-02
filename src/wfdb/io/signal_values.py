@@ -169,7 +169,9 @@ class SignalRead:
         values are subject to encoding precision, and a format change can
         change digital missing-value markers. The source file layout and bytes
         are not preserved. Flattened multi-segment data is written as one
-        record, and already applied skew is not applied again.
+        record. When a selected channel has nonzero skew, pass
+        ``signal_alignment="aligned"`` for aligned values or ``"raw"`` for
+        values that retain file skew. Already applied skew is not applied again.
         A short read made with ``ignore_skew=True`` cannot be written with
         nonzero skew because the selected arrays omit tail samples needed
         to preserve the aligned view.

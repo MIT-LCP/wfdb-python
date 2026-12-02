@@ -5303,8 +5303,18 @@ def _require_signal_alignment(record: Record, alignment: str | None) -> None:
     if alignment is not None and alignment not in ("aligned", "raw"):
         raise ValueError("signal_alignment must be 'aligned' or 'raw'")
     if alignment is None and record.skew is not None and any(record.skew):
+        names = record.sig_name if isinstance(record.sig_name, (list, tuple)) else ()
+        channels = []
+        for index, skew in enumerate(record.skew):
+            if skew in (None, 0):
+                continue
+            label = f"channel {index}"
+            if index < len(names) and isinstance(names[index], str):
+                label += f" ({names[index]})"
+            channels.append(f"{label} has skew {skew}")
         raise ValueError(
-            "Nonzero skew requires signal_alignment: 'aligned' means skew "
+            "; ".join(channels)
+            + ". Nonzero skew requires signal_alignment: 'aligned' means skew "
             "was applied when reading, or values were filtered or trimmed "
             "from that aligned read; 'raw' means values still have the "
             "file's skew, as from ignore_skew=True."

@@ -35,6 +35,7 @@ def test_skew_requires_choice_before_writing(tmp_path, writer, layout, kind):
     assert "'aligned'" in str(e.value)
     assert "'raw'" in str(e.value)
     assert "ignore_skew=True" in str(e.value)
+    assert "channel 1 (V5) has skew 3" in str(e.value)
     assert list(tmp_path.iterdir()) == []
 
     _write(writer, source, path, "aligned")
