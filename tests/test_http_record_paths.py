@@ -37,7 +37,7 @@ def test_explicit_http_paths_read_record_and_annotation(monkeypatch, scheme):
     assert annotation.sample_indices.size > 0
     assert {"100.hea", "100.dat", "100.atr"} <= set(opened)
 
-    with pytest.raises(ValueError, match="pn_dir cannot be used with a URI"):
+    with pytest.raises(TypeError, match="unexpected keyword argument 'pn_dir'"):
         wfdb.read_header(base + "/100", pn_dir="mitdb")
     with pytest.raises(ValueError, match="Writing to HTTP URLs"):
         record.write(base + "/copy")

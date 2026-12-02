@@ -284,7 +284,7 @@ def test_memory_uri_source(tmp_path):
     expected = wfdb.rdrecord(path)
 
     np.testing.assert_array_equal(actual.p_signal, expected.p_signal)
-    with pytest.raises(ValueError, match="pn_dir cannot be used with a URI"):
+    with pytest.raises(TypeError, match="unexpected keyword argument 'pn_dir'"):
         wfdb.read_record(path, pn_dir="mitdb")
     fsspec.filesystem("memory").rm(directory, recursive=True)
 
@@ -333,22 +333,20 @@ def test_all_arguments_forward_to_reader(monkeypatch):
         return result
 
     monkeypatch.setattr(record_module, "_read_record_with_channel_policy", fake_reader)
-    with pytest.warns(FutureWarning, match="pn_dir is deprecated"):
-        actual = wfdb.read_record(
-            "100",
-            start=1,
-            stop=3,
-            channels=None,
-            kind="digital",
-            layout="expanded",
-            pn_dir="demo/1.0",
-            combine_segments=False,
-            ignore_skew=True,
-            resolution=32,
-            force_channels=False,
-            channel_names=["ECG"],
-            missing_channels="ignore",
-        )
+    actual = wfdb.read_record(
+        "100",
+        start=1,
+        stop=3,
+        channels=None,
+        kind="digital",
+        layout="expanded",
+        combine_segments=False,
+        ignore_skew=True,
+        resolution=32,
+        force_channels=False,
+        channel_names=["ECG"],
+        missing_channels="ignore",
+    )
 
     assert actual is result
     assert calls == [
@@ -360,7 +358,7 @@ def test_all_arguments_forward_to_reader(monkeypatch):
                 "sampto": 3,
                 "channels": None,
                 "physical": False,
-                "pn_dir": "demo/1.0",
+                "pn_dir": None,
                 "m2s": False,
                 "smooth_frames": False,
                 "ignore_skew": True,

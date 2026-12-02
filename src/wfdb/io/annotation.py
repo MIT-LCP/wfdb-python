@@ -2305,7 +2305,6 @@ def _split_annotation_filename(path: str) -> tuple[str, str]:
     return stem, extension[1:]
 
 
-@warn_deprecated_pn_dir
 def read_annotations(
     path: str | os.PathLike[str],
     *,
@@ -2313,7 +2312,6 @@ def read_annotations(
     start: int = 0,
     stop: int | None = None,
     relative_samples: bool = False,
-    pn_dir: str | None = None,
     label_fields: list[str] | tuple[str, ...] | str | None = None,
     summarize_labels: bool = False,
 ) -> Annotation:
@@ -2336,9 +2334,6 @@ def read_annotations(
         First and exclusive final sample index to read.
     relative_samples : bool, optional
         Return sample indices relative to ``start``.
-    pn_dir : str, optional
-        Legacy PhysioNet database directory for custom index servers. Do not
-        combine it with a URI in ``path``.
     label_fields : list or tuple of str, or str, optional
         Annotation label fields to return: ``"symbol"``, ``"label_store"``,
         and/or ``"description"``. Defaults to ``"symbol"``.
@@ -2400,7 +2395,7 @@ def read_annotations(
             sampfrom=start,
             sampto=stop,
             shift_samps=relative_samples,
-            pn_dir=pn_dir,
+            pn_dir=None,
             return_label_elements=label_fields,
             summarize_labels=summarize_labels,
         )

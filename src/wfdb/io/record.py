@@ -2990,11 +2990,9 @@ def _normalize_header_filename(path: str | os.PathLike[str]) -> str:
     return path
 
 
-@warn_deprecated_pn_dir
 def read_header(
     path: str | os.PathLike[str],
     *,
-    pn_dir: str | None = None,
     segment: str | None = None,
 ) -> SingleSegmentHeader | MultiSegmentHeader:
     """Read one WFDB header into an immutable, structured description.
@@ -3014,9 +3012,6 @@ def read_header(
         Local record path, HTTP URL, or supported cloud or ``physionet://`` URI, without
         the ``.hea`` extension, or a complete ``.hea`` filename. A local
         ``.wfdb`` archive path is also accepted.
-    pn_dir : str, optional
-        PhysioNet database directory, as for ``rdheader``. An explicit
-        ``physionet://`` URI is preferred for new code.
     segment : str, optional
         Name of a segment or layout header inside a ``.wfdb`` archive,
         without the ``.hea`` extension. Requires an archive path. If omitted,
@@ -3041,11 +3036,10 @@ def read_header(
     if segment is not None:
         if not is_archive_path(path):
             raise ValueError("segment requires a .wfdb archive path")
-        _check_archive_read_args(path, pn_dir)
         with WFDBArchive(path, mode="r") as archive:
             parsed = _header._parse_header_fields(archive.read_header(segment))
     else:
-        parsed = _read_header_fields(path, pn_dir)
+        parsed = _read_header_fields(path, None)
     return _from_parsed_header(parsed)
 
 
@@ -3075,12 +3069,11 @@ def read_channel_header(path: str | os.PathLike[str]) -> SingleSegmentHeader | N
     main = read_header(path)
     if isinstance(main, SingleSegmentHeader):
         return main
-    return _multi_segment_headers(path, main, None).signal_header
+    return _multi_segment_headers(path, main).signal_header
 
 
-@warn_deprecated_pn_dir
 def read_multi_segment_headers(
-    path: str | os.PathLike[str], *, pn_dir: str | None = None
+    path: str | os.PathLike[str],
 ) -> MultiSegmentHeaderBundle:
     """Read a multi-segment header and its channel-defining segment header.
 
@@ -3095,8 +3088,6 @@ def read_multi_segment_headers(
         Local record path or ``.hea`` filename, HTTP URL, supported cloud or
         ``physionet://`` URI, or ``.wfdb`` archive path or URI, as for
         ``read_header``.
-    pn_dir : str, optional
-        PhysioNet database directory, as for ``read_header``.
 
     Returns
     -------
@@ -3114,13 +3105,13 @@ def read_multi_segment_headers(
 
     """
     path = _normalize_header_filename(path)
-    main = read_header(path, pn_dir=pn_dir)
+    main = read_header(path)
     if not isinstance(main, MultiSegmentHeader):
         raise ValueError(f"{path!s} is not a multi-segment record")
-    return _multi_segment_headers(path, main, pn_dir)
+    return _multi_segment_headers(path, main)
 
 
-def _multi_segment_headers(path, main, pn_dir):
+def _multi_segment_headers(path, main):
     """Read one channel-defining header for an already parsed master header."""
     if main.layout == "variable" and main.segments[0].name == "~":
         raise ValueError("Variable-layout record has no layout header")
@@ -3131,10 +3122,10 @@ def _multi_segment_headers(path, main, pn_dir):
         return MultiSegmentHeaderBundle(main, None, None)
 
     if is_archive_path(path):
-        signal = read_header(path, pn_dir=pn_dir, segment=reference.name)
+        signal = read_header(path, segment=reference.name)
     else:
         directory, _ = _split_path(path)
-        signal = read_header(_join_path(directory, reference.name), pn_dir=pn_dir)
+        signal = read_header(_join_path(directory, reference.name))
     if not isinstance(signal, SingleSegmentHeader):
         raise ValueError(f"{reference.name} is not a single-segment header")
     return MultiSegmentHeaderBundle(main, reference, signal)
@@ -3708,7 +3699,6 @@ def _read_record_with_channel_policy(
         )
 
 
-@warn_deprecated_pn_dir
 def read_record(
     path: str | os.PathLike[str],
     *,
@@ -3717,7 +3707,6 @@ def read_record(
     channels: "Sequence[int] | np.ndarray | None" = None,
     kind: str = "physical",
     layout: str = "uniform",
-    pn_dir: str | None = None,
     combine_segments: bool = True,
     ignore_skew: bool = False,
     resolution: int = 64,
@@ -3748,9 +3737,6 @@ def read_record(
         Return one value per channel per frame, or every channel sample.
         Uniform layout averages samples within a frame when a channel has
         more than one sample per frame.
-    pn_dir : str, optional
-        Legacy PhysioNet database directory. Keep this for custom index
-        servers; do not combine it with a URI in ``path``.
     combine_segments : bool, optional
         Combine a multi-segment source into one ``Record`` (default), or
         preserve its segments in a ``MultiRecord``.
@@ -3821,7 +3807,7 @@ def read_record(
             sampto=stop,
             channels=channels,
             physical=kind == "physical",
-            pn_dir=pn_dir,
+            pn_dir=None,
             m2s=combine_segments,
             smooth_frames=layout == "uniform",
             ignore_skew=ignore_skew,
@@ -3867,7 +3853,6 @@ def _check_new_read_range(start, stop):
             raise ValueError("stop must be greater than start")
 
 
-@warn_deprecated_pn_dir
 def read_signals(
     path,
     *,
@@ -3876,7 +3861,6 @@ def read_signals(
     stop=None,
     channels=None,
     kind="physical",
-    pn_dir=None,
     ignore_skew=False,
     resolution=64,
     force_channels=True,
@@ -3903,8 +3887,6 @@ def read_signals(
     layout : {"uniform", "expanded"}
         Required choice between one value per channel per frame and every
         channel sample. Uniform layout averages multi-frequency channels.
-    pn_dir : str, optional
-        PhysioNet database directory, as for ``rdrecord``.
     ignore_skew : bool, optional
         Ignore stored channel skew instead of aligning signal values.
     resolution : {8, 16, 32, 64}, optional
@@ -3933,7 +3915,6 @@ def read_signals(
         channels=channels,
         kind=kind,
         layout=layout,
-        pn_dir=pn_dir,
         ignore_skew=ignore_skew,
         resolution=resolution,
         force_channels=force_channels,

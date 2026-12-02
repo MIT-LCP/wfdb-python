@@ -23,9 +23,6 @@ SAMPLE_DATA = Path("sample-data")
     [
         (wfdb.rdrecord, "memory://records/100", {}),
         (wfdb.rdheader, "memory://records/100", {}),
-        (wfdb.read_header, "memory://records/100", {}),
-        (wfdb.read_multi_segment_headers, "memory://records/100", {}),
-        (wfdb.read_signals, "memory://records/100", {"layout": "uniform"}),
         (wfdb.rdsamp, "memory://records/100", {}),
         (wfdb.rdann, "memory://records/100", {"extension": "atr"}),
         (wfdb.iter_dataframes, "memory://records/100", {"chunk_size": 10}),
@@ -35,9 +32,25 @@ SAMPLE_DATA = Path("sample-data")
     ],
 )
 def test_uri_and_pn_dir_cannot_be_combined(reader, path, kwargs):
-    """All readers reject an ambiguous URI and pn_dir before remote lookup."""
+    """Legacy readers reject an ambiguous URI and pn_dir before lookup."""
     with pytest.raises(ValueError, match="pn_dir cannot be used with a URI"):
         reader(path, pn_dir="nonexistentdb", **kwargs)
+
+
+@pytest.mark.parametrize(
+    ("reader", "kwargs"),
+    [
+        (wfdb.read_header, {}),
+        (wfdb.read_multi_segment_headers, {}),
+        (wfdb.read_record, {}),
+        (wfdb.read_signals, {"layout": "uniform"}),
+        (wfdb.read_annotations, {"annotator": "atr"}),
+    ],
+)
+def test_modern_readers_do_not_accept_pn_dir(reader, kwargs):
+    """New readers require a complete path or URI."""
+    with pytest.raises(TypeError, match="unexpected keyword argument 'pn_dir'"):
+        reader("missing", pn_dir="mitdb", **kwargs)
 
 
 @pytest.fixture
@@ -194,16 +207,13 @@ def test_pn_dir_rdheader_and_rdann(physionet_cache, offline):
 @pytest.mark.parametrize(
     ("reader", "kwargs"),
     [
-        (wfdb.read_header, {}),
         (wfdb.rdheader, {}),
-        (wfdb.read_record, {"stop": 4}),
-        (wfdb.read_signals, {"stop": 4, "layout": "uniform"}),
         (wfdb.rdrecord, {"sampto": 4}),
         (wfdb.rdsamp, {"sampto": 4}),
     ],
 )
 def test_pn_dir_warns_once_with_explicit_uri(physionet_cache, offline, reader, kwargs):
-    """Legacy and new readers give one copyable migration path per call."""
+    """Legacy readers give one copyable migration path per call."""
     cache_sample_files(physionet_cache, "demo", ["100.hea", "100.dat"])
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always", FutureWarning)
@@ -215,7 +225,7 @@ def test_pn_dir_warns_once_with_explicit_uri(physionet_cache, offline, reader, k
 
 @pytest.mark.parametrize(
     ("reader", "kwargs"),
-    [(wfdb.read_annotations, {"annotator": "atr"}), (wfdb.rdann, {"extension": "atr"})],
+    [(wfdb.rdann, {"extension": "atr"})],
 )
 def test_pn_dir_annotation_warning_names_file(physionet_cache, offline, reader, kwargs):
     cache_sample_files(physionet_cache, "demo", ["100.hea", "100.atr"])
@@ -237,7 +247,7 @@ def test_custom_index_pn_dir_warning_names_http_url(monkeypatch):
         with pytest.warns(
             FutureWarning, match="https://mirror.example.org/files/demo/1.0/100"
         ):
-            wfdb.read_header("100", pn_dir="demo/1.0")
+            wfdb.rdheader("100", pn_dir="demo/1.0")
     finally:
         wfdb.io.download.set_db_index_url()
     assert opened == ["https://mirror.example.org/files/demo/1.0/100.hea"]

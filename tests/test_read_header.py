@@ -156,7 +156,7 @@ def test_read_header_from_multisegment_archive(tmp_path):
 
     with pytest.raises(FileNotFoundError, match="missing.hea"):
         wfdb.read_header(path, segment="missing")
-    with pytest.raises(ValueError, match="pn_dir cannot be used"):
+    with pytest.raises(TypeError, match="unexpected keyword argument 'pn_dir'"):
         wfdb.read_header(path, pn_dir="mitdb", segment="041s01")
     with pytest.raises(ValueError, match="requires a .wfdb archive"):
         wfdb.read_header(source / "041s", segment="041s01")
