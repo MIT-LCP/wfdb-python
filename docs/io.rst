@@ -197,6 +197,7 @@ raw values that retain the source skew, declare that alignment explicitly:
     wfdb.write_record("output/100skew-copy", aligned, signal_alignment="raw")
 
 ``signal_alignment`` applies only to that write and does not shift samples.
+A valid option has no effect when the record has no skew.
 A shortened raw view may still lack tail samples needed
 to preserve source skew, and the writer rejects it before creating files. A
 raw alignment option also cannot override changed source skew. After pickling,

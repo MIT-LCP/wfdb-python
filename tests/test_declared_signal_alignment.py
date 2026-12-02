@@ -8,7 +8,7 @@ import pytest
 import wfdb
 
 
-@pytest.mark.parametrize("writer", ["write", "wrsamp"])
+@pytest.mark.parametrize("writer", ["write", "write_record"])
 def test_replacing_aligned_values_with_raw_values(tmp_path, writer):
     """The declaration preserves source skew and the aligned signal."""
     path = "sample-data/100skew"
@@ -19,12 +19,9 @@ def test_replacing_aligned_values_with_raw_values(tmp_path, writer):
 
     if writer == "write":
         aligned.write(tmp_path / "copy", signal_alignment="raw")
-        output = tmp_path / "copy"
     else:
-        aligned.record_name = "copy"
-        aligned.file_name = ["copy.dat"] * aligned.n_sig
-        aligned.wrsamp(write_dir=str(tmp_path), signal_alignment="raw")
-        output = tmp_path / "copy"
+        wfdb.write_record(tmp_path / "copy", aligned, signal_alignment="raw")
+    output = tmp_path / "copy"
 
     assert (aligned._applied_skew, aligned._read_skew) == previous
 
@@ -70,7 +67,7 @@ def test_raw_declaration_does_not_accept_changed_source_skew(tmp_path, ignore_sk
     raw = wfdb.read_record(path, start=649000, kind="digital", ignore_skew=True)
     record.d_signal = raw.d_signal
     record.skew = [0, 7]
-    with pytest.raises(ValueError, match="Cannot write new skew"):
+    with pytest.raises(ValueError, match="skew that differs from the source read"):
         record.write(tmp_path / "copy", signal_alignment="raw")
     assert not list(tmp_path.iterdir())
 
@@ -151,3 +148,23 @@ def test_write_alignment_option_does_not_outlive_a_write(tmp_path):
 
     assert wfdb.read_header(tmp_path / "raw").signals[1].skew == 3
     assert wfdb.read_header(tmp_path / "aligned").signals[1].skew in (None, 0)
+
+
+@pytest.mark.parametrize("alignment", ["aligned", "raw"])
+def test_alignment_option_is_harmless_without_skew(tmp_path, alignment):
+    """Batch writers need not special-case records with no skew."""
+    record = wfdb.read_record("sample-data/100", stop=8, kind="digital")
+
+    record.write(tmp_path / "copy", signal_alignment=alignment)
+
+    written = wfdb.read_record(tmp_path / "copy", kind="digital")
+    np.testing.assert_array_equal(written.d_signal, record.d_signal)
+
+
+def test_invalid_alignment_option_rejected_without_skew(tmp_path):
+    """A no-skew record still validates the new option's value."""
+    record = wfdb.read_record("sample-data/100", stop=8, kind="digital")
+
+    with pytest.raises(ValueError, match="alignment must be"):
+        record.write(tmp_path / "copy", signal_alignment="shifted")
+    assert not list(tmp_path.iterdir())
