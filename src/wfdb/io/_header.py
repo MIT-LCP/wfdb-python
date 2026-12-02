@@ -140,7 +140,7 @@ FIELD_SPECS = pd.concat((RECORD_SPECS, SIGNAL_SPECS, SEGMENT_SPECS))
 
 @dataclass(frozen=True)
 class _ParsedSignalLine:
-    """Fields from one signal line, parsed or captured for writing."""
+    """Fields from one signal line, parsed or captured from a Record."""
 
     file_name: str | None
     fmt: str | None
@@ -159,21 +159,34 @@ class _ParsedSignalLine:
 
 
 @dataclass(frozen=True)
-class _SignalWriteSnapshot:
-    """One checked view of the per-channel fields used by a write."""
+class _SignalFieldSnapshot:
+    """One immutable view of aligned per-channel Record fields."""
 
     n_channels: int
     channels: tuple[_ParsedSignalLine, ...]
     present_fields: frozenset[str]
 
 
-def _capture_signal_write_snapshot(
+def _capture_signal_fields(
     record, fields, n_channels: int | None = None
-) -> _SignalWriteSnapshot:
-    """Capture validated parallel fields as signal-line objects."""
+) -> _SignalFieldSnapshot:
+    """Capture aligned parallel fields as signal-line objects."""
     if n_channels is None:
         n_channels = record.n_sig
-    present = frozenset(name for name in fields if getattr(record, name) is not None)
+    field_names = tuple(fields)
+    present = frozenset(
+        name for name in field_names if getattr(record, name) is not None
+    )
+    for name in field_names:
+        if name not in present:
+            continue
+        values = getattr(record, name)
+        try:
+            aligned = len(values) == n_channels
+        except TypeError:
+            aligned = False
+        if not aligned:
+            raise ValueError(f"{name} must have {n_channels} channel entries")
     channels = tuple(
         _ParsedSignalLine(
             **{
@@ -183,7 +196,7 @@ def _capture_signal_write_snapshot(
         )
         for channel in range(n_channels)
     )
-    return _SignalWriteSnapshot(n_channels, channels, present)
+    return _SignalFieldSnapshot(n_channels, channels, present)
 
 
 @dataclass(frozen=True)
@@ -470,7 +483,7 @@ class HeaderMixin(BaseHeaderMixin):
         self.check_field_cohesion(rec_write_fields, list(sig_write_fields))
 
         # Write the header file using the specified fields
-        snapshot = _capture_signal_write_snapshot(self, sig_write_fields or ())
+        snapshot = _capture_signal_fields(self, sig_write_fields or ())
         self.wr_header_file(
             rec_write_fields,
             sig_write_fields,

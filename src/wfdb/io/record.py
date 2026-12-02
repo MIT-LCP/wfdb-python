@@ -1731,10 +1731,8 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
         N/A
 
         """
-        # Rearrange signal specification fields
-        for field in _header.SIGNAL_SPECS.index:
-            item = getattr(self, field)
-            setattr(self, field, [item[c] for c in channels])
+        # Rearrange signal specification fields.
+        _select_signal_field_lists(self, channels)
 
         # Expanded signals - multiple samples per frame.
         if not smooth_frames:
@@ -2428,10 +2426,8 @@ class MultiRecord(BaseRecord, _header.MultiHeaderMixin):
                 # Channel indices to keep for signal specification fields
                 channels = [self.segments[0].sig_name.index(name) for name in sig_name]
 
-            # Rearrange signal specification fields
-            for field in _header.SIGNAL_SPECS.index:
-                item = getattr(self.segments[0], field)
-                setattr(self.segments[0], field, [item[c] for c in channels])
+            # Rearrange signal specification fields.
+            _select_signal_field_lists(self.segments[0], channels)
 
             self.segments[0].n_sig = self.n_sig = len(channels)
             if self.n_sig == 0:
@@ -4943,13 +4939,29 @@ def _destination_file_names(file_names, name: str, n_signals: int) -> list[str]:
     return ["~" if file == "~" else renamed[file] for file in file_names]
 
 
+def _select_signal_field_lists(record: Record, channels) -> None:
+    """Select aligned channel fields and project them back to legacy lists."""
+    snapshot = _header._capture_signal_fields(
+        record, _header.SIGNAL_SPECS.index, record.n_sig
+    )
+    selected = tuple(snapshot.channels[channel] for channel in channels)
+    for field in _header.SIGNAL_SPECS.index:
+        setattr(
+            record,
+            field,
+            [getattr(channel, field) for channel in selected]
+            if field in snapshot.present_fields
+            else None,
+        )
+
+
 def _snapshot_record_write_channels(
     record: Record,
     field: str,
     layout: str,
     *,
     ignored_fields: tuple[str, ...] = ("byte_offset", "init_value", "checksum"),
-) -> _header._SignalWriteSnapshot:
+) -> _header._SignalFieldSnapshot:
     """Capture aligned channel fields from the current mutable Record."""
     values = getattr(record, field)
     if layout == "uniform":
@@ -5009,11 +5021,11 @@ def _snapshot_record_write_channels(
             "or update n_sig and per-channel fields together."
         )
 
-    return _header._capture_signal_write_snapshot(record, present_fields, n_channels)
+    return _header._capture_signal_fields(record, present_fields, n_channels)
 
 
 def _validate_record_write_frames(
-    record: Record, field: str, layout: str, snapshot: _header._SignalWriteSnapshot
+    record: Record, field: str, layout: str, snapshot: _header._SignalFieldSnapshot
 ) -> None:
     """Check a declared frame count before the writer recalculates it."""
     samples_per_frame = None
@@ -5057,7 +5069,7 @@ def _validate_record_write_frames(
 
 
 def _prepare_record_for_write(
-    record: Record, name: str, snapshot: _header._SignalWriteSnapshot
+    record: Record, name: str, snapshot: _header._SignalFieldSnapshot
 ) -> Record:
     """Project a validated channel snapshot onto a private writable Record."""
     writable = copy.copy(record)
