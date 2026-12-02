@@ -3323,33 +3323,53 @@ def _parse_header_content(header_content):
 
 def _record_from_header_fields(parsed):
     """Materialize an independent legacy record from parsed source fields."""
-
+    fields = parsed.record_fields
+    common = {
+        "record_name": fields.record_name,
+        "n_sig": fields.n_sig,
+        "fs": fields.fs,
+        "counter_freq": fields.counter_freq,
+        "base_counter": fields.base_counter,
+        "sig_len": fields.sig_len,
+        "base_time": fields.base_time,
+        "base_date": fields.base_date,
+        "comments": list(parsed.comments),
+    }
     if isinstance(parsed, _header._ParsedSingleSegmentHeader):
-        record = Record()
-        if parsed.signals is not None:
-            for field in _header.SIGNAL_SPECS.index:
-                setattr(
-                    record, field, [getattr(signal, field) for signal in parsed.signals]
-                )
-        for field, value in vars(parsed.record_fields).items():
-            if field == "n_seg":
-                continue
-            setattr(record, field, value)
-    else:
-        record = MultiRecord()
-        for field in _header.SEGMENT_SPECS.index:
-            setattr(
-                record, field, [getattr(segment, field) for segment in parsed.segments]
-            )
-        for field, value in vars(parsed.record_fields).items():
-            setattr(record, field, value)
-        if record.seg_len[0] == 0:
-            record.layout = "variable"
-        else:
-            record.layout = "fixed"
+        signals = parsed.signals
+        signal_fields = (
+            {}
+            if signals is None
+            else {
+                "file_name": [signal.file_name for signal in signals],
+                "fmt": [signal.fmt for signal in signals],
+                "samps_per_frame": [signal.samps_per_frame for signal in signals],
+                "skew": [signal.skew for signal in signals],
+                "byte_offset": [signal.byte_offset for signal in signals],
+                "adc_gain": [signal.adc_gain for signal in signals],
+                "baseline": [signal.baseline for signal in signals],
+                "units": [signal.units for signal in signals],
+                "adc_res": [signal.adc_res for signal in signals],
+                "adc_zero": [signal.adc_zero for signal in signals],
+                "init_value": [signal.init_value for signal in signals],
+                "checksum": [signal.checksum for signal in signals],
+                "block_size": [signal.block_size for signal in signals],
+                "sig_name": [signal.sig_name for signal in signals],
+            }
+        )
+        return Record(**common, **signal_fields)
 
-    record.comments = list(parsed.comments)
-
+    segment_names = [segment.seg_name for segment in parsed.segments]
+    segment_lengths = [segment.seg_len for segment in parsed.segments]
+    record = MultiRecord(
+        **common,
+        seg_name=segment_names,
+        seg_len=segment_lengths,
+        layout="variable" if segment_lengths[0] == 0 else "fixed",
+    )
+    # MultiRecord's constructor derives n_seg only from loaded segment objects;
+    # a header-only read has none, so retain the count declared in the header.
+    record.n_seg = fields.n_seg
     return record
 
 
