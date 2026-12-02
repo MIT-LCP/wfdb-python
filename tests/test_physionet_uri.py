@@ -25,7 +25,6 @@ SAMPLE_DATA = Path("sample-data")
         (wfdb.rdheader, "memory://records/100", {}),
         (wfdb.rdsamp, "memory://records/100", {}),
         (wfdb.rdann, "memory://records/100", {"extension": "atr"}),
-        (wfdb.iter_dataframes, "memory://records/100", {"chunk_size": 10}),
         (read_edf, "memory://records/100.edf", {}),
         (rdedfann, "memory://records/100.edf", {}),
         (read_wav, "memory://records/100.wav", {}),
@@ -44,6 +43,7 @@ def test_uri_and_pn_dir_cannot_be_combined(reader, path, kwargs):
         (wfdb.read_multi_segment_headers, {}),
         (wfdb.read_record, {}),
         (wfdb.read_signals, {"layout": "uniform"}),
+        (wfdb.iter_dataframes, {"chunk_size": 10}),
         (wfdb.read_annotations, {"annotator": "atr"}),
     ],
 )

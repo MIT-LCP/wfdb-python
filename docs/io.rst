@@ -697,6 +697,16 @@ headers are reused within one iterator, including for remote records:
     ):
         print(chunk.shape)
 
+``iter_dataframes`` yields uniform tables and averages channels that have
+multiple samples per frame. It accepts ``start``, ``stop``, ``kind``,
+``signal_alignment``, and ``resolution``, like the newer record reader.
+Use ``read_signals(..., layout="expanded")`` if every sample is needed.
+For code using the previous chunked-reader signature, replace ``sampfrom``
+and ``sampto`` with ``start`` and ``stop``, ``physical=False`` with
+``kind="digital"``, ``ignore_skew=True`` with
+``signal_alignment="raw"``, and ``return_res`` with ``resolution``.
+Replace ``pn_dir`` with a complete ``physionet://`` URI.
+
 .. autoclass:: wfdb.io.Record
     :no-index:
     :members: metadata, get_frame_number, get_elapsed_time, get_absolute_time,

@@ -3770,6 +3770,37 @@ def read_record(
     _check_new_read_options(kind, layout, resolution, start, stop)
     if signal_alignment not in ("aligned", "raw"):
         raise ValueError("signal_alignment must be 'aligned' or 'raw'")
+    channels, channel_names = _normalize_modern_channel_selection(
+        channels, channel_names, missing_channels
+    )
+    path = _normalize_header_filename(path)
+    try:
+        return _read_record_with_channel_policy(
+            record_name=path,
+            sampfrom=start,
+            sampto=stop,
+            channels=channels,
+            physical=kind == "physical",
+            pn_dir=None,
+            m2s=combine_segments,
+            smooth_frames=layout == "uniform",
+            ignore_skew=signal_alignment == "raw",
+            return_res=resolution,
+            force_channels=force_channels,
+            channel_names=channel_names,
+            warn_empty=False,
+            missing_channels=missing_channels,
+        )
+    except (TypeError, ValueError) as error:
+        message = str(error)
+        if message.startswith(("sampfrom ", "sampto ")):
+            message = message.replace("sampfrom", "start").replace("sampto", "stop")
+            raise type(error)(message) from error
+        raise
+
+
+def _normalize_modern_channel_selection(channels, channel_names, missing_channels):
+    """Validate modern channel selectors and return normalized lists."""
     if channels is not None and channel_names is not None:
         raise ValueError("channels and channel_names cannot be combined")
     if missing_channels not in ("error", "ignore"):
@@ -3803,30 +3834,7 @@ def read_record(
         if len(set(operator.index(channel) for channel in channels)) != len(channels):
             raise ValueError("channels must not contain duplicates")
         channels = [operator.index(channel) for channel in channels]
-    path = _normalize_header_filename(path)
-    try:
-        return _read_record_with_channel_policy(
-            record_name=path,
-            sampfrom=start,
-            sampto=stop,
-            channels=channels,
-            physical=kind == "physical",
-            pn_dir=None,
-            m2s=combine_segments,
-            smooth_frames=layout == "uniform",
-            ignore_skew=signal_alignment == "raw",
-            return_res=resolution,
-            force_channels=force_channels,
-            channel_names=channel_names,
-            warn_empty=False,
-            missing_channels=missing_channels,
-        )
-    except (TypeError, ValueError) as error:
-        message = str(error)
-        if message.startswith(("sampfrom ", "sampto ")):
-            message = message.replace("sampfrom", "start").replace("sampto", "stop")
-            raise type(error)(message) from error
-        raise
+    return channels, channel_names
 
 
 def _check_new_read_options(kind, layout, resolution, start, stop):
@@ -4251,55 +4259,58 @@ def _record_sig_len(record, dir_name, pn_dir, wfdb_archive):
     )
 
 
-@warn_deprecated_pn_dir
 def iter_dataframes(
-    record_name,
+    path,
     chunk_size,
     *,
-    sampfrom=0,
-    sampto=None,
+    start=0,
+    stop=None,
     channels=None,
-    physical=True,
-    pn_dir=None,
-    ignore_skew=False,
-    return_res=64,
+    kind="physical",
+    signal_alignment="aligned",
+    resolution=64,
+    force_channels=True,
     channel_names=None,
+    missing_channels="error",
 ):
     """Yield successive WFDB signal windows as pandas DataFrames.
 
     The header is read when this function is called; signal windows are read
     during iteration, one at a time. Each frame's index uses its absolute
     position in the record, so consecutive chunks have a continuous time
-    index. Signals with multiple samples per frame are smoothed as in the
-    default `rdrecord` behavior. Multi-segment records are merged into a
-    single DataFrame for each window. Record and segment headers are reused
-    within one iterator, including for remote sources.
+    index. A DataFrame is a uniform table: signals with multiple samples per
+    frame are averaged within each frame. Multi-segment records are merged
+    into a single DataFrame for each window. Record and segment headers are
+    reused within one iterator, including for remote sources.
     Digital variable-layout reads look ahead in segment headers when needed
     so missing values are consistent across chunks.
 
     Parameters
     ----------
-    record_name : str
-        Local path or cloud URI of the record, without a file extension.
-        A local or remote .wfdb archive path is also accepted.
+    path : str or os.PathLike
+        Local record stem or ``.hea`` filename, HTTP URL, supported cloud or
+        ``physionet://`` URI, or ``.wfdb`` archive path or URI.
     chunk_size : int
         Maximum number of sample frames in each DataFrame.
-    sampfrom : int, optional
+    start : int, optional
         First sample frame to read (inclusive).
-    sampto : int, optional
+    stop : int, optional
         Last sample frame to read (exclusive). Defaults to the record length.
-    channels : list, optional
-        Channel indices to read. Defaults to all channels.
-    physical : bool, optional
-        Return physical values (True) or digital values (False).
-    pn_dir : str, optional
-        PhysioNet database directory, as for `rdrecord`.
-    ignore_skew : bool, optional
-        Whether to ignore signal skew, as for `rdrecord`.
-    return_res : int, optional
-        NumPy signal resolution, as for `rdrecord`.
-    channel_names : list, optional
-        Channel names to read, taking precedence over `channels`.
+    channels : sequence of int or 1D ndarray, optional
+        Channel indices to read. Cannot be combined with ``channel_names``.
+    kind : {"physical", "digital"}, optional
+        Return physical floating values or digital integer values.
+    signal_alignment : {"aligned", "raw"}, optional
+        Whether returned values have channel skew applied (the default) or
+        retain the alignment of the stored file.
+    resolution : {8, 16, 32, 64}, optional
+        Numeric width of loaded signal values. Physical values cannot use 8.
+    force_channels : bool, optional
+        Retain requested channels in variable-layout multi-segment records.
+    channel_names : sequence of str or 1D ndarray, optional
+        Channel names to read. Cannot be combined with ``channels``.
+    missing_channels : {"error", "ignore"}, optional
+        Whether an unknown channel name raises an error or is skipped.
 
     Returns
     -------
@@ -4315,16 +4326,23 @@ def iter_dataframes(
     if chunk_size <= 0:
         raise ValueError("chunk_size must be a positive integer")
 
-    if pn_dir is not None:
-        record_name, pn_dir = _resolve_pn_dir(record_name, pn_dir)
-    source_header = _read_header_fields(record_name, pn_dir)
+    _check_new_read_options(kind, "uniform", resolution, start, stop)
+    if signal_alignment not in ("aligned", "raw"):
+        raise ValueError("signal_alignment must be 'aligned' or 'raw'")
+    channels, channel_names = _normalize_modern_channel_selection(
+        channels, channel_names, missing_channels
+    )
+    path = _normalize_header_filename(path)
+    physical = kind == "physical"
+    pn_dir = None
+    source_header = _read_header_fields(path, pn_dir)
     header = _record_from_header_fields(source_header)
-    dir_name, _ = _split_path(record_name)
+    dir_name, _ = _split_path(path)
     if not any(dir_name.startswith(proto) for proto in READ_URI_PROTOCOLS):
         dir_name = os.path.abspath(dir_name)
 
-    if is_archive_path(record_name) and header.sig_len is None:
-        with WFDBArchive(record_name, mode="r") as archive:
+    if is_archive_path(path) and header.sig_len is None:
+        with WFDBArchive(path, mode="r") as archive:
             sig_len = _record_sig_len(header, dir_name, pn_dir, archive)
     else:
         sig_len = _record_sig_len(header, dir_name, pn_dir, None)
@@ -4334,19 +4352,15 @@ def iter_dataframes(
         record_fields=replace(source_header.record_fields, sig_len=sig_len),
     )
     header_cache = {
-        (os.fspath(record_name), pn_dir): _HeaderCacheEntry(
-            source_header, effective_header
-        )
+        (os.fspath(path), pn_dir): _HeaderCacheEntry(source_header, effective_header)
     }
 
-    start = operator.index(sampfrom)
-    stop = sig_len if sampto is None else operator.index(sampto)
+    start = operator.index(start)
+    stop = sig_len if stop is None else operator.index(stop)
     if start < 0 or start >= sig_len:
-        raise ValueError("sampfrom must be within the signal length")
+        raise ValueError("start must be within the signal length")
     if stop <= start or stop > sig_len:
-        raise ValueError(
-            "sampto must be greater than sampfrom and no more than sig_len"
-        )
+        raise ValueError("stop must be greater than start and no more than sig_len")
 
     need_formats = (
         stop - start > chunk_size
@@ -4360,13 +4374,13 @@ def iter_dataframes(
         for first in range(start, stop, chunk_size):
             last = min(first + chunk_size, stop)
             archive = (
-                WFDBArchive(record_name, mode="r")
-                if is_archive_path(record_name)
+                WFDBArchive(path, mode="r")
+                if is_archive_path(path)
                 else contextlib.nullcontext()
             )
             with archive as wfdb_archive:
                 record = _rdrecord(
-                    record_name=record_name,
+                    record_name=path,
                     sampfrom=first,
                     sampto=last,
                     channels=channels,
@@ -4374,13 +4388,14 @@ def iter_dataframes(
                     pn_dir=pn_dir,
                     m2s=True,
                     smooth_frames=True,
-                    ignore_skew=ignore_skew,
-                    return_res=return_res,
-                    force_channels=True,
+                    ignore_skew=signal_alignment == "raw",
+                    return_res=resolution,
+                    force_channels=force_channels,
                     channel_names=channel_names,
                     warn_empty=False,
                     wfdb_archive=wfdb_archive,
                     header_cache=header_cache,
+                    missing_channels=missing_channels,
                 )
                 if need_formats and first == start and record.n_sig:
                     wanted_names = set(record.sig_name)

@@ -258,9 +258,7 @@ def test_iter_dataframes(memory_fs):
     upload(memory_fs, "100.hea")
     upload(memory_fs, "100.dat")
 
-    chunks = list(
-        wfdb.iter_dataframes("memory://wfdb-test/100", chunk_size=6, sampto=14)
-    )
+    chunks = list(wfdb.iter_dataframes("memory://wfdb-test/100", chunk_size=6, stop=14))
     expected = wfdb.rdrecord("sample-data/100", sampto=14).to_dataframe()
     pd.testing.assert_frame_equal(pd.concat(chunks), expected)
 
@@ -280,7 +278,7 @@ def test_iter_dataframes_reuses_remote_headers(memory_fs, monkeypatch):
         return open_file(path, mode, **kwargs)
 
     monkeypatch.setattr(record, "_fsspec_open", track_header)
-    chunks = list(wfdb.iter_dataframes(uri, chunk_size=750, sampto=7500))
+    chunks = list(wfdb.iter_dataframes(uri, chunk_size=750, stop=7500))
 
     assert len(chunks) == 10
     assert len(opened_headers) == len(set(opened_headers)) == 4
@@ -313,7 +311,7 @@ def test_digital_iterator_looks_ahead_for_requested_channels(
         return open_file(path, mode, **kwargs)
 
     monkeypatch.setattr(record, "_fsspec_open", track_header)
-    chunks = wfdb.iter_dataframes(uri, 1000, sampto=7500, physical=False, **selection)
+    chunks = wfdb.iter_dataframes(uri, 1000, stop=7500, kind="digital", **selection)
     first = next(chunks)
 
     assert first.iloc[0, 0] == -128

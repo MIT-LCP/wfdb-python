@@ -108,7 +108,7 @@ def test_inferred_length_does_not_change_source_header(monkeypatch):
         return loaded
 
     monkeypatch.setattr(record, "_rdrecord", capture_read)
-    chunks = list(wfdb.iter_dataframes(path, chunk_size=2, sampfrom=2, sampto=6))
+    chunks = list(wfdb.iter_dataframes(path, chunk_size=2, start=2, stop=6))
 
     assert [len(chunk) for chunk in chunks] == [2, 2]
     assert seen_source_lengths == [None, None]
