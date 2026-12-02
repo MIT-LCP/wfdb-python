@@ -75,7 +75,7 @@ def test_model_normalizes_promoted_initial_value(tmp_path):
         sig_name=["I"],
         file_name=["source.dat"],
         init_value=[np.uint32(5)],
-        checksum=[5],
+        checksum=[np.uint32(5)],
         block_size=[0],
         d_signal=np.array([[5]], dtype=np.int16),
     )
@@ -85,6 +85,8 @@ def test_model_normalizes_promoted_initial_value(tmp_path):
 
     assert model.init_value == [5]
     assert type(model.init_value[0]) is int
+    assert model.checksum == [5]
+    assert type(model.checksum[0]) is int
     assert (tmp_path / "copy.hea").is_file()
 
 

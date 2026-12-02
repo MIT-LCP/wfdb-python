@@ -5610,11 +5610,17 @@ class _WriteModel(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
                 self.d_signal = converted
         if derive_features or self.from_segments:
             self.set_defaults()
-        if self.init_value is not None:
-            self.init_value = [
-                int(value) if isinstance(value, np.integer) else value
-                for value in self.init_value
-            ]
+        for field in ("init_value", "checksum"):
+            values = getattr(self, field)
+            if values is not None:
+                setattr(
+                    self,
+                    field,
+                    [
+                        int(value) if isinstance(value, np.integer) else value
+                        for value in values
+                    ],
+                )
         self._write_files(write_dir, archive_path)
 
     def _write_files(self, write_dir: str, archive_path) -> None:
