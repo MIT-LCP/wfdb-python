@@ -840,16 +840,16 @@ Legacy ``rdann`` takes the annotation extension separately. ``read_edf``,
 ``rdedfann``, and ``read_wav`` instead take a file path or URI *with* its
 extension; they do not read ``.wfdb`` archives.
 
-There is no automatic fallback from a missing local file to PhysioNet. A
-remote read needs a URI or the legacy ``pn_dir`` argument. Passing both a
-URI and ``pn_dir`` raises ``ValueError``. ``pn_dir`` is deprecated, but
-existing calls still work and emit a ``FutureWarning`` with an explicit
-replacement when one can be formed. Use ``physionet://`` for PhysioNet or a
-complete HTTP URL for a custom server; see :ref:`reading-from-physionet`
-and :ref:`reading-from-custom-http-server`. Legacy calls using
-``wfdb.io.download.set_db_index_url`` still work, but versionless
-``pn_dir`` values look up the latest version on PhysioNet, even for a
-custom server.
+There is no automatic fallback from a missing local file to PhysioNet. Newer
+readers require a URI for remote data. Legacy readers such as ``rdrecord``
+and ``rdann`` also accept ``pn_dir``; passing both a URI and ``pn_dir``
+raises ``ValueError``. Legacy ``pn_dir`` calls emit a ``FutureWarning`` with
+an explicit replacement when one can be formed. Use ``physionet://`` for
+PhysioNet or a complete HTTP URL for a custom server; see
+:ref:`reading-from-physionet` and :ref:`reading-from-custom-http-server`.
+Legacy calls using ``wfdb.io.download.set_db_index_url`` still work, but
+versionless ``pn_dir`` values look up the latest version on PhysioNet, even
+for a custom server.
 
 To search local directories before reading, call ``find_record`` explicitly:
 
@@ -1000,8 +1000,9 @@ files while an upload is in progress. ``physionet://`` destinations and
 
 .. note::
 
-    Pass cloud URIs as the first path argument when reading. ``pn_dir`` is a
-    deprecated way to locate PhysioNet records; see below for migration.
+    Pass cloud URIs as the first path argument when reading. Legacy readers
+    still accept the deprecated ``pn_dir`` argument; newer readers require
+    the complete URI. See below for migration.
 
 
 .. _reading-from-physionet:

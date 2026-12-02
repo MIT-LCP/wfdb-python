@@ -101,7 +101,8 @@ See the [record checking documentation][record-checking] for the Python
 - **Work with remote data:** Use a `physionet://` URI for PhysioNet or a
   complete HTTP URL for another server. Supported cloud URIs include `s3://`
   and `gs://` when the corresponding `fsspec` backend is installed. The older
-  `pn_dir` argument still works but is deprecated.
+  `pn_dir` argument still works with legacy readers such as `rdrecord` and
+  `rdann`, but is deprecated. Newer readers require a complete path or URI.
 - **Find local records:** Use `find_record()` with an ordered list of
   directories, or `wfdb_search_path()` to read local directories from the
   `WFDB` environment variable. See the
