@@ -4,3 +4,5 @@
   flattened reads preserve gaps across formats. ``SignalRead.write`` preserves
   masked gaps, validates target formats and sample values before creating files,
   and requires ``formats=`` when a channel's source format is ambiguous.
+  ``to_physical`` uses the mask to identify gaps, so an unmasked value equal to
+  a digital missing marker remains a numeric physical value.

@@ -141,6 +141,7 @@ class SignalRead:
         expanded = isinstance(self.signals, ExpandedSignals)
         source = _record_with_digital_missing_markers(self)
         converted = source.dac(expanded=expanded, return_res=resolution)
+        _restore_unmasked_marker_values(self, converted, expanded)
         return _converted_read(self, converted, "physical")
 
     def to_digital(self) -> "SignalRead":
@@ -167,7 +168,11 @@ class SignalRead:
         return _converted_read(self, converted, "digital", mask=mask)
 
     def to_legacy_record(self):
-        """Return an independent ``Record`` for writing, copying all signal values."""
+        """Return an independent ``Record`` with legacy digital markers.
+
+        Legacy records cannot distinguish an unmasked value equal to a format's
+        missing marker from a gap, so that value becomes a gap in the result.
+        """
         source = (
             _record_with_digital_missing_markers(self)
             if self.signals.kind == "digital"
@@ -412,6 +417,25 @@ def _record_with_digital_missing_markers(read: SignalRead):
                 values[mask[:, channel], channel] = marker(values, fmt)
         record.d_signal = values
     return record
+
+
+def _restore_unmasked_marker_values(read: SignalRead, converted, expanded):
+    """Keep an unmasked marker-valued integer as a physical value."""
+    from wfdb.io._signal import _digi_nan
+
+    arrays = read.signals.values if expanded else read.signals.values.T
+    output = converted if expanded else converted.T
+    for channel, (values, physical) in enumerate(zip(arrays, output)):
+        marker = _digi_nan(read._record.fmt[channel])
+        if marker is None:
+            continue
+        positions = np.asarray(values) == marker
+        if values.mask is not np.ma.nomask:
+            positions &= ~np.ma.getmaskarray(values)
+        if np.any(positions):
+            physical[positions] = (
+                marker - read._record.baseline[channel]
+            ) / read._record.adc_gain[channel]
 
 
 def _converted_read(

@@ -516,7 +516,10 @@ is ``"aligned"``. The legacy ``rdrecord`` keeps ``ignore_skew``.
 
 Conversions return a new result with independent arrays, even when the values
 already have the requested kind. They preserve the layout and leave the
-original values alone. The signal arrays remain mutable. ``resolution`` selects
+original values alone. An unmasked digital value equal to a format's missing
+marker converts to a numeric physical value; only masked positions become
+``NaN``. A legacy ``Record`` cannot keep that distinction. The signal arrays
+remain mutable. ``resolution`` selects
 the number of bits in the result, and accepts 8, 16, 32, or 64 for digital data
 and 16, 32, or 64 for physical data. ``to_legacy_record`` provides
 an independent ``Record`` for the existing writing API by copying all signal

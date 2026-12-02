@@ -547,3 +547,44 @@ def test_same_kind_conversion_keeps_mask(tmp_path, layout):
     for first, second in zip(original, copied):
         np.testing.assert_array_equal(np.ma.getmaskarray(first), second.mask)
         assert not np.shares_memory(first, second)
+
+
+def test_to_physical_keeps_unmasked_format_marker_as_value(tmp_path):
+    """An edited unmasked marker is a number until legacy conversion."""
+    read = wfdb.read_signals(
+        "sample-data/100", stop=4, kind="digital", layout="uniform"
+    )
+    marker = wfdb.io._signal._digi_nan(read._record.fmt[0])
+    read.signals.values[0, 0] = marker
+    assert not np.ma.getmaskarray(read.signals.values)[0, 0]
+
+    physical = read.to_physical().signals.values
+    expected = (marker - read._record.baseline[0]) / read._record.adc_gain[0]
+    assert physical[0, 0] == pytest.approx(expected)
+    assert not np.isnan(physical[0, 0])
+
+    legacy = read.to_legacy_record()
+    assert np.isnan(legacy.dac()[0, 0])
+    with pytest.raises(ValueError, match="collides with format 212"):
+        read.write(tmp_path / "copy")
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("layout", ["uniform", "expanded"])
+def test_to_physical_uses_mask_for_mixed_segment_marker(tmp_path, layout):
+    """Flattened segment gaps stay missing, while an edited marker is valid."""
+    source = _write_mixed_segments(tmp_path)
+    read = wfdb.read_signals(source, kind="digital", layout=layout)
+    values = read.signals.values if layout == "uniform" else read.signals.values[0]
+    if layout == "uniform":
+        values[2, 0] = -32768
+        assert not values.mask[2, 0]
+    else:
+        values[2] = -32768
+        assert not values.mask[2]
+
+    physical = read.to_physical().signals.values
+    column = physical[:, 0] if layout == "uniform" else physical[0]
+    assert column[2] == pytest.approx(-32768 / 200)
+    assert np.isnan(column[1])
+    assert np.isnan(column[4])
