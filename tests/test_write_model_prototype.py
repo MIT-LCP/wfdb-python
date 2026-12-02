@@ -496,6 +496,30 @@ def test_signal_read_write_groups_explicit_channel_formats(tmp_path):
     assert header.signals[0].file_name != header.signals[1].file_name
 
 
+@pytest.mark.parametrize(
+    ("formats", "channels", "bad_value"),
+    [
+        ("999", [0], "channel 0: '999'"),
+        ("abc", [0], "channel 0: 'abc'"),
+        (["16", "999"], [0, 1], "channel 1: '999'"),
+    ],
+)
+def test_signal_read_write_rejects_unknown_target_format(
+    tmp_path, formats, channels, bad_value
+):
+    """An invalid format is reported before any output file is created."""
+    read = wfdb.read_signals(
+        "sample-data/100",
+        stop=10,
+        channels=channels,
+        kind="digital",
+        layout="uniform",
+    )
+    with pytest.raises(ValueError, match=bad_value):
+        read.write(tmp_path / "copy", formats=formats)
+    assert not list(tmp_path.iterdir())
+
+
 def test_digital_conversion_keeps_mixed_segment_missing(tmp_path):
     """Digital-to-physical conversion should retain every segment's gaps."""
     path = _write_mixed_segments(tmp_path)

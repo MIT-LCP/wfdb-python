@@ -209,7 +209,8 @@ class SignalRead:
             Target storage format for all channels or one format per channel.
             Required for digital channels whose loaded source segments do not
             establish one format. A format is also required for a channel
-            absent from every loaded segment.
+            absent from every loaded segment. Values must be supported WFDB
+            storage formats.
         """
         from wfdb.io._cloud import is_cloud_path
         from wfdb.io._coreio import _split_path
@@ -246,6 +247,24 @@ class SignalRead:
             raise TypeError("formats must be a string or a sequence of strings")
         if len(selected_formats) != self.metadata.n_signals:
             raise ValueError("formats must have one entry per selected channel")
+        if formats is not None:
+            from wfdb.io._signal import WRITABLE_FMTS
+
+            invalid = [
+                (index, fmt)
+                for index, fmt in enumerate(selected_formats)
+                if fmt is not None and fmt not in WRITABLE_FMTS
+            ]
+            if invalid:
+                details = ", ".join(
+                    f"channel {index}: {fmt!r}" for index, fmt in invalid
+                )
+                raise ValueError(
+                    "Unsupported target format(s): "
+                    + details
+                    + "; supported formats are "
+                    + ", ".join(WRITABLE_FMTS)
+                )
         if self.signals.kind == "digital":
             missing = [
                 index for index, fmt in enumerate(selected_formats) if fmt is None
