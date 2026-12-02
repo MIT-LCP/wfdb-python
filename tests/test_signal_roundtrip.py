@@ -80,18 +80,18 @@ def test_write_archive_under_new_name(tmp_path):
     assert read.metadata.record_name == "100"
 
 
-@pytest.mark.parametrize("ignore_skew", [False, True])
-def test_write_skew_view_without_changing_alignment(tmp_path, ignore_skew):
+@pytest.mark.parametrize("alignment", ["aligned", "raw"])
+def test_write_skew_view_without_changing_alignment(tmp_path, alignment):
     """A short aligned view writes; a short raw skewed view cannot."""
     read = wfdb.read_signals(
         "sample-data/100skew",
         layout="expanded",
         kind="digital",
         stop=50,
-        ignore_skew=ignore_skew,
+        signal_alignment=alignment,
     )
     destination = tmp_path / "aligned"
-    if ignore_skew:
+    if alignment == "raw":
         with pytest.raises(ValueError, match="extra tail samples"):
             read.write(destination, signal_alignment="raw")
         assert not list(tmp_path.iterdir())
@@ -102,7 +102,7 @@ def test_write_skew_view_without_changing_alignment(tmp_path, ignore_skew):
         destination,
         layout="expanded",
         kind="digital",
-        ignore_skew=ignore_skew,
+        signal_alignment=alignment,
     )
     for actual, expected in zip(written.signals.values, read.signals.values):
         np.testing.assert_array_equal(actual, expected)
@@ -117,14 +117,14 @@ def test_write_full_raw_skew_view(tmp_path):
         "sample-data/100skew",
         layout="expanded",
         kind="digital",
-        ignore_skew=True,
+        signal_alignment="raw",
     )
     destination = tmp_path / "copy"
 
     read.write(destination, signal_alignment="raw")
 
     written = wfdb.read_signals(
-        destination, layout="expanded", kind="digital", ignore_skew=True
+        destination, layout="expanded", kind="digital", signal_alignment="raw"
     )
     for actual, expected in zip(written.signals.values, read.signals.values):
         np.testing.assert_array_equal(actual, expected)

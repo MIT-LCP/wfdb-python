@@ -1368,7 +1368,7 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
             ):
                 raise ValueError(
                     "Cannot declare raw alignment after source read details were "
-                    "discarded; reread with ignore_skew=True."
+                    "discarded; reread with raw signal alignment."
                 )
             incomplete_tail = self._incomplete_skew_tail
             if source is not None:
@@ -3708,7 +3708,7 @@ def read_record(
     kind: str = "physical",
     layout: str = "uniform",
     combine_segments: bool = True,
-    ignore_skew: bool = False,
+    signal_alignment: str = "aligned",
     resolution: int = 64,
     force_channels: bool = True,
     channel_names: "Sequence[str] | np.ndarray | None" = None,
@@ -3740,8 +3740,9 @@ def read_record(
     combine_segments : bool, optional
         Combine a multi-segment source into one ``Record`` (default), or
         preserve its segments in a ``MultiRecord``.
-    ignore_skew : bool, optional
-        Ignore stored channel skew instead of aligning signal values.
+    signal_alignment : {"aligned", "raw"}, optional
+        Whether returned values have channel skew applied (the default) or
+        retain the alignment of the stored file.
     resolution : {8, 16, 32, 64}, optional
         Numeric width of loaded signal values. Physical values cannot use 8.
     force_channels : bool, optional
@@ -3766,6 +3767,8 @@ def read_record(
 
     """
     _check_new_read_options(kind, layout, resolution, start, stop)
+    if signal_alignment not in ("aligned", "raw"):
+        raise ValueError("signal_alignment must be 'aligned' or 'raw'")
     if channels is not None and channel_names is not None:
         raise ValueError("channels and channel_names cannot be combined")
     if missing_channels not in ("error", "ignore"):
@@ -3810,7 +3813,7 @@ def read_record(
             pn_dir=None,
             m2s=combine_segments,
             smooth_frames=layout == "uniform",
-            ignore_skew=ignore_skew,
+            ignore_skew=signal_alignment == "raw",
             return_res=resolution,
             force_channels=force_channels,
             channel_names=channel_names,
@@ -3861,7 +3864,7 @@ def read_signals(
     stop=None,
     channels=None,
     kind="physical",
-    ignore_skew=False,
+    signal_alignment="aligned",
     resolution=64,
     force_channels=True,
     channel_names=None,
@@ -3887,8 +3890,9 @@ def read_signals(
     layout : {"uniform", "expanded"}
         Required choice between one value per channel per frame and every
         channel sample. Uniform layout averages multi-frequency channels.
-    ignore_skew : bool, optional
-        Ignore stored channel skew instead of aligning signal values.
+    signal_alignment : {"aligned", "raw"}, optional
+        Whether returned values have channel skew applied (the default) or
+        retain the alignment of the stored file.
     resolution : {8, 16, 32, 64}, optional
         Numeric resolution, as for ``rdrecord``. Physical values cannot use 8.
     force_channels : bool, optional
@@ -3915,7 +3919,7 @@ def read_signals(
         channels=channels,
         kind=kind,
         layout=layout,
-        ignore_skew=ignore_skew,
+        signal_alignment=signal_alignment,
         resolution=resolution,
         force_channels=force_channels,
         channel_names=channel_names,
@@ -5127,7 +5131,7 @@ def _skew_for_write(record: Record):
             "Cannot write new skew for already aligned channel(s) "
             + ", ".join(map(str, changed))
             + "; clear skew to write aligned values, or reread with "
-            "ignore_skew=True to preserve source skew."
+            "raw signal alignment to preserve source skew."
         )
     return None
 
@@ -5298,7 +5302,7 @@ def _require_signal_alignment(record: Record, alignment: str | None) -> None:
             + ". Nonzero skew requires signal_alignment: 'aligned' means skew "
             "was applied when reading, or values were filtered or trimmed "
             "from that aligned read; 'raw' means values still have the "
-            "file's skew, as from ignore_skew=True."
+            "file's skew, as from signal_alignment='raw' on a read."
         )
 
 
@@ -5359,11 +5363,11 @@ def write_record(
     Pass ``signal_alignment="raw"`` after replacing aligned values with raw
     values.
     To write raw unaligned values with source skew, read with
-    ``ignore_skew=True`` first; changing
+    ``signal_alignment="raw"`` first; changing
     that read's skew is rejected because the values may lack the extra samples.
     A manually reduced channel list can retain source skew when its values
     remain in source order; use ``read_record(..., channels=[...])`` when
-    selecting channels from a source. A short ``ignore_skew=True`` read cannot
+    selecting channels from a source. A short raw-aligned read cannot
     be written with nonzero skew because it lacks the extra tail samples
     needed to preserve alignment. Read the full source or clear skew first.
 

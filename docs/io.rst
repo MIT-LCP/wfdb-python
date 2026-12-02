@@ -187,14 +187,14 @@ When any selected channel has nonzero skew, ``write_record`` and
 ``Record.write`` require ``signal_alignment``. Use ``"aligned"`` when skew
 was applied during reading or values were filtered or trimmed from that
 aligned read. Use ``"raw"`` when the values still have the file's skew,
-including reads made with ``ignore_skew=True``. This is also required after
-replacing an aligned array with raw values:
+including reads made with ``signal_alignment="raw"``. This is also required
+after replacing an aligned array with raw values:
 
 .. code-block:: python
 
     aligned = wfdb.read_record("sample-data/100skew", kind="digital")
     raw = wfdb.read_record(
-        "sample-data/100skew", kind="digital", ignore_skew=True
+        "sample-data/100skew", kind="digital", signal_alignment="raw"
     )
     aligned.d_signal = raw.d_signal
     wfdb.write_record("output/100skew-copy", aligned, signal_alignment="raw")
@@ -207,7 +207,7 @@ A shortened raw view may still lack tail samples needed
 to preserve source skew, and the writer rejects it before creating files. A
 raw alignment option also cannot override changed source skew. After pickling,
 the source selection is unavailable, so requesting raw alignment on a read record
-is rejected; reread the source with ``ignore_skew=True`` instead.
+is rejected; reread the source with ``signal_alignment="raw"`` instead.
 The legacy ``rdsamp`` result is an array and a small fields dictionary;
 passing that dictionary to ``wrsamp`` does not work directly because it
 contains fields such as ``sig_len`` that ``wrsamp`` does not accept, and it
@@ -477,7 +477,9 @@ The legacy read options map to the new reader as follows:
 ``read_signals`` always returns a ``SignalRead``; unlike ``rdsamp``, it does
 not return an ``(array, fields)`` pair. ``read_record`` remains available when
 the mutable ``Record`` or an uncombined ``MultiRecord`` is needed.
-``channels``, ``channel_names``, and ``ignore_skew`` keep their names.
+``channels`` and ``channel_names`` keep their names. For a raw read, pass
+``signal_alignment="raw"`` to ``read_record`` or ``read_signals``; the default
+is ``"aligned"``. The legacy ``rdrecord`` keeps ``ignore_skew``.
 
 Conversions return a new result with independent arrays, even when the values
 already have the requested kind. They preserve the layout and leave the
@@ -530,7 +532,7 @@ same file bytes or source file layout. Flattened multi-segment data becomes
 one record. If any selected channel has nonzero skew, pass
 ``signal_alignment="aligned"`` for an aligned read or transformed aligned
 values, or ``signal_alignment="raw"`` for values retaining file skew (as
-from ``ignore_skew=True``). The arrays inside ``SignalRead`` remain mutable,
+from a raw read). The arrays inside ``SignalRead`` remain mutable,
 so the writer cannot infer their current alignment from the original read.
 The supported writable signal formats are those of ``Record.wrsamp``: 80,
 212, 16, 24, 32, 508, 516, and 524. Other formats and invalid channel

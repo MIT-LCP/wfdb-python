@@ -13,7 +13,7 @@ def test_replacing_aligned_values_with_raw_values(tmp_path, writer):
     """The declaration preserves source skew and the aligned signal."""
     path = "sample-data/100skew"
     aligned = wfdb.read_record(path, start=649000, kind="digital")
-    raw = wfdb.read_record(path, start=649000, kind="digital", ignore_skew=True)
+    raw = wfdb.read_record(path, start=649000, kind="digital", signal_alignment="raw")
     aligned.d_signal = raw.d_signal
     previous = (aligned._applied_skew, aligned._read_skew)
 
@@ -35,7 +35,7 @@ def test_replacing_aligned_values_with_raw_values(tmp_path, writer):
 def test_replacing_raw_values_with_aligned_values(tmp_path):
     """The declaration prevents applying source skew a second time."""
     path = "sample-data/100skew"
-    raw = wfdb.read_record(path, start=649000, kind="digital", ignore_skew=True)
+    raw = wfdb.read_record(path, start=649000, kind="digital", signal_alignment="raw")
     aligned = wfdb.read_record(path, start=649000, kind="digital")
     raw.d_signal = aligned.d_signal
     raw.write(tmp_path / "copy", signal_alignment="aligned")
@@ -49,7 +49,7 @@ def test_short_selection_declared_raw_still_rejects_missing_tail(tmp_path):
     """A declaration cannot invent samples beyond a selected view."""
     record = wfdb.read_record("sample-data/100skew", stop=100, kind="digital")
     raw = wfdb.read_record(
-        "sample-data/100skew", stop=100, kind="digital", ignore_skew=True
+        "sample-data/100skew", stop=100, kind="digital", signal_alignment="raw"
     )
     record.d_signal = raw.d_signal
     with pytest.raises(ValueError, match="Cannot write raw signal values"):
@@ -57,14 +57,14 @@ def test_short_selection_declared_raw_still_rejects_missing_tail(tmp_path):
     assert not list(tmp_path.iterdir())
 
 
-@pytest.mark.parametrize("ignore_skew", [False, True])
-def test_raw_declaration_does_not_accept_changed_source_skew(tmp_path, ignore_skew):
+@pytest.mark.parametrize("alignment", ["aligned", "raw"])
+def test_raw_declaration_does_not_accept_changed_source_skew(tmp_path, alignment):
     """The read's skew remains authoritative after a declaration."""
     path = "sample-data/100skew"
     record = wfdb.read_record(
-        path, start=649000, kind="digital", ignore_skew=ignore_skew
+        path, start=649000, kind="digital", signal_alignment=alignment
     )
-    raw = wfdb.read_record(path, start=649000, kind="digital", ignore_skew=True)
+    raw = wfdb.read_record(path, start=649000, kind="digital", signal_alignment="raw")
     record.d_signal = raw.d_signal
     record.skew = [0, 7]
     with pytest.raises(ValueError, match="skew that differs from the source read"):
@@ -75,7 +75,9 @@ def test_raw_declaration_does_not_accept_changed_source_skew(tmp_path, ignore_sk
 def test_aligned_declaration_does_not_accept_changed_source_skew(tmp_path):
     """Switching to aligned values does not reset the original skew."""
     path = "sample-data/100skew"
-    record = wfdb.read_record(path, start=649000, kind="digital", ignore_skew=True)
+    record = wfdb.read_record(
+        path, start=649000, kind="digital", signal_alignment="raw"
+    )
     aligned = wfdb.read_record(path, start=649000, kind="digital")
     record.d_signal = aligned.d_signal
     record.skew = [0, 7]
@@ -94,7 +96,7 @@ def test_raw_declaration_checks_replacement_frame_count(tmp_path, layout):
         stop=649500,
         kind="digital",
         layout=layout,
-        ignore_skew=True,
+        signal_alignment="raw",
     )
     if layout == "uniform":
         record.d_signal = raw.d_signal
@@ -106,13 +108,15 @@ def test_raw_declaration_checks_replacement_frame_count(tmp_path, layout):
     assert not list(tmp_path.iterdir())
 
 
-@pytest.mark.parametrize("ignore_skew", [False, True])
-def test_pickled_read_cannot_write_raw_without_source_details(tmp_path, ignore_skew):
+@pytest.mark.parametrize("alignment", ["aligned", "raw"])
+def test_pickled_read_cannot_write_raw_without_source_details(tmp_path, alignment):
     """A pickle cannot silently drop the information needed for the tail check."""
     path = "sample-data/100skew"
-    record = wfdb.read_record(path, stop=100, kind="digital", ignore_skew=ignore_skew)
+    record = wfdb.read_record(
+        path, stop=100, kind="digital", signal_alignment=alignment
+    )
     record = pickle.loads(pickle.dumps(record))
-    raw = wfdb.read_record(path, stop=100, kind="digital", ignore_skew=True)
+    raw = wfdb.read_record(path, stop=100, kind="digital", signal_alignment="raw")
     record.d_signal = raw.d_signal
 
     with pytest.raises(ValueError, match="source read details were discarded"):
@@ -125,7 +129,7 @@ def test_write_alignment_option_selects_one_of_multiple_loaded_forms(tmp_path):
     path = "sample-data/100skew"
     record = wfdb.read_record(path, start=649000, kind="digital")
     record.p_signal = record.dac()
-    raw = wfdb.read_record(path, start=649000, kind="digital", ignore_skew=True)
+    raw = wfdb.read_record(path, start=649000, kind="digital", signal_alignment="raw")
     record.d_signal = raw.d_signal
 
     record.write(tmp_path / "copy", kind="digital", signal_alignment="raw")
@@ -139,7 +143,7 @@ def test_write_alignment_option_does_not_outlive_a_write(tmp_path):
     """A later write needs its own alignment declaration."""
     path = "sample-data/100skew"
     record = wfdb.read_record(path, start=649000, kind="digital")
-    raw = wfdb.read_record(path, start=649000, kind="digital", ignore_skew=True)
+    raw = wfdb.read_record(path, start=649000, kind="digital", signal_alignment="raw")
     record.d_signal = raw.d_signal
     record.write(tmp_path / "raw", signal_alignment="raw")
 

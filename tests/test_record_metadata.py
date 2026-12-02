@@ -85,10 +85,12 @@ def test_grouped_channels_are_unavailable_during_storage_list_edit():
     ]
 
 
-@pytest.mark.parametrize("ignore_skew", [False, True])
-def test_grouped_storage_omits_ambiguous_skew(ignore_skew):
+@pytest.mark.parametrize("alignment", ["aligned", "raw"])
+def test_grouped_storage_omits_ambiguous_skew(alignment):
     """The source skew is not misrepresented as loaded-value alignment."""
-    record = wfdb.read_record("sample-data/100skew", stop=10, ignore_skew=ignore_skew)
+    record = wfdb.read_record(
+        "sample-data/100skew", stop=10, signal_alignment=alignment
+    )
 
     assert record.source_header.signals[1].skew == 3
     assert record.skew[1] == 3

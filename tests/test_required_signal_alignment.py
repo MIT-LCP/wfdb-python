@@ -34,7 +34,7 @@ def test_skew_requires_choice_before_writing(tmp_path, writer, layout, kind):
         _write(writer, source, path)
     assert "'aligned'" in str(e.value)
     assert "'raw'" in str(e.value)
-    assert "ignore_skew=True" in str(e.value)
+    assert "signal_alignment='raw'" in str(e.value)
     assert "channel 1 (V5) has skew 3" in str(e.value)
     assert list(tmp_path.iterdir()) == []
 
@@ -69,11 +69,11 @@ def test_raw_full_read_retains_skew(tmp_path, writer):
             "sample-data/100skew",
             kind="digital",
             layout="uniform",
-            ignore_skew=True,
+            signal_alignment="raw",
         )
     else:
         source = wfdb.read_record(
-            "sample-data/100skew", kind="digital", ignore_skew=True
+            "sample-data/100skew", kind="digital", signal_alignment="raw"
         )
     path = tmp_path / "copy"
     _write(writer, source, path, "raw")
@@ -93,7 +93,7 @@ def test_signal_read_in_place_replacement_requires_choice(tmp_path):
         stop=20,
         kind="digital",
         layout="uniform",
-        ignore_skew=True,
+        signal_alignment="raw",
     )
     aligned.signals.values[:] = raw.signals.values
     with pytest.raises(ValueError, match="Nonzero skew requires signal_alignment"):

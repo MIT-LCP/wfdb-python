@@ -489,7 +489,9 @@ def test_write_rejects_unmapped_skew_after_manual_channel_removal(tmp_path):
 @pytest.mark.parametrize("writer", ["write", "wrsamp"])
 def test_ignored_skew_accepts_manual_channel_subset(tmp_path, writer):
     """A retained source skew follows a manually selected raw channel."""
-    source = wfdb.read_record("sample-data/100skew", kind="digital", ignore_skew=True)
+    source = wfdb.read_record(
+        "sample-data/100skew", kind="digital", signal_alignment="raw"
+    )
     _keep_one_channel_in_place(source, 1)
     source.record_name = "copy"
     source.file_name = ["copy.dat"]
@@ -510,7 +512,7 @@ def test_ignored_skew_accepts_manual_channel_subset(tmp_path, writer):
 def test_ignored_skew_rejects_unmapped_channel_subset(tmp_path, writer):
     """An unmatched skew after channel removal gets selection guidance."""
     source = wfdb.read_record(
-        "sample-data/100skew", stop=200, kind="digital", ignore_skew=True
+        "sample-data/100skew", stop=200, kind="digital", signal_alignment="raw"
     )
     _keep_one_channel_in_place(source, 1)
     source.skew = [4]
