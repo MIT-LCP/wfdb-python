@@ -1,6 +1,7 @@
 import contextlib
 import copy
 import datetime
+import inspect
 import multiprocessing.dummy
 import operator
 import os
@@ -1669,53 +1670,7 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
         self.skew = skew_to_write
 
         try:
-            # A record whose signals have no files, such as the layout header
-            # of a variable layout multi-segment record, has no samples:
-            # only its header is written.
-            has_signal_files = self.n_sig > 0 and (
-                self.file_name is None or any(f != "~" for f in self.file_name)
-            )
-            if (
-                has_signal_files
-                and self.file_name is not None
-                and "~" in self.file_name
-            ):
-                raise ValueError(
-                    "Writing a record with both null signals (file name '~') and "
-                    "signals with samples is not supported"
-                )
-
-            # Update the checksum field (except for channels that did not have
-            # a checksum to begin with, or where the checksum was already
-            # valid.)
-            if self.checksum is not None and has_signal_files:
-                checksums = self.calc_checksum(expanded=expanded)
-                for ch, old_val in enumerate(self.checksum):
-                    if (
-                        old_val is None
-                        or (checksums[ch] - old_val) % _signal.CHECKSUM_MODULUS == 0
-                    ):
-                        checksums[ch] = old_val
-                self.checksum = checksums
-
-            if wfdb_archive is None and has_signal_files and self.file_name:
-                self._warn_about_replacing_other_files(write_dir)
-
-            with archive_for_writing(wfdb_archive, write_dir) as archive:
-                # Perform field validity and cohesion checks, and write the
-                # header file.
-                signal_snapshot = self._write_checked_header(
-                    write_dir, expanded, archive
-                )
-                if has_signal_files:
-                    # Perform signal validity and cohesion checks, and write the
-                    # associated dat files.
-                    self.wr_dats(
-                        expanded=expanded,
-                        write_dir=write_dir,
-                        wfdb_archive=archive,
-                        signal_snapshot=signal_snapshot,
-                    )
+            _write_prepared_files(self, expanded, write_dir, wfdb_archive)
         finally:
             self.skew = skew
             if converted:
@@ -1835,12 +1790,23 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
             own = set()
         others = [file_name for file_name in existing if file_name not in own]
         if others:
+            stacklevel = 1
+            frame = inspect.currentframe()
+            package_root = Path(__file__).resolve().parents[1]
+            try:
+                while frame is not None and Path(
+                    frame.f_code.co_filename
+                ).resolve().is_relative_to(package_root):
+                    stacklevel += 1
+                    frame = frame.f_back
+            finally:
+                del frame
             warnings.warn(
                 f"Writing record {record_name!r} replaces existing signal files "
                 f"{', '.join(others)}, which are named by `file_name`, not "
                 "`record_name`. To write a copy of a record under a new name, "
                 "set `file_name` too.",
-                stacklevel=3,
+                stacklevel=stacklevel,
             )
 
     def _arrange_fields(self, channels, sampfrom, smooth_frames):
@@ -5067,6 +5033,42 @@ def _get_wanted_channels(wanted_sig_names, record_sig_names, pad=False):
 
 
 # ------------------- /Reading Records -------------------#
+
+
+def _write_prepared_files(writer, expanded, write_dir, wfdb_archive):
+    """Write checked header and signal files from prepared encoder fields."""
+    # A layout header with no signal files has only a header to write.
+    has_signal_files = writer.n_sig > 0 and (
+        writer.file_name is None or any(name != "~" for name in writer.file_name)
+    )
+    if has_signal_files and writer.file_name is not None and "~" in writer.file_name:
+        raise ValueError(
+            "Writing a record with both null signals (file name '~') and "
+            "signals with samples is not supported"
+        )
+
+    # Keep an omitted checksum, or a supplied checksum equal modulo 65536.
+    if writer.checksum is not None and has_signal_files:
+        checksums = writer.calc_checksum(expanded=expanded)
+        for channel, previous in enumerate(writer.checksum):
+            if (
+                previous is None
+                or (checksums[channel] - previous) % _signal.CHECKSUM_MODULUS == 0
+            ):
+                checksums[channel] = previous
+        writer.checksum = checksums
+
+    if wfdb_archive is None and has_signal_files and writer.file_name:
+        writer._warn_about_replacing_other_files(write_dir)
+    with archive_for_writing(wfdb_archive, write_dir) as archive:
+        snapshot = writer._write_checked_header(write_dir, expanded, archive)
+        if has_signal_files:
+            writer.wr_dats(
+                expanded=expanded,
+                write_dir=write_dir,
+                wfdb_archive=archive,
+                signal_snapshot=snapshot,
+            )
 
 
 def _destination_file_names(file_names, name: str, n_signals: int) -> list[str]:

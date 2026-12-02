@@ -1,0 +1,42 @@
+"""Check that overwrite warnings identify the user's write call."""
+
+import warnings
+
+import pytest
+
+import wfdb
+
+
+@pytest.mark.parametrize(
+    "writer", ["write_record", "record_write", "signal_read_write", "wrsamp"]
+)
+def test_overwrite_warning_points_to_caller(tmp_path, writer):
+    """Each write path reports the user's call site."""
+    (tmp_path / "copy.dat").write_bytes(b"existing")
+    if writer == "signal_read_write":
+        source = wfdb.read_signals(
+            "sample-data/100", stop=10, kind="digital", layout="uniform"
+        )
+    else:
+        source = wfdb.read_record(
+            "sample-data/100", stop=10, kind="digital", layout="uniform"
+        )
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        if writer == "write_record":
+            wfdb.write_record(tmp_path / "copy", source)
+        elif writer in ("record_write", "signal_read_write"):
+            source.write(tmp_path / "copy")
+        else:
+            source.record_name = "copy"
+            source.file_name = ["copy.dat"] * source.n_sig
+            source.wrsamp(write_dir=str(tmp_path))
+
+    overwrite = [
+        warning
+        for warning in caught
+        if "replaces existing signal files" in str(warning.message)
+    ]
+    assert len(overwrite) == 1
+    assert overwrite[0].filename == __file__
