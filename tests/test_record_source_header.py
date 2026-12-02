@@ -178,6 +178,39 @@ def test_parsed_signal_lines_keep_skew_with_their_signals():
     assert header.skew == [None, 3]
 
 
+def test_single_header_projection_preserves_legacy_state_and_mutability():
+    """Parsed signal lines become independent legacy lists without extra state."""
+    source = record._read_header_fields("sample-data/100skew", pn_dir=None)
+    header = record._record_from_header_fields(source)
+
+    assert set(vars(header)) == set(vars(wfdb.Record()))
+    for field in _header.RECORD_SPECS.index:
+        if field != "n_seg":
+            assert getattr(header, field) == getattr(source.record_fields, field)
+    for field in _header.SIGNAL_SPECS.index:
+        assert getattr(header, field) == [
+            getattr(signal, field) for signal in source.signals
+        ]
+    assert pickle.loads(pickle.dumps(header)) == header
+
+    copied = copy.deepcopy(header)
+    copied.skew[1] = 0
+    copied.sig_name[0] = "edited"
+    assert header.skew == [None, 3]
+    assert header.sig_name[0] != "edited"
+    assert source.signals[1].skew == 3
+
+
+def test_header_without_signal_lines_keeps_unset_channel_fields():
+    """An empty single-segment header retains the legacy None values."""
+    parsed = _header._parse_header_fields("empty 0 360 10\n")
+    header = record._record_from_header_fields(parsed)
+
+    assert set(vars(header)) == set(vars(wfdb.Record()))
+    assert header.n_sig == 0
+    assert all(getattr(header, field) is None for field in _header.SIGNAL_SPECS.index)
+
+
 def test_parsed_segment_lines_keep_names_with_lengths():
     """Empty and layout segments retain their lengths in parsed headers."""
     path = "sample-data/multi-segment/p000878/p000878-2137-10-26-16-57"
@@ -195,3 +228,33 @@ def test_parsed_segment_lines_keep_names_with_lengths():
     assert header.seg_len[:3] == [0, 3750, 2000]
     header.seg_name[1] = "changed"
     assert source.segments[1].seg_name == "~"
+
+
+@pytest.mark.parametrize(
+    ("path", "layout"),
+    [
+        ("sample-data/multi-segment/041s/041s", "fixed"),
+        (
+            "sample-data/multi-segment/p000878/p000878-2137-10-26-16-57",
+            "variable",
+        ),
+    ],
+)
+def test_segment_header_projection_preserves_legacy_state(path, layout):
+    """Parsed segment pairs become independent lists on MultiRecord."""
+    source = record._read_header_fields(path, pn_dir=None)
+    header = record._record_from_header_fields(source)
+
+    assert set(vars(header)) == set(vars(wfdb.MultiRecord())) | {"n_seg"}
+    assert header.layout == layout
+    assert header.n_seg == len(source.segments)
+    for field in _header.RECORD_SPECS.index:
+        assert getattr(header, field) == getattr(source.record_fields, field)
+    assert header.seg_name == [segment.seg_name for segment in source.segments]
+    assert header.seg_len == [segment.seg_len for segment in source.segments]
+    assert vars(pickle.loads(pickle.dumps(header))) == vars(header)
+
+    copied = copy.deepcopy(header)
+    copied.seg_name[0] = "edited"
+    assert header.seg_name[0] != "edited"
+    assert source.segments[0].seg_name != "edited"
