@@ -17,7 +17,7 @@ def _storage(record):
 def test_selected_record_storage_keeps_source_skew_separate():
     """Current declarations and source header stay separate after selection."""
     record = wfdb.read_record(
-        "sample-data/100skew", stop=8, channels=[1], kind="digital"
+        "sample-data/100skew", layout="uniform", stop=8, channels=[1], kind="digital"
     )
     storage = _storage(record)
 
@@ -84,6 +84,7 @@ def test_variable_layout_storage_keeps_null_signal_fields():
     """Layout channels can describe storage without loaded samples."""
     selected = wfdb.read_record(
         "sample-data/multi-segment/p000878/p000878-2137-10-26-16-57",
+        layout="uniform",
         stop=100,
         channels=[1, 0],
         kind="digital",

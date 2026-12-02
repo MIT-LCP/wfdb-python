@@ -2170,12 +2170,12 @@ class TestWriteAppliedSkew:
 
     def test_processed_aligned_values_can_be_written(self, tmp_path):
         """A new array derived from aligned values retains their alignment."""
-        record = wfdb.read_record("sample-data/100skew", stop=100)
+        record = wfdb.read_record("sample-data/100skew", layout="uniform", stop=100)
         record.p_signal = record.p_signal - record.p_signal.mean(axis=0)
 
         record.write(tmp_path / "copy", signal_alignment="aligned")
 
-        written = wfdb.read_record(tmp_path / "copy")
+        written = wfdb.read_record(tmp_path / "copy", layout="uniform")
         assert not any(
             signal.skew for signal in wfdb.read_header(tmp_path / "copy").signals
         )

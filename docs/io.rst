@@ -16,16 +16,16 @@ WFDB Records
               rdsamp, iter_dataframes, wrsamp, sampfreq, signame, wfdbdesc,
               wfdbtime
 
-``read_record(path)`` returns the same mutable ``Record`` or ``MultiRecord``
-as ``rdrecord``. It names the selected frame range ``start`` and ``stop``
+``read_record(path, layout="uniform")`` returns the same mutable ``Record``
+or ``MultiRecord`` as ``rdrecord``. It names the selected frame range
+``start`` and ``stop``
 (exclusive), uses ``kind`` and ``layout`` for the loaded signal values, and
-spells out ``combine_segments`` and ``resolution``. Its signal defaults match
-``rdrecord``: physical values, uniform layout, and combined segments.
-The uniform default is intentional: ``read_record(path)`` has the same
-values as ``rdrecord(path)``. Use ``layout="expanded"`` to keep every sample
-of a multi-frequency signal. ``read_signals`` instead requires an explicit
-layout. ``rdrecord`` remains available with its existing arguments and
-behavior.
+spells out ``combine_segments`` and ``resolution``. The caller must choose
+``layout="uniform"`` or ``layout="expanded"``. Uniform layout averages
+samples when a channel has more than one sample per frame; expanded layout
+keeps every sample. Other defaults are physical values and combined segments.
+``read_signals`` also requires an explicit layout. ``rdrecord`` remains
+available with its existing arguments and behavior.
 
 When selecting channels by name, ``read_record`` and ``read_signals`` raise
 an error if any requested name is absent from the source header. Use
@@ -138,7 +138,7 @@ names retain their existing behavior.
 
     import wfdb
 
-    record = wfdb.read_record("sample-data/100", stop=10)
+    record = wfdb.read_record("sample-data/100", layout="uniform", stop=10)
     assert record.signal_names == ["MLII", "V5"]
     record.signal_names[0] = "ECG"
     assert record.sig_name[0] == "ECG"
@@ -161,7 +161,8 @@ copy from that array.
 .. code-block:: python
 
     record = wfdb.read_record(
-        "sample-data/100", start=100, stop=200, kind="digital"
+        "sample-data/100", layout="uniform", start=100, stop=200,
+        kind="digital",
     )
     assert record.d_signal.shape == (100, 2)
 
@@ -175,9 +176,13 @@ For a read/write round trip, pass the loaded ``Record`` to ``write_record``:
     import wfdb
 
     Path("output").mkdir(exist_ok=True)
-    original = wfdb.read_record("sample-data/100", kind="digital")
+    original = wfdb.read_record(
+        "sample-data/100", layout="uniform", kind="digital"
+    )
     wfdb.write_record("output/100-copy", original)
-    restored = wfdb.read_record("output/100-copy", kind="digital")
+    restored = wfdb.read_record(
+        "output/100-copy", layout="uniform", kind="digital"
+    )
     np.testing.assert_array_equal(restored.digital_signals, original.digital_signals)
 
 This preserves the logical digital samples and record metadata needed for
@@ -192,9 +197,12 @@ after replacing an aligned array with raw values:
 
 .. code-block:: python
 
-    aligned = wfdb.read_record("sample-data/100skew", kind="digital")
+    aligned = wfdb.read_record(
+        "sample-data/100skew", layout="uniform", kind="digital"
+    )
     raw = wfdb.read_record(
-        "sample-data/100skew", kind="digital", signal_alignment="raw"
+        "sample-data/100skew", layout="uniform", kind="digital",
+        signal_alignment="raw",
     )
     aligned.d_signal = raw.d_signal
     wfdb.write_record("output/100skew-copy", aligned, signal_alignment="raw")
@@ -472,7 +480,8 @@ The legacy read options map to the new reader as follows:
      - ``read_signals`` always combines segments.
    * - ``m2s=False`` on ``rdrecord``
      - No equivalent
-     - Use ``read_record(combine_segments=False)`` for a ``MultiRecord``.
+     - Use ``read_record(path, layout="uniform", combine_segments=False)``
+       for a ``MultiRecord``.
 
 ``read_signals`` always returns a ``SignalRead``; unlike ``rdsamp``, it does
 not return an ``(array, fields)`` pair. ``read_record`` remains available when
@@ -579,12 +588,12 @@ The three segment descriptors answer different questions:
      - Full source record; each entry gives its declared ``n_frames``.
      - Every reference in the main header, including the zero-length layout
        entry and ``"~"`` gaps. No segment files are read.
-   * - ``read_record(path, combine_segments=False).segment_views``:
+   * - ``read_record(path, layout="uniform", combine_segments=False).segment_views``:
        ``SegmentView``
      - Selected result; ``start`` and exclusive ``stop`` begin at zero.
      - Every segment in the preserved result, including the layout entry,
        gaps, and data segments whose values were not loaded.
-   * - ``read_record(path).source_segments``: ``SourceSegment``
+   * - ``read_record(path, layout="uniform").source_segments``: ``SourceSegment``
      - Combined result; ``start`` and exclusive ``stop`` begin at zero.
      - Every segment contributing frames, including gaps and data segments
        with no selected channel values. Zero-length layout entries are absent.
@@ -609,7 +618,7 @@ Use ``read_signals`` when only the selected signal values and metadata are
 needed. It returns a ``SignalRead`` for either a single-segment source or a
 combined multi-segment source; the latter retains ``source_segments`` for
 provenance. A preserved segment sequence is available through
-``read_record(..., combine_segments=False)``.
+``read_record(..., layout="uniform", combine_segments=False)``.
 
 ``MultiRecord.segment_views`` is a read-only snapshot derived from the current
 ``seg_name`` and ``seg_len`` lists. Each descriptor also has an ``index``,
@@ -637,7 +646,7 @@ segments have no samples for them.
 
     path = "sample-data/multi-segment/s25047/s25047-2704-05-04-10-44"
     record = wfdb.read_record(
-        path, start=25735, stop=25750, force_channels=True
+        path, layout="uniform", start=25735, stop=25750, force_channels=True
     )
     assert record.n_frames == 15
     assert [(s.name, s.start, s.stop) for s in record.source_segments] == [
@@ -646,7 +655,7 @@ segments have no samples for them.
     ]
 
     segments = wfdb.read_record(
-        path, start=25735, stop=25750,
+        path, layout="uniform", start=25735, stop=25750,
         force_channels=True, combine_segments=False,
     )
     assert isinstance(segments, wfdb.MultiRecord)
@@ -658,14 +667,14 @@ segments have no samples for them.
     ]
 
     abp = wfdb.read_record(
-        path, start=25740, stop=25750,
+        path, layout="uniform", start=25740, stop=25750,
         channel_names=["ABP"], force_channels=True,
     )
     assert [(s.name, s.start, s.stop) for s in abp.source_segments] == [
         ("3234460_0001", 0, 10),
     ]
     abp_segments = wfdb.read_record(
-        path, start=25740, stop=25750,
+        path, layout="uniform", start=25740, stop=25750,
         channel_names=["ABP"], force_channels=True, combine_segments=False,
     )
     assert abp_segments.seg_name[1] == "3234460_0001"
@@ -868,7 +877,7 @@ To search local directories before reading, call ``find_record`` explicitly:
     path = wfdb.find_record(
         "mitdb/100", search_path=["/data/physionet", "."]
     )
-    record = wfdb.read_record(path)
+    record = wfdb.read_record(path, layout="uniform")
 
 The first directory containing ``mitdb/100.hea`` or a ``.wfdb`` archive
 wins; within one directory, the header takes precedence if both exist.
@@ -929,7 +938,7 @@ write a record into an archive, pass the path of the archive as the
     record = wfdb.rdrecord("100.wfdb")
     record = wfdb.rdrecord("100.wfdb", sampfrom=1000, sampto=2000)
     record = wfdb.read_record("s3://bucket/records/100.wfdb",
-                              start=1000, stop=2000)
+                              layout="uniform", start=1000, stop=2000)
 
     # Put the files of an existing record, including its annotations,
     # into an archive, and read the annotations
@@ -1030,7 +1039,9 @@ newest one.
 
     import wfdb
 
-    record = wfdb.read_record("physionet://mitdb/1.0.0/100", stop=3600)
+    record = wfdb.read_record(
+        "physionet://mitdb/1.0.0/100", layout="uniform", stop=3600
+    )
     ann = wfdb.read_annotations("physionet://mitdb/1.0.0/100.atr")
 
 Files are read with HTTP range requests: open databases from the AWS open
@@ -1074,7 +1085,8 @@ the remote source is explicit:
 .. code-block:: python
 
     record = wfdb.read_record(
-        "https://mirror.example.org/files/mitdb/1.0.0/100", stop=3600
+        "https://mirror.example.org/files/mitdb/1.0.0/100",
+        layout="uniform", stop=3600
     )
     annotations = wfdb.read_annotations(
         "https://mirror.example.org/files/mitdb/1.0.0/100.atr"

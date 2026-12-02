@@ -14,7 +14,7 @@ def test_find_record_uses_first_directory_and_is_readable(tmp_path):
     found = wfdb.find_record("100", search_path=[missing, "sample-data"])
 
     assert found == Path("sample-data/100").absolute()
-    assert wfdb.read_record(found, stop=5).n_frames == 5
+    assert wfdb.read_record(found, layout="uniform", stop=5).n_frames == 5
 
 
 def test_find_record_preserves_search_order_and_dotted_stems(tmp_path):

@@ -49,7 +49,7 @@ def test_selected_record_metadata_is_a_fresh_immutable_snapshot():
 
 def test_grouped_channel_metadata_tracks_current_fields_not_source():
     """A grouped snapshot follows edits while source provenance stays fixed."""
-    record = wfdb.read_record("sample-data/100", stop=4, channels=[1])
+    record = wfdb.read_record("sample-data/100", layout="uniform", stop=4, channels=[1])
     first = record.metadata
 
     assert len(first.channels) == 1
@@ -89,7 +89,7 @@ def test_grouped_channels_are_unavailable_during_storage_list_edit():
 def test_grouped_storage_omits_ambiguous_skew(alignment):
     """The source skew is not misrepresented as loaded-value alignment."""
     record = wfdb.read_record(
-        "sample-data/100skew", stop=10, signal_alignment=alignment
+        "sample-data/100skew", layout="uniform", stop=10, signal_alignment=alignment
     )
 
     assert record.source_header.signals[1].skew == 3

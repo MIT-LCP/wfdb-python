@@ -31,7 +31,7 @@ Read ten seconds of ECG and its beat annotations from the
 ```python
 import wfdb
 
-record = wfdb.read_record("physionet://mitdb/1.0.0/100", stop=3600)
+record = wfdb.read_record("physionet://mitdb/1.0.0/100", layout="uniform", stop=3600)
 annotation = wfdb.read_annotations("physionet://mitdb/1.0.0/100.atr", stop=3600)
 
 print(record.fs)  # Sampling frequency: 360 Hz
@@ -46,7 +46,7 @@ The `physionet://` URI reads data from PhysioNet. For local files, pass the
 record stem to `read_record` and the annotation filename to `read_annotations`:
 
 ```python
-record = wfdb.read_record("path/to/record")
+record = wfdb.read_record("path/to/record", layout="uniform")
 annotation = wfdb.read_annotations("path/to/record.atr")
 ```
 

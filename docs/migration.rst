@@ -57,7 +57,9 @@ copy:
     import wfdb
 
     Path("output").mkdir(exist_ok=True)
-    record = wfdb.read_record("physionet://mitdb/1.0.0/100", stop=3600)
+    record = wfdb.read_record(
+        "physionet://mitdb/1.0.0/100", layout="uniform", stop=3600
+    )
     annotation = wfdb.read_annotations(
         "physionet://mitdb/1.0.0/100.atr", stop=3600
     )
@@ -169,7 +171,8 @@ Reading arguments
    * - ``m2s``
      - ``combine_segments``
      - ``read_signals`` always combines segments; use
-       ``read_record(..., combine_segments=False)`` for a ``MultiRecord``.
+       ``read_record(..., layout="uniform", combine_segments=False)``
+       for a ``MultiRecord``.
    * - ``return_res``
      - ``resolution``
      - Selects the numeric width in bits.
@@ -305,13 +308,13 @@ Put the source in the path instead:
    * - Legacy
      - Newer
    * - ``rdrecord("100", pn_dir="mitdb/1.0.0")``
-     - ``read_record("physionet://mitdb/1.0.0/100")``
+     - ``read_record("physionet://mitdb/1.0.0/100", layout="uniform")``
    * - ``rdrecord("100", pn_dir="mitdb")``
-     - ``read_record("physionet://mitdb/latest/100")``; pin a version for
+     - ``read_record("physionet://mitdb/latest/100", layout="uniform")``; pin a version for
        reproducible results
    * - ``set_db_index_url(url)`` with ``pn_dir``
      - A complete HTTP URL, such as
-       ``read_record("https://mirror.example.org/files/mitdb/1.0.0/100")``
+       ``read_record("https://mirror.example.org/files/mitdb/1.0.0/100", layout="uniform")``
 
 See :ref:`reading-from-physionet` and :ref:`reading-from-custom-http-server`.
 Cloud storage URIs such as ``s3://`` and local ``.wfdb`` archives work the

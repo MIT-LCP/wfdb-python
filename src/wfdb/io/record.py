@@ -3706,7 +3706,7 @@ def read_record(
     stop: int | None = None,
     channels: "Sequence[int] | np.ndarray | None" = None,
     kind: str = "physical",
-    layout: str = "uniform",
+    layout: str,
     combine_segments: bool = True,
     signal_alignment: str = "aligned",
     resolution: int = 64,
@@ -3717,9 +3717,10 @@ def read_record(
     """Read a WFDB record with explicit source, signal, and segment options.
 
     This returns the same mutable ``Record`` or ``MultiRecord`` as
-    ``rdrecord``. By default, multi-segment records are combined into one
-    ``Record`` and multi-frequency signals are smoothed to one value per
-    frame. ``rdrecord`` retains its existing signature and behavior.
+    ``rdrecord``. Multi-segment records are combined into one ``Record`` by
+    default. Choose ``layout="uniform"`` to smooth multi-frequency signals
+    to one value per frame, or ``layout="expanded"`` to retain every sample.
+    ``rdrecord`` retains its existing signature and behavior.
 
     Parameters
     ----------
@@ -3733,7 +3734,7 @@ def read_record(
     kind : {"physical", "digital"}, optional
         Load physical values into ``p_signal`` or ``e_p_signal``, or digital
         values into ``d_signal`` or ``e_d_signal``.
-    layout : {"uniform", "expanded"}, optional
+    layout : {"uniform", "expanded"}
         Return one value per channel per frame, or every channel sample.
         Uniform layout averages samples within a frame when a channel has
         more than one sample per frame.

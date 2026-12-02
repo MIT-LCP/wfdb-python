@@ -37,19 +37,23 @@ def test_wrsamp_rejects_sliced_signal_before_writing(tmp_path, expanded, kind, f
 
 def test_wrsamp_checks_only_the_selected_signal_form(tmp_path):
     """An unrelated physical array does not override loaded digital values."""
-    record = wfdb.read_record("sample-data/100", stop=4, kind="digital")
+    record = wfdb.read_record(
+        "sample-data/100", layout="uniform", stop=4, kind="digital"
+    )
     expected = record.d_signal.copy()
     record.p_signal = record.dac()[:, :1]
 
     record.wrsamp(write_dir=str(tmp_path))
 
-    written = wfdb.read_record(tmp_path / "100", kind="digital")
+    written = wfdb.read_record(tmp_path / "100", layout="uniform", kind="digital")
     np.testing.assert_array_equal(written.d_signal, expected)
 
 
 def test_wrsamp_checks_retained_channel_fields_but_recalculates_checksum(tmp_path):
     """Legacy writes retain byte offsets but replace outdated checksums."""
-    record = wfdb.read_record("sample-data/100", stop=4, kind="digital")
+    record = wfdb.read_record(
+        "sample-data/100", layout="uniform", stop=4, kind="digital"
+    )
     record.byte_offset = [0]
     record.checksum = [0]
 

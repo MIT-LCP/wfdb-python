@@ -110,7 +110,7 @@ def test_expanded_write_rejects_in_place_invalid_multiplier(tmp_path):
 
 def test_uniform_read_retains_source_layout_but_uniform_write_uses_one(tmp_path):
     """The header field can differ from the loaded uniform array layout."""
-    record = wfdb.read_record("sample-data/test01_00s_frame", stop=4)
+    record = wfdb.read_record("sample-data/test01_00s_frame", layout="uniform", stop=4)
     assert record.samples_per_frame == [1, 2, 1]
     assert record.p_signal.shape == (4, 3)
 
@@ -124,7 +124,10 @@ def test_uniform_read_retains_source_layout_but_uniform_write_uses_one(tmp_path)
 def test_multi_record_has_no_top_level_samples_per_frame_alias():
     """Segment metadata remains on its segment records."""
     multi = wfdb.read_record(
-        "sample-data/multi-segment/041s/041s", stop=10, combine_segments=False
+        "sample-data/multi-segment/041s/041s",
+        layout="uniform",
+        stop=10,
+        combine_segments=False,
     )
     assert not hasattr(multi, "samples_per_frame")
     assert multi.segments[0].samples_per_frame is multi.segments[0].samps_per_frame
