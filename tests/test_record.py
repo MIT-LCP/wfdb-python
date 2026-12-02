@@ -2222,7 +2222,7 @@ class TestWriteAppliedSkew:
             "sample-data/100skew", sampto=100, ignore_skew=True, channels=[1]
         )
         record.skew = [4]
-        with pytest.raises(ValueError, match="new skew after an ignore_skew"):
+        with pytest.raises(ValueError, match="skew that differs from the source read"):
             if writer == "write":
                 record.write(tmp_path / "copy")
             else:
@@ -2246,7 +2246,7 @@ class TestWriteAppliedSkew:
             self.read(str(tmp_path / "100skew")),
         )
         copied.skew = [None, 4]
-        with pytest.raises(ValueError, match="new skew after an ignore_skew"):
+        with pytest.raises(ValueError, match="skew that differs from the source read"):
             copied.wrsamp(expanded=True, write_dir=str(tmp_path))
 
     def test_wrheader_keeps_skew(self, tmp_path):

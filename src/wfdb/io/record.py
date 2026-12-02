@@ -1320,6 +1320,81 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
         """
         return _from_record(self)
 
+    def _declare_signal_alignment(self, alignment: str, field: str) -> None:
+        """Set temporary skew provenance for one selected write.
+
+        This method does not move or convert samples. Use it after replacing
+        a loaded signal array with values whose alignment differs from
+        the original read. ``"aligned"`` means skew has already been applied;
+        ``"raw"`` means the values retain the skew declared in ``skew``.
+        A shortened source selection declared raw may still lack the tail
+        samples needed to write that skew and will be rejected by the writer.
+        A raw declaration after a pickled read is rejected because the source
+        selection needed for that check is no longer available.
+
+        Parameters
+        ----------
+        alignment : {"aligned", "raw"}
+            How the currently loaded signal values relate to ``skew``.
+        field : str
+            The signal array selected for writing.
+
+        """
+        if alignment not in ("aligned", "raw"):
+            raise ValueError("alignment must be 'aligned' or 'raw'")
+        if field not in ("p_signal", "d_signal", "e_p_signal", "e_d_signal"):
+            raise ValueError("A loaded signal form is required")
+        if getattr(self, field) is None:
+            raise ValueError(f"{field} is not loaded")
+        if self.skew is None or not any(self.skew):
+            return
+
+        source_skew = (
+            self._applied_skew if self._applied_skew is not None else self._read_skew
+        )
+        if source_skew is None:
+            source_skew = self.skew
+
+        if alignment == "aligned":
+            self._applied_skew = list(source_skew)
+            self._read_skew = None
+            self._incomplete_skew_tail = False
+        else:
+            source = getattr(self, "_read_source", None)
+            if source is None and (
+                self._applied_skew is not None or self._read_skew is not None
+            ):
+                raise ValueError(
+                    "Cannot declare raw alignment after source read details were "
+                    "discarded; reread with ignore_skew=True."
+                )
+            incomplete_tail = self._incomplete_skew_tail
+            if source is not None:
+                source_length = source.header.record_fields.sig_len
+                values = getattr(self, field)
+                if field in ("p_signal", "d_signal"):
+                    if not isinstance(values, np.ndarray) or values.ndim != 2:
+                        raise ValueError("Uniform signal values must be a 2D array")
+                    loaded_frames = values.shape[0]
+                else:
+                    spf = self.samps_per_frame
+                    if spf is None or len(spf) != len(values):
+                        raise ValueError("Expanded values need samples_per_frame")
+                    frame_counts = []
+                    for channel_values, channel_spf in zip(values, spf):
+                        count = 1 if channel_spf is None else channel_spf
+                        if not isinstance(count, (int, np.integer)) or count < 1:
+                            raise ValueError("samples_per_frame must be positive")
+                        frame_counts.append(len(channel_values) // count)
+                    loaded_frames = min(frame_counts)
+                incomplete_tail = (
+                    source_length is None
+                    or source.start + loaded_frames < source_length
+                )
+            self._applied_skew = None
+            self._read_skew = tuple(source_skew)
+            self._incomplete_skew_tail = incomplete_tail
+
     # Equal comparison operator for objects of this type
     def __eq__(self, other, verbose=False):
         """Equal comparison operator for objects of this type.
@@ -1399,14 +1474,15 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
         *,
         kind: str | None = None,
         layout: str | None = None,
+        signal_alignment: str | None = None,
     ) -> None:
         """Write this record's current signal values to a destination path.
 
         This uses :func:`write_record` and leaves this object unchanged. A
         local record stem, supported cloud URI, or local ``.wfdb`` archive
         path may be used. If several signal forms are loaded, select one with
-        ``kind`` and/or ``layout``. The legacy ``wrsamp`` method retains its
-        existing signature.
+        ``kind`` and/or ``layout``. The legacy ``wrsamp`` method remains
+        available.
 
         Parameters
         ----------
@@ -1416,13 +1492,23 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
             Signal kind to write when needed to select a loaded form.
         layout : {"uniform", "expanded"}, optional
             Signal layout to write when needed to select a loaded form.
+        signal_alignment : {"aligned", "raw"}, optional
+            Alignment of the selected values for this write when it differs
+            from the original read. This does not shift samples. Either value
+            has no effect when the record has no skew.
 
         Returns
         -------
         None
 
         """
-        write_record(path, self, kind=kind, layout=layout)
+        write_record(
+            path,
+            self,
+            kind=kind,
+            layout=layout,
+            signal_alignment=signal_alignment,
+        )
 
     @deprecated_legacy_name("Record.wrsamp", "Record.write")
     def wrsamp(self, expanded=False, write_dir="", wfdb_archive=None):
@@ -1446,8 +1532,10 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
         the loaded values do not contain samples for that new skew.
         Replacement signal arrays are assumed to have the same alignment as
         the loaded values. For example, filtering or trimming aligned values
-        preserves their alignment. To write raw unaligned values with their
-        source skew, start from a read with ``ignore_skew=True``. Such a read
+        preserves their alignment. For replacement raw values with source
+        skew, use ``Record.write(..., signal_alignment="raw")``. To write raw
+        unaligned values with their source skew, start from
+        a read with ``ignore_skew=True``. Such a read
         can preserve its original skew, but cannot assign a different nonzero
         skew without supplying additional samples. After manually removing
         channels, retained skew values must follow their original order; use
@@ -5026,13 +5114,13 @@ def _skew_for_write(record: Record):
                     )
             elif tuple(current) != read_skew:
                 raise ValueError(
-                    "Cannot write new skew after an ignore_skew=True read; "
+                    "Cannot write a skew that differs from the source read; "
                     "the loaded values do not contain samples for the new skew."
                 )
             if getattr(record, "_incomplete_skew_tail", False):
                 raise ValueError(
-                    "Cannot write a selected ignore_skew=True read with nonzero "
-                    "skew: the loaded values lack extra tail samples needed "
+                    "Cannot write raw signal values with nonzero skew: the "
+                    "loaded values lack extra tail samples needed "
                     "to preserve alignment. Read the full record or clear skew."
                 )
         return current
@@ -5214,6 +5302,7 @@ def write_record(
     *,
     kind: str | None = None,
     layout: str | None = None,
+    signal_alignment: str | None = None,
 ) -> None:
     """Write the current values of a single-segment ``Record`` to ``path``.
 
@@ -5234,6 +5323,10 @@ def write_record(
         Signal kind to write when needed to select one loaded form.
     layout : {"uniform", "expanded"}, optional
         Signal layout to write when needed to select one loaded form.
+    signal_alignment : {"aligned", "raw"}, optional
+        Alignment of the selected values for this write when it differs from
+        the original read. This does not shift samples or change ``record``.
+        Either value has no effect when the record has no skew.
 
     Returns
     -------
@@ -5256,8 +5349,10 @@ def write_record(
     it must match the selected values' frame count; otherwise, the writer
     derives it from those values. New nonzero skew on samples already aligned
     during reading is rejected before writing files. Replacement signal arrays
-    are assumed to have the loaded values' alignment. To write raw unaligned
-    values with source skew, read with ``ignore_skew=True`` first; changing
+    are assumed to have the loaded values' alignment. Pass
+    ``signal_alignment="raw"`` after replacing aligned values with raw values.
+    To write raw unaligned values with source skew, read with
+    ``ignore_skew=True`` first; changing
     that read's skew is rejected because the values may lack the extra samples.
     A manually reduced channel list can retain source skew when its values
     remain in source order; use ``read_record(..., channels=[...])`` when
@@ -5304,6 +5399,9 @@ def write_record(
         raise ValueError("path must be a record stem without a file extension")
     check_cloud_write(write_dir, archive_path)
 
+    if signal_alignment is not None:
+        record = copy.copy(record)
+        record._declare_signal_alignment(signal_alignment, selected_field)
     snapshot = _snapshot_record_write_channels(record, selected_field, selected_layout)
     _validate_record_write_frames(record, selected_field, selected_layout, snapshot)
     writable = _prepare_record_for_write(record, record_name, snapshot)
