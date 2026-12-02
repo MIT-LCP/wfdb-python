@@ -193,11 +193,14 @@ Reading arguments
 The legacy ``rdrecord`` keeps ``ignore_skew``. ``channels``,
 ``channel_names`` and ``force_channels`` keep their names.
 
-``iter_dataframes`` retains its name and ``chunk_size``, but its other
-arguments now follow the newer reader names above. It always returns
-uniform DataFrames, averaging channels with multiple samples per frame;
-there is no ``layout`` argument. Use ``read_signals`` with
-``layout="expanded"`` when every channel sample is needed.
+``iter_dataframes`` retains its name and ``chunk_size``. Replace
+``sampfrom``/``sampto`` with ``start``/``stop``, ``physical=False`` with
+``kind="digital"``, ``ignore_skew=True`` with ``signal_alignment="raw"``,
+``return_res`` with ``resolution``, and ``pn_dir`` with a complete
+``physionet://`` URI in ``path``. It always returns uniform DataFrames,
+averaging channels with multiple samples per frame; there is no ``layout``
+argument. Use ``read_signals`` with ``layout="expanded"`` when every channel
+sample is needed.
 
 
 Record attributes

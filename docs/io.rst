@@ -12,8 +12,8 @@ WFDB Records
     :members: rdrecord, read_record, write_record, find_record,
               wfdb_search_path, rdheader, read_header,
               read_multi_segment_headers, read_channel_header,
-              read_signals,
-              rdsamp, iter_dataframes, wrsamp, sampfreq, signame, wfdbdesc,
+              read_signals, iter_dataframes,
+              rdsamp, wrsamp, sampfreq, signame, wfdbdesc,
               wfdbtime
 
 ``read_record(path, layout="uniform")`` returns the same mutable ``Record``
