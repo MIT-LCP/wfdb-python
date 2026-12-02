@@ -1316,7 +1316,9 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
         The snapshot reflects edits to the Record's mutable attributes and
         describes the returned view after range or channel selection. Frame
         and channel counts come from ``sig_len`` and ``n_sig``. It does not
-        contain source file layout, encoding fields, or source skew.
+        treat current storage fields as source provenance. The grouped
+        ``channels`` view contains the current logical and storage fields;
+        ``source_header`` describes the original file.
         """
         return _from_record(self)
 

@@ -46,6 +46,44 @@ def test_selected_record_metadata_is_a_fresh_immutable_snapshot():
     assert record.metadata.comments[-1] == "new comment"
 
 
+def test_grouped_channel_metadata_tracks_current_fields_not_source():
+    """A grouped snapshot follows edits while source provenance stays fixed."""
+    record = wfdb.read_record("sample-data/100", stop=4, channels=[1])
+    first = record.metadata
+
+    assert len(first.channels) == 1
+    assert first.channels[0].logical == first.signals[0]
+    assert first.channels[0].storage.file_name == "100.dat"
+    assert first.channels[0].storage.format == "212"
+    assert record.source_header.signals[1].format == "212"
+    assert pickle.loads(pickle.dumps(first)) == first
+    assert isinstance(hash(first), int)
+
+    record.fmt[0] = "16"
+    record.sig_name[0] = "edited"
+
+    assert first.channels[0].storage.format == "212"
+    assert first.channels[0].logical.name == "V5"
+    assert record.metadata.channels[0].storage.format == "16"
+    assert record.metadata.channels[0].logical.name == "edited"
+    assert record.source_header.signals[1].format == "212"
+    with pytest.raises(FrozenInstanceError):
+        first.channels[0].storage.format = "16"
+
+
+def test_grouped_channels_are_unavailable_during_storage_list_edit():
+    """A bad storage list does not erase usable logical metadata."""
+    record = wfdb.Record(n_sig=2, sig_name=["I", "II"], fmt=["16"])
+
+    assert [signal.name for signal in record.metadata.signals] == ["I", "II"]
+    assert record.metadata.channels is None
+    record.fmt.append("16")
+    assert [channel.storage.format for channel in record.metadata.channels] == [
+        "16",
+        "16",
+    ]
+
+
 @pytest.mark.parametrize(
     ("physical", "smooth_frames", "form"),
     [

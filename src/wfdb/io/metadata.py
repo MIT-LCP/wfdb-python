@@ -25,6 +25,34 @@ class LogicalSignalMetadata:
 
 
 @dataclass(frozen=True)
+class CurrentStorageMetadata:
+    """Describe one channel's current storage declarations on a Record.
+
+    These values come from mutable Record fields. They may differ from the
+    source header and from the layout chosen by a future write.
+    """
+
+    file_name: str | None
+    format: str | None
+    samples_per_frame: int | None
+    skew: int | None
+    byte_offset: int | None
+    adc_res: int | None
+    adc_zero: int | None
+    init_value: int | None
+    checksum: int | None
+    block_size: int | None
+
+
+@dataclass(frozen=True)
+class ChannelMetadata:
+    """Group the logical and current storage fields for one channel."""
+
+    logical: LogicalSignalMetadata
+    storage: CurrentStorageMetadata
+
+
+@dataclass(frozen=True)
 class RecordMetadata:
     """Describe the current logical view of a single Record.
 
@@ -34,6 +62,10 @@ class RecordMetadata:
     signal forms are listed in ``loaded_forms``; it is empty for header-only
     records. ``signals`` is ``None`` when the channel count is unknown or invalid,
     or the channel attribute lists are temporarily inconsistent.
+    ``channels`` groups the current logical and storage declarations by channel.
+    It is ``None`` if any per-channel list is temporarily inconsistent. These
+    storage declarations do not necessarily describe the source file or a
+    future write.
     """
 
     record_name: str | None
@@ -53,6 +85,7 @@ class RecordMetadata:
         ],
         ...,
     ]
+    channels: tuple[ChannelMetadata, ...] | None = None
 
     @property
     def base_datetime(self) -> datetime.datetime | None:
@@ -93,6 +126,7 @@ def _from_record(record) -> RecordMetadata:
         n_signals = None
 
     signals = None
+    channels = None
     if n_signals is not None:
         try:
             snapshot = _header._capture_signal_fields(record, _SIGNAL_FIELDS, n_signals)
@@ -107,6 +141,31 @@ def _from_record(record) -> RecordMetadata:
             )
         except (IndexError, KeyError, TypeError, ValueError):
             signals = None
+        if signals is not None:
+            try:
+                snapshot = _header._capture_signal_fields(
+                    record, _header.SIGNAL_SPECS.index, n_signals
+                )
+                channels = tuple(
+                    ChannelMetadata(
+                        logical=signals[index],
+                        storage=CurrentStorageMetadata(
+                            file_name=signal.file_name,
+                            format=signal.fmt,
+                            samples_per_frame=signal.samps_per_frame,
+                            skew=signal.skew,
+                            byte_offset=signal.byte_offset,
+                            adc_res=signal.adc_res,
+                            adc_zero=signal.adc_zero,
+                            init_value=signal.init_value,
+                            checksum=signal.checksum,
+                            block_size=signal.block_size,
+                        ),
+                    )
+                    for index, signal in enumerate(snapshot.channels)
+                )
+            except (IndexError, KeyError, TypeError, ValueError):
+                channels = None
 
     comments = record.comments
     if isinstance(comments, str):
@@ -124,4 +183,5 @@ def _from_record(record) -> RecordMetadata:
         comments=comments,
         signals=signals,
         loaded_forms=loaded_forms,
+        channels=channels,
     )
