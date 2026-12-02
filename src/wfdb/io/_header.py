@@ -518,6 +518,9 @@ class HeaderMixin(BaseHeaderMixin):
             if expanded
             else SIGNAL_SPECS.index.drop("samps_per_frame")
         )
+        for field in fields:
+            if isinstance(getattr(self, field), (str, bytes)):
+                raise TypeError(f"Field `{field}` must be a list.")
         snapshot = _capture_signal_fields(self, fields)
         # Get all the fields used to write the header
         # sig_write_fields is a dictionary of
