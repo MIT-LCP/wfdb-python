@@ -1669,53 +1669,7 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
         self.skew = skew_to_write
 
         try:
-            # A record whose signals have no files, such as the layout header
-            # of a variable layout multi-segment record, has no samples:
-            # only its header is written.
-            has_signal_files = self.n_sig > 0 and (
-                self.file_name is None or any(f != "~" for f in self.file_name)
-            )
-            if (
-                has_signal_files
-                and self.file_name is not None
-                and "~" in self.file_name
-            ):
-                raise ValueError(
-                    "Writing a record with both null signals (file name '~') and "
-                    "signals with samples is not supported"
-                )
-
-            # Update the checksum field (except for channels that did not have
-            # a checksum to begin with, or where the checksum was already
-            # valid.)
-            if self.checksum is not None and has_signal_files:
-                checksums = self.calc_checksum(expanded=expanded)
-                for ch, old_val in enumerate(self.checksum):
-                    if (
-                        old_val is None
-                        or (checksums[ch] - old_val) % _signal.CHECKSUM_MODULUS == 0
-                    ):
-                        checksums[ch] = old_val
-                self.checksum = checksums
-
-            if wfdb_archive is None and has_signal_files and self.file_name:
-                self._warn_about_replacing_other_files(write_dir)
-
-            with archive_for_writing(wfdb_archive, write_dir) as archive:
-                # Perform field validity and cohesion checks, and write the
-                # header file.
-                signal_snapshot = self._write_checked_header(
-                    write_dir, expanded, archive
-                )
-                if has_signal_files:
-                    # Perform signal validity and cohesion checks, and write the
-                    # associated dat files.
-                    self.wr_dats(
-                        expanded=expanded,
-                        write_dir=write_dir,
-                        wfdb_archive=archive,
-                        signal_snapshot=signal_snapshot,
-                    )
+            _write_prepared_files(self, expanded, write_dir, wfdb_archive)
         finally:
             self.skew = skew
             if converted:
@@ -1811,37 +1765,7 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
         N/A
 
         """
-        record_name = self.record_name or ""
-
-        def file_exists(file_name):
-            path = _join_path(os.fspath(write_dir), file_name)
-            if is_cloud_path(write_dir):
-                opened = _fsspec_open(path)
-                return opened.fs.exists(opened.path)
-            return os.path.exists(path)
-
-        existing = [
-            file_name
-            for file_name in dict.fromkeys(self.file_name)
-            if file_name and file_name != "~" and file_exists(file_name)
-        ]
-        if not existing:
-            return
-        try:
-            header = rdheader(_join_path(os.fspath(write_dir), record_name))
-            own = set(getattr(header, "file_name", None) or [])
-        except Exception:
-            # No readable header of this record, so no file is its own yet
-            own = set()
-        others = [file_name for file_name in existing if file_name not in own]
-        if others:
-            warnings.warn(
-                f"Writing record {record_name!r} replaces existing signal files "
-                f"{', '.join(others)}, which are named by `file_name`, not "
-                "`record_name`. To write a copy of a record under a new name, "
-                "set `file_name` too.",
-                stacklevel=3,
-            )
+        _warn_about_replacing_other_files(self, write_dir)
 
     def _arrange_fields(self, channels, sampfrom, smooth_frames):
         """Arrange/edit object fields to reflect user channel and/or signal range input.
@@ -5424,6 +5348,74 @@ def _prepare_record_for_write(
     return writable
 
 
+def _warn_about_replacing_other_files(writer, write_dir):
+    """Warn when a write replaces signal files named by another header."""
+    record_name = writer.record_name or ""
+
+    def file_exists(file_name):
+        path = _join_path(os.fspath(write_dir), file_name)
+        if is_cloud_path(write_dir):
+            opened = _fsspec_open(path)
+            return opened.fs.exists(opened.path)
+        return os.path.exists(path)
+
+    existing = [
+        file_name
+        for file_name in dict.fromkeys(writer.file_name)
+        if file_name and file_name != "~" and file_exists(file_name)
+    ]
+    if not existing:
+        return
+    try:
+        header = rdheader(_join_path(os.fspath(write_dir), record_name))
+        own = set(getattr(header, "file_name", None) or [])
+    except Exception:
+        own = set()
+    others = [file_name for file_name in existing if file_name not in own]
+    if others:
+        warnings.warn(
+            f"Writing record {record_name!r} replaces existing signal files "
+            f"{', '.join(others)}, which are named by `file_name`, not "
+            "`record_name`. To write a copy of a record under a new name, "
+            "set `file_name` too.",
+            stacklevel=3,
+        )
+
+
+def _write_prepared_files(writer, expanded, write_dir, wfdb_archive):
+    """Write checked header and signal files from prepared encoder fields."""
+    has_signal_files = writer.n_sig > 0 and (
+        writer.file_name is None or any(name != "~" for name in writer.file_name)
+    )
+    if has_signal_files and writer.file_name is not None and "~" in writer.file_name:
+        raise ValueError(
+            "Writing a record with both null signals (file name '~') and "
+            "signals with samples is not supported"
+        )
+
+    if writer.checksum is not None and has_signal_files:
+        checksums = writer.calc_checksum(expanded=expanded)
+        for channel, previous in enumerate(writer.checksum):
+            if (
+                previous is None
+                or (checksums[channel] - previous) % _signal.CHECKSUM_MODULUS == 0
+            ):
+                checksums[channel] = previous
+        writer.checksum = checksums
+
+    if wfdb_archive is None and has_signal_files and writer.file_name:
+        _warn_about_replacing_other_files(writer, write_dir)
+    with archive_for_writing(wfdb_archive, write_dir) as archive:
+        snapshot = writer._write_checked_header(write_dir, expanded, archive)
+        if has_signal_files:
+            writer.wr_dats(
+                expanded=expanded,
+                write_dir=write_dir,
+                wfdb_archive=archive,
+                signal_snapshot=snapshot,
+            )
+
+
 @dataclass(eq=False)
 class _WriteModel(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
     """Capture one selected value form and current fields for a private write.
@@ -5618,6 +5610,11 @@ class _WriteModel(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
                 self.d_signal = converted
         if derive_features or self.from_segments:
             self.set_defaults()
+        if self.init_value is not None:
+            self.init_value = [
+                int(value) if isinstance(value, np.integer) else value
+                for value in self.init_value
+            ]
         self._write_files(write_dir, archive_path)
 
     def _write_files(self, write_dir: str, archive_path) -> None:
@@ -5625,43 +5622,13 @@ class _WriteModel(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
         check_cloud_write(write_dir, archive_path)
         if is_cloud_path(write_dir):
             if self.n_sig and self.file_name:
-                Record._warn_about_replacing_other_files(self, write_dir)
+                _warn_about_replacing_other_files(self, write_dir)
             with staged_cloud_write(write_dir, self.record_name + ".hea") as staging:
                 self._write_files(staging, None)
             return
 
         self._check_writable_formats()
-
-        expanded = self.layout == "expanded"
-        has_signal_files = self.n_sig > 0 and (
-            self.file_name is None or any(name != "~" for name in self.file_name)
-        )
-        if has_signal_files and self.file_name is not None and "~" in self.file_name:
-            raise ValueError(
-                "Writing a record with both null signals (file name '~') and "
-                "signals with samples is not supported"
-            )
-        if self.checksum is not None and has_signal_files:
-            checksums = self.calc_checksum(expanded=expanded)
-            for channel, previous in enumerate(self.checksum):
-                if (
-                    previous is None
-                    or (checksums[channel] - previous) % _signal.CHECKSUM_MODULUS == 0
-                ):
-                    checksums[channel] = previous
-            self.checksum = checksums
-
-        if archive_path is None and has_signal_files and self.file_name:
-            Record._warn_about_replacing_other_files(self, write_dir)
-        with archive_for_writing(archive_path, write_dir) as archive:
-            snapshot = self._write_checked_header(write_dir, expanded, archive)
-            if has_signal_files:
-                self.wr_dats(
-                    expanded=expanded,
-                    write_dir=write_dir,
-                    wfdb_archive=archive,
-                    signal_snapshot=snapshot,
-                )
+        _write_prepared_files(self, self.layout == "expanded", write_dir, archive_path)
 
     def _check_writable_formats(self) -> None:
         """Reject unsupported formats before physical-to-digital conversion."""

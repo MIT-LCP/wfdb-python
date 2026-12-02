@@ -7,7 +7,8 @@ Run from the candidate checkout, for example::
 
 The checkouts use the same Python interpreter. Each case runs in a fresh
 process and writes into a separate temporary directory. The benchmark repeats
-the large no-gap case ten times in each checkout, alternating versions.
+the large no-gap case ten times by default in each checkout, alternating
+versions. Set ``WFDB_BENCHMARK_RUNS`` to repeat more times.
 The masked mode compares the prototype's digital behavior against a pinned
 pre-encoder-refactor commit because 5.15.0 does not support that behavior.
 """
@@ -525,22 +526,11 @@ def main():
     expected_error_changes = {
         case: difference
         for case, difference in mismatches.items()
-        if (
-            case in EXPECTED_FORMAT_ERRORS
-            and difference["baseline"] == {"error": "KeyError: None"}
-            and (difference["candidate"] or {})
-            .get("error", "")
-            .startswith("ValueError: Digital values need a target fmt for channel(s) ")
-        )
-        or (
-            case == "all-n8_evoked_raw_95_F1_R9.hea"
-            and (difference["baseline"] or {})
-            .get("error", "")
-            .startswith("TypeError: ('Channel 0 of field `adc_res` must be")
-            and (difference["candidate"] or {})
-            .get("error", "")
-            .startswith("TypeError: ('Channel 0 of field `adc_res` must be")
-        )
+        if case in EXPECTED_FORMAT_ERRORS
+        and difference["baseline"] == {"error": "KeyError: None"}
+        and (difference["candidate"] or {})
+        .get("error", "")
+        .startswith("ValueError: Digital values need a target fmt for channel(s) ")
     }
     mismatches = {
         case: difference
@@ -550,8 +540,11 @@ def main():
     benchmark = {
         writer: {"baseline": [], "candidate": []} for writer in ("record", "signals")
     }
+    repetitions = int(os.environ.get("WFDB_BENCHMARK_RUNS", "10"))
+    if repetitions < 1:
+        raise ValueError("WFDB_BENCHMARK_RUNS must be positive")
     for writer in benchmark:
-        for _ in range(10):
+        for _ in range(repetitions):
             benchmark[writer]["baseline"].append(
                 _run_worker(baseline, f"benchmark-{writer}")
             )

@@ -4,10 +4,12 @@ This is an experiment for #852, #857, #744, and #749. It makes no public
 result-type change. The current modern writers convert the current mutable
 `Record` fields into `_WriteModel` immediately before writing. The model holds
 one per-channel field snapshot and references the selected sample array. It
-resolves skew at conversion, then invokes the header and signal encoders
-directly. Neither modern writer constructs a temporary `Record`; a regression
-test pins this down. `SignalRead.write` takes the same path without deep-copying
-its sample arrays.
+resolves skew at conversion. Neither modern writer constructs a temporary
+`Record`; a regression test pins down that narrow claim. `_WriteModel` still
+inherits `BaseRecord`, `HeaderMixin`, and `SignalMixin` and copies channel
+fields into Record-style lists. It therefore exercises the old encoder through
+a Record-like object rather than proving an independent model boundary.
+`SignalRead.write` takes this path without deep-copying its sample arrays.
 
 ## Results so far
 
@@ -81,13 +83,13 @@ its sample arrays.
 Run from this checkout with the same Python environment in both worktrees:
 
 ```sh
-python scripts/compare_write_model.py /path/to/v5.15.0 /path/to/prototype
+WFDB_BENCHMARK_RUNS=30 python scripts/compare_write_model.py /path/to/v5.15.0 /path/to/prototype
 python scripts/compare_write_model.py --masked /path/to/pre-encoder /path/to/prototype
 ```
 
 The benchmark reads all 650,000 frames of `sample-data/100skew` as digital,
 uniform, aligned values, then writes them with
-`signal_alignment="aligned"`. Ten runs per version alternate checkouts, each
+`signal_alignment="aligned"`. Thirty runs per version alternate checkouts, each
 in a fresh process and destination directory. Measurements below were taken on
 macOS 15.7.3, Apple Silicon, Python 3.11.13, and NumPy 2.4.6. Baseline is
 tag `v5.15.0` (`eb38177`); the candidate is this branch. Times cover read
@@ -97,20 +99,19 @@ measurement. Memory columns show medians of each run's peak.
 "Record" means `read_record`/`write_record`; "Signals" means
 `read_signals`/`SignalRead.write`.
 
-| Path | Version | Time ms (range) | Python MiB | RSS MiB |
+| Path | Version | Median ms (IQR; full range) | Python MiB | RSS MiB |
 | --- | --- | ---: | ---: | ---: |
-| Record | 5.15.0 | 21.93 (21.81–22.27) | 31.775 | 122.60 |
-| Record | Direct model | 21.62 (21.56–22.08) | 31.773 | 122.84 |
-| Signals | 5.15.0 | 17.72 (17.43–18.03) | 41.685 | 132.66 |
-| Signals | Direct model | 19.45 (19.00–19.64) | 42.923 | 137.39 |
+| Record | 5.15.0 | 22.08 (21.79–22.56; 21.41–24.11) | 31.775 | 123.63 |
+| Record | Prototype | 21.83 (21.47–22.10; 21.29–25.40) | 31.773 | 124.13 |
+| Signals | 5.15.0 | 17.99 (17.76–18.16; 17.40–24.67) | 41.685 | 132.33 |
+| Signals | Prototype | 19.48 (19.31–19.66; 18.68–20.52) | 42.923 | 137.54 |
 
 The median time and memory differences are within 10%. The `SignalRead` path is
-9.7% slower and uses 3.0% more peak Python allocation than 5.15.0. This
+8.3% slower and uses 3.0% more peak Python allocation than 5.15.0. This
 checks the no-gap path; it does not predict the cost when gaps exist. The
 comparison covers 360 cases. All 306 successful write cases have byte-identical
 files. Six missing-format cases now raise a specific `ValueError` instead of
-`KeyError: None`; one invalid-header case keeps the same `TypeError` with an
-updated list of accepted NumPy integer types. The 234-case masked comparison
+`KeyError: None`. The 234-case masked comparison
 against the pinned pre-encoder prototype has no byte or outcome differences.
 
 For nullable DataFrames, run `scripts/benchmark_nullable_dataframe.py` with
@@ -124,9 +125,12 @@ conversion cost, but small in absolute terms relative to reading the chunk.
 
 Source-segment provenance no longer travels through the write model; a boolean
 selects flattened write preparation. `init_value` and `checksum` still travel
-as encoder fields because the header writer needs them. The model invokes
-some legacy helper code on its own fields, notably flattened format preparation
-and overwrite warnings; those helpers should become independent functions.
+as encoder fields because the header writer needs them. `Record.wrsamp` and the
+model now share the function that writes checked header and signal files,
+including checksum handling and overwrite warnings. The model still invokes
+`Record._prepare_flattened_write` on its own fields, and its inherited encoder
+mixins still access dynamic Record-style attributes. Those dependencies must
+be replaced by encoders that accept explicit channel specs, frames, and values.
 
 The read path still constructs a `Record` before `SignalRead`, and
 `SignalRead` retains that object for conversions and source provenance. The
@@ -135,7 +139,16 @@ built by readers and consumed directly by writers. Mutable `Record` writes
 still consult read provenance while resolving skew at the conversion boundary.
 The explicit alignment choice remains necessary because arrays can be edited.
 
-## Decision for #744 and #749
+The intended next encoder step is to prepare explicit record fields, channel
+specifications, frame counts, and digital arrays at one boundary. Header
+validation and serialization and `.dat` encoding should consume those inputs
+without looking up dynamic `Record` attributes. Both `Record.wrsamp` and the
+modern writers should call those functions after their respective preparation
+steps. This would let `_WriteModel` drop the encoder mixins and its copied
+Record-style field lists. The same byte comparisons, edit tests, and benchmark
+must pass again before treating that design as evidence for #749.
+
+## Working hypothesis for #744 and #749
 
 Keep `Record` as the mutable compatibility object. Its parallel lists can
 continue to support edits such as `record.sig_name[0] = "ECG"`; converting its
@@ -149,6 +162,7 @@ Use one modern selected read result. `SignalRead` is the closest public shape:
 it already represents exactly one kind and layout, and the masked tests show
 that it can preserve segment-specific missing samples. Removing its hidden
 `_record` requires moving conversion and provenance data into the private model
-first. Keep the PR in draft until that reader boundary is tested. This evidence
-supports the direction for #744 and #749, but does not yet justify declaring
-the public result type or masked arrays stable.
+first. Keep the PR in draft until that reader boundary and an explicit encoder
+are tested. The inheritance-based writer shows behavioral parity, but does not
+yet answer whether the shared model can replace the dynamic Record field
+dependencies. Neither the public result type nor masked arrays are stable yet.

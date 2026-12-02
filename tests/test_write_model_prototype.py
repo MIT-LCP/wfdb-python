@@ -37,8 +37,8 @@ def test_write_model_captures_current_fields_without_copying_values():
 
 
 @pytest.mark.parametrize("reader", [wfdb.read_record, wfdb.read_signals])
-def test_modern_writer_does_not_construct_record_adapter(reader, monkeypatch, tmp_path):
-    """Both modern writers pass their model to the encoders directly."""
+def test_modern_writer_does_not_call_record_constructor(reader, monkeypatch, tmp_path):
+    """Both modern writers avoid constructing another Record instance."""
     from wfdb.io.record import Record
 
     result = reader(
@@ -58,6 +58,34 @@ def test_modern_writer_does_not_construct_record_adapter(reader, monkeypatch, tm
         result.write(tmp_path / "copy")
     assert (tmp_path / "copy.hea").is_file()
     assert (tmp_path / "copy.dat").is_file()
+
+
+def test_model_normalizes_promoted_initial_value(tmp_path):
+    """The model can write a NumPy scalar outside legacy header type lists."""
+    record = wfdb.Record(
+        n_sig=1,
+        fs=100,
+        sig_len=1,
+        fmt=["16"],
+        adc_gain=[200.0],
+        baseline=[0],
+        adc_res=[16],
+        adc_zero=[0],
+        units=["mV"],
+        sig_name=["I"],
+        file_name=["source.dat"],
+        init_value=[np.uint32(5)],
+        checksum=[5],
+        block_size=[0],
+        d_signal=np.array([[5]], dtype=np.int16),
+    )
+    model = _WriteModel.from_record(record, "d_signal", "uniform", None)
+
+    model.write("copy", str(tmp_path), derive_features=False)
+
+    assert model.init_value == [5]
+    assert type(model.init_value[0]) is int
+    assert (tmp_path / "copy.hea").is_file()
 
 
 @pytest.mark.parametrize("copy_method", [copy.copy, copy.deepcopy, pickle.loads])
@@ -429,12 +457,6 @@ def test_masked_flattened_write_requires_target_fmt(tmp_path):
     assert written._record.fmt == ["32"]
     assert written.signals.values.mask[:, 0].tolist() == [False, True, False]
     assert written.signals.values[:, 0].compressed().tolist() == [1, 3]
-
-
-def test_integer_header_field_accepts_numpy_scalar_types():
-    """Header validation accepts integer dtypes outside a fixed-width list."""
-    record = wfdb.Record(n_sig=1, init_value=[np.uint32(5)])
-    record.check_field("init_value")
 
 
 @pytest.mark.parametrize("layout", ["uniform", "expanded"])
