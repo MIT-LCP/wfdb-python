@@ -14,7 +14,7 @@ def _storage(record):
     return _header._capture_signal_fields(record, _header.SIGNAL_SPECS.index).storage
 
 
-def test_selected_record_storage_marks_already_applied_skew():
+def test_selected_record_storage_keeps_source_skew_separate():
     """Current declarations and source header stay separate after selection."""
     record = wfdb.read_record(
         "sample-data/100skew", stop=8, channels=[1], kind="digital"
@@ -24,7 +24,6 @@ def test_selected_record_storage_marks_already_applied_skew():
     assert storage[0].file_name == "100.dat"
     assert storage[0].fmt == "212"
     assert storage[0].skew == 3
-    assert storage[0].skew_applied
     assert record.source_header.signals[1].skew == 3
     assert isinstance(hash(storage), int)
     assert pickle.loads(pickle.dumps(storage)) == storage
@@ -35,7 +34,7 @@ def test_selected_record_storage_marks_already_applied_skew():
     record.skew[0] = 1
     assert storage[0].file_name == "100.dat"
     assert _storage(record)[0].file_name == "other.dat"
-    assert not _storage(record)[0].skew_applied
+    assert _storage(record)[0].skew == 1
     assert record.source_header.signals[1].file_name == "100.dat"
 
 
@@ -57,7 +56,6 @@ def test_manual_record_has_current_storage_without_a_source():
     assert storage[0].fmt == "16"
     assert storage[0].samps_per_frame == 2
     assert storage[0].byte_offset == 0
-    assert not storage[0].skew_applied
 
 
 def test_partial_storage_edit_does_not_hide_logical_metadata():

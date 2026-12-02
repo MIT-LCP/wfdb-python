@@ -171,7 +171,6 @@ class _SignalStorageFields:
     fmt: str | None
     samps_per_frame: int | None
     skew: int | None
-    skew_applied: bool
     byte_offset: int | None
     adc_res: int | None
     adc_zero: int | None
@@ -187,7 +186,6 @@ class _SignalFieldSnapshot:
     n_channels: int
     channels: tuple[_ParsedSignalLine, ...]
     present_fields: frozenset[str]
-    applied_skew: bool = False
 
     @property
     def storage(self) -> tuple[_SignalStorageFields, ...]:
@@ -198,7 +196,6 @@ class _SignalFieldSnapshot:
                 fmt=channel.fmt,
                 samps_per_frame=channel.samps_per_frame,
                 skew=channel.skew,
-                skew_applied=self.applied_skew and bool(channel.skew),
                 byte_offset=channel.byte_offset,
                 adc_res=channel.adc_res,
                 adc_zero=channel.adc_zero,
@@ -224,10 +221,13 @@ def _capture_signal_fields(
         if name not in present:
             continue
         values = getattr(record, name)
-        try:
-            aligned = len(values) == n_channels
-        except TypeError:
+        if isinstance(values, (str, bytes)):
             aligned = False
+        else:
+            try:
+                aligned = len(values) == n_channels
+            except TypeError:
+                aligned = False
         if not aligned:
             raise ValueError(f"{name} must have {n_channels} channel entries")
     channels = tuple(
@@ -239,14 +239,7 @@ def _capture_signal_fields(
         )
         for channel in range(n_channels)
     )
-    skew_applied = False
-    if "skew" in present:
-        applied = getattr(record, "_applied_skew", None)
-        try:
-            skew_applied = applied is not None and list(record.skew) == applied
-        except (TypeError, ValueError):
-            pass
-    return _SignalFieldSnapshot(n_channels, channels, present, skew_applied)
+    return _SignalFieldSnapshot(n_channels, channels, present)
 
 
 @dataclass(frozen=True)
