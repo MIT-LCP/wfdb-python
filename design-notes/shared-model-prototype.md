@@ -89,6 +89,12 @@ conversion cost, but small in absolute terms relative to reading the chunk.
 
 ## Boundary still to test
 
+Source-segment provenance no longer travels through the write model; a boolean
+selects the existing flattened write path. The legacy encoder still needs
+`init_value` and `checksum`, which the model now carries separately as
+per-channel encoder fields. Dropping those fields makes direct
+`SignalRead.write` fail because the existing encoder requires `init_value`.
+
 The read path still constructs a `Record` before `SignalRead`, and the encoder
 still accepts a short lived `Record` adapter. This prototype proves that one
 conversion from the *current* mutable fields can preserve existing writes,
@@ -98,8 +104,8 @@ encoder. The next step is to move the captured fields and mask into one
 private model that owns `SignalRead`'s data without a hidden `_record`, then
 change the encoder to consume that model without an adapter. That step also
 needs to resolve skew inside the model conversion instead of calling
-`Record._declare_signal_alignment`, and keep per-channel fields such as
-`init_value` and `checksum` out of the record-level field collection.
+`Record._declare_signal_alignment`, and remove the remaining encoder-specific
+fields from the shared model when the direct encoder path is ready.
 
 The current evidence supports keeping `Record` as the legacy mutable type and
 using one model-backed modern read result. `SignalRead` is the closest public

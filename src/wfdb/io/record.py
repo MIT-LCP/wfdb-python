@@ -5415,7 +5415,9 @@ class _WriteModel:
     layout: str
     channels: _header._SignalFieldSnapshot
     record_fields: tuple[tuple[str, object], ...]
+    encoder_signal_fields: tuple[tuple[str, object], ...]
     skew: tuple[int | None, ...] | None
+    from_segments: bool
 
     @classmethod
     def from_record(
@@ -5445,13 +5447,15 @@ class _WriteModel:
             "base_time",
             "base_date",
             "comments",
-            "source_segments",
-            "init_value",
-            "checksum",
         )
         fields = tuple(
             (name, tuple(value) if isinstance(value, list) else value)
             for name in scalar_fields
+            if (value := getattr(record, name)) is not None
+        )
+        encoder_signal_fields = tuple(
+            (name, tuple(value) if isinstance(value, list) else value)
+            for name in ("init_value", "checksum")
             if (value := getattr(record, name)) is not None
         )
         return cls(
@@ -5460,14 +5464,16 @@ class _WriteModel:
             layout=layout,
             channels=channels,
             record_fields=fields,
+            encoder_signal_fields=encoder_signal_fields,
             skew=None if skew is None else tuple(skew),
+            from_segments=record.source_segments is not None,
         )
 
     def to_encoder_record(self, name: str) -> Record:
         """Adapt the model to the existing Record encoder without read history."""
         fields = {
             field: list(value) if isinstance(value, tuple) else value
-            for field, value in self.record_fields
+            for field, value in self.record_fields + self.encoder_signal_fields
         }
         fields["record_name"] = name
         fields["n_sig"] = self.channels.n_channels
@@ -5494,6 +5500,8 @@ class _WriteModel:
         )
         writable.skew = None if self.skew is None else list(self.skew)
         writable.byte_offset = None
+        if self.from_segments:
+            writable.source_segments = ()
         return writable
 
     def _digital_values_for_encoder(self):
