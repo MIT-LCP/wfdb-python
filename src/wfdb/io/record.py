@@ -1329,6 +1329,8 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
         ``"raw"`` means the values retain the skew declared in ``skew``.
         A shortened source selection declared raw may still lack the tail
         samples needed to write that skew and will be rejected by the writer.
+        A raw declaration after a pickled read is rejected because the source
+        selection needed for that check is no longer available.
 
         Parameters
         ----------
@@ -1348,19 +1350,51 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
         if self.skew is None or not any(self.skew):
             raise ValueError("A nonzero skew is required to declare alignment")
 
+        source_skew = (
+            self._applied_skew if self._applied_skew is not None else self._read_skew
+        )
+        if source_skew is None:
+            source_skew = self.skew
+
         if alignment == "aligned":
-            self._applied_skew = list(self.skew)
+            self._applied_skew = list(source_skew)
             self._read_skew = None
             self._incomplete_skew_tail = False
         else:
-            self._applied_skew = None
-            self._read_skew = tuple(self.skew)
             source = getattr(self, "_read_source", None)
+            if source is None and (
+                self._applied_skew is not None or self._read_skew is not None
+            ):
+                raise ValueError(
+                    "Cannot declare raw alignment after source read details were "
+                    "discarded; reread with ignore_skew=True."
+                )
+            incomplete_tail = self._incomplete_skew_tail
             if source is not None:
                 source_length = source.header.record_fields.sig_len
-                self._incomplete_skew_tail = (
-                    source_length is None or source.stop < source_length
+                values = getattr(self, loaded[0])
+                if loaded[0] in ("p_signal", "d_signal"):
+                    if not isinstance(values, np.ndarray) or values.ndim != 2:
+                        raise ValueError("Uniform signal values must be a 2D array")
+                    loaded_frames = values.shape[0]
+                else:
+                    spf = self.samps_per_frame
+                    if spf is None or len(spf) != len(values):
+                        raise ValueError("Expanded values need samples_per_frame")
+                    frame_counts = []
+                    for channel_values, channel_spf in zip(values, spf):
+                        count = 1 if channel_spf is None else channel_spf
+                        if not isinstance(count, (int, np.integer)) or count < 1:
+                            raise ValueError("samples_per_frame must be positive")
+                        frame_counts.append(len(channel_values) // count)
+                    loaded_frames = min(frame_counts)
+                incomplete_tail = (
+                    source_length is None
+                    or source.start + loaded_frames < source_length
                 )
+            self._applied_skew = None
+            self._read_skew = tuple(source_skew)
+            self._incomplete_skew_tail = incomplete_tail
 
     # Equal comparison operator for objects of this type
     def __eq__(self, other, verbose=False):
