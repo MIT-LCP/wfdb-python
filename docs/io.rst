@@ -295,12 +295,21 @@ units, and calibration when those are defined for the returned view. The
 ``n_frames`` and ``n_signals`` counts come from the mutable ``sig_len`` and
 ``n_sig`` attributes; if an array is resized manually, update those attributes
 too. ``signals`` is ``None`` while the channel count is unknown or invalid, or
-channel attribute lists are inconsistent during an edit. File names, formats,
-and source skew belong to the source header, not this snapshot.
+logical channel attribute lists are inconsistent during an edit. The
+``channels`` view groups each channel's logical and current storage fields.
+It is ``None`` while any per-channel list is inconsistent or an integer storage
+field contains a non-integer value, including a whole-number float. The
+logical-only ``signals`` view can still be available in that case. Current
+storage fields can differ from the source file and from a future write; use
+``source_header`` for the source file's original header. The grouped storage
+view omits ``skew`` because ``Record.skew`` may describe values that were
+already aligned during reading. ``storage.samples_per_frame`` is the current
+record declaration; a uniform loaded array has one value per frame even when
+that declaration is greater than one.
 ``loaded_forms`` lists every array present, such as ``"physical_uniform"`` and
 ``"digital_uniform"`` when both are loaded, and is empty for a header-only
 record. Sample counts per frame can differ across loaded forms, so inspect the
-arrays for those counts. This property is currently available on ``Record``,
+arrays for their actual shapes. This property is currently available on ``Record``,
 including flattened multi-segment reads, but not on ``MultiRecord``.
 
 .. code-block:: python
@@ -308,11 +317,18 @@ including flattened multi-segment reads, but not on ``MultiRecord``.
     record = wfdb.rdrecord("sample-data/100", sampfrom=100, sampto=200)
     metadata = record.metadata
     print(metadata.n_frames, metadata.signals[0].name)
+    print(metadata.channels[0].storage.format)
 
 .. autoclass:: wfdb.io.RecordMetadata
     :no-index:
 
 .. autoclass:: wfdb.io.LogicalSignalMetadata
+    :no-index:
+
+.. autoclass:: wfdb.io.ChannelMetadata
+    :no-index:
+
+.. autoclass:: wfdb.io.SignalStorageMetadata
     :no-index:
 
 Records loaded with ``read_record`` or ``rdrecord``, and ``SignalRead`` values

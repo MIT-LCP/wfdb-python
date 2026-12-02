@@ -2,8 +2,9 @@
 
 import datetime
 import inspect
+import json
 import pickle
-from dataclasses import FrozenInstanceError
+from dataclasses import FrozenInstanceError, asdict
 
 import numpy as np
 import pytest
@@ -44,6 +45,79 @@ def test_selected_record_metadata_is_a_fresh_immutable_snapshot():
     assert record.metadata.n_frames == 5
     assert record.metadata.signals[0].name == "changed"
     assert record.metadata.comments[-1] == "new comment"
+
+
+def test_grouped_channel_metadata_tracks_current_fields_not_source():
+    """A grouped snapshot follows edits while source provenance stays fixed."""
+    record = wfdb.read_record("sample-data/100", stop=4, channels=[1])
+    first = record.metadata
+
+    assert len(first.channels) == 1
+    assert first.channels[0].logical == first.signals[0]
+    assert first.channels[0].storage.file_name == "100.dat"
+    assert first.channels[0].storage.format == "212"
+    assert record.source_header.signals[1].format == "212"
+    assert pickle.loads(pickle.dumps(first)) == first
+    assert isinstance(hash(first), int)
+
+    record.fmt[0] = "16"
+    record.sig_name[0] = "edited"
+
+    assert first.channels[0].storage.format == "212"
+    assert first.channels[0].logical.name == "V5"
+    assert record.metadata.channels[0].storage.format == "16"
+    assert record.metadata.channels[0].logical.name == "edited"
+    assert record.source_header.signals[1].format == "212"
+    with pytest.raises(FrozenInstanceError):
+        first.channels[0].storage.format = "16"
+
+
+def test_grouped_channels_are_unavailable_during_storage_list_edit():
+    """A bad storage list does not erase usable logical metadata."""
+    record = wfdb.Record(n_sig=2, sig_name=["I", "II"], fmt=["16"])
+
+    assert [signal.name for signal in record.metadata.signals] == ["I", "II"]
+    assert record.metadata.channels is None
+    record.fmt.append("16")
+    assert [channel.storage.format for channel in record.metadata.channels] == [
+        "16",
+        "16",
+    ]
+
+
+@pytest.mark.parametrize("ignore_skew", [False, True])
+def test_grouped_storage_omits_ambiguous_skew(ignore_skew):
+    """The source skew is not misrepresented as loaded-value alignment."""
+    record = wfdb.read_record("sample-data/100skew", stop=10, ignore_skew=ignore_skew)
+
+    assert record.source_header.signals[1].skew == 3
+    assert record.skew[1] == 3
+    assert not hasattr(record.metadata.channels[1].storage, "skew")
+
+
+def test_grouped_storage_has_plain_integers_after_flattening():
+    """Flattened channel fields remain serializable as annotated."""
+    record = wfdb.rdrecord(
+        "sample-data/multi-segment/041s/041s",
+        sampto=4,
+        m2s=True,
+        physical=False,
+    )
+    storage = record.metadata.channels[0].storage
+
+    assert type(storage.init_value) is int
+    assert type(storage.samples_per_frame) is int
+    json.dumps(asdict(storage))
+
+
+def test_grouped_storage_frame_size_is_declaration_not_array_shape():
+    """A uniform array can represent a higher-rate stored channel."""
+    record = wfdb.read_record(
+        "sample-data/multi-segment/041s/041s01", stop=4, layout="uniform"
+    )
+
+    assert record.p_signal.shape == (4, record.n_sig)
+    assert record.metadata.channels[0].storage.samples_per_frame == 4
 
 
 @pytest.mark.parametrize(
