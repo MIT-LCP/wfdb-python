@@ -4960,7 +4960,13 @@ def _skew_for_write(record: Record):
     if applied is None or current is None:
         return current
     if len(current) != len(applied):
-        raise ValueError("skew and applied source skew have different channel counts")
+        if all(value in (None, 0) for value in current):
+            return None
+        raise ValueError(
+            "Cannot match nonzero skew to applied source channels after a "
+            "channel-count change; select channels with "
+            "read_record(..., channels=[...]) or clear skew before writing."
+        )
     changed = [
         index
         for index, (value, source_value) in enumerate(zip(current, applied))
@@ -4970,7 +4976,8 @@ def _skew_for_write(record: Record):
         raise ValueError(
             "Cannot write new skew for already aligned channel(s) "
             + ", ".join(map(str, changed))
-            + "; clear skew or provide unaligned signal values."
+            + "; clear skew to write aligned values, or reread with "
+            "ignore_skew=True to preserve source skew."
         )
     return None
 
