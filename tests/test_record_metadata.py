@@ -218,7 +218,6 @@ def test_metadata_rejects_string_channel_field():
 
     assert record.metadata.n_signals == 2
     assert record.metadata.signals is None
-    assert hasattr(record, "metadata")
 
 
 def test_metadata_preserves_single_string_comment():
