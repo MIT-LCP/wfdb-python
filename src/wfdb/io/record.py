@@ -3937,6 +3937,7 @@ def read_signals(
         combine_segments=kind == "physical",
     )
     mask = None
+    write_formats = None
     if kind == "digital":
         if isinstance(record, MultiRecord):
             segmented = record
@@ -3946,9 +3947,32 @@ def read_signals(
             record.convert_dtype(False, resolution, not expanded)
             record._read_source = segmented._read_source
             mask = _digital_missing_mask(record, expanded, segmented)
+            write_formats = _digital_write_formats(record, segmented)
         else:
             mask = _digital_missing_mask(record, expanded)
-    return _from_record(record, kind, expanded, mask=mask)
+    return _from_record(record, kind, expanded, mask=mask, write_formats=write_formats)
+
+
+def _digital_write_formats(record: Record, segmented: MultiRecord):
+    """Find a format per selected channel when loaded segments agree."""
+    seen = [set() for _ in range(record.n_sig)]
+    for segment, length in zip(segmented.segments, segmented.seg_len):
+        if segment is None or not length or segment.fmt is None:
+            continue
+        for channel in range(record.n_sig):
+            if segmented.layout == "fixed":
+                source_channel = channel
+            else:
+                name = record.sig_name[channel]
+                if name not in segment.sig_name:
+                    continue
+                source_channel = segment.sig_name.index(name)
+            if source_channel >= len(segment.fmt):
+                continue
+            fmt = segment.fmt[source_channel]
+            if fmt not in (None, "0"):
+                seen[channel].add(fmt)
+    return tuple(next(iter(formats)) if len(formats) == 1 else None for formats in seen)
 
 
 def _digital_missing_mask(record: Record, expanded: bool, segmented=None):
@@ -5434,8 +5458,21 @@ class _WriteModel:
             record._declare_signal_alignment(alignment, field)
         channels = _snapshot_record_write_channels(record, field, layout)
         _validate_record_write_frames(record, field, layout, channels)
+        selected_values = getattr(record, field)
+        if field in ("d_signal", "e_d_signal"):
+            missing_formats = [
+                index
+                for index, channel in enumerate(channels.channels)
+                if channel.fmt is None
+            ]
+            if missing_formats:
+                raise ValueError(
+                    "Digital values need a target fmt for channel(s) "
+                    + ", ".join(map(str, missing_formats))
+                    + "; set record.fmt before writing."
+                )
         skew = _skew_for_write(record)
-        values = getattr(record, field)
+        values = selected_values
         if layout == "expanded":
             values = tuple(values)
 
@@ -5477,8 +5514,7 @@ class _WriteModel:
         }
         fields["record_name"] = name
         fields["n_sig"] = self.channels.n_channels
-        target_formats = self._masked_flattened_target_formats()
-        values = self._digital_values_for_encoder(target_formats)
+        values = self._digital_values_for_encoder()
         fields[self.field] = list(values) if self.layout == "expanded" else values
         writable = Record(**fields)
         for field in _header.SIGNAL_SPECS.index:
@@ -5496,8 +5532,6 @@ class _WriteModel:
                 1 if channel.samps_per_frame is None else channel.samps_per_frame
                 for channel in self.channels.channels
             ]
-        if target_formats is not None:
-            writable.fmt = target_formats
         writable.file_name = _destination_file_names(
             writable.file_name, name, self.channels.n_channels
         )
@@ -5507,28 +5541,7 @@ class _WriteModel:
             writable.source_segments = ()
         return writable
 
-    def _masked_flattened_target_formats(self) -> list[str] | None:
-        """Choose one writable format when masked segments cannot share theirs."""
-        if not self.from_segments or self.field not in ("d_signal", "e_d_signal"):
-            return None
-        arrays = self.values if self.layout == "expanded" else (self.values,)
-        if not any(
-            isinstance(array, np.ma.MaskedArray) and np.any(array.mask)
-            for array in arrays
-        ):
-            return None
-        formats = [channel.fmt for channel in self.channels.channels]
-        if any(fmt is None for fmt in formats):
-            return ["32"] * len(formats)
-        files = [channel.file_name for channel in self.channels.channels]
-        by_file = {}
-        for file, fmt in zip(files, formats):
-            if file in by_file and by_file[file] != fmt:
-                return ["32"] * len(formats)
-            by_file[file] = fmt
-        return None
-
-    def _digital_values_for_encoder(self, target_formats=None):
+    def _digital_values_for_encoder(self):
         """Try the masked-array contract without copying no-gap values."""
         if self.field not in ("d_signal", "e_d_signal"):
             return self.values
@@ -5569,9 +5582,7 @@ class _WriteModel:
         if self.layout == "uniform":
             if not isinstance(self.values, np.ma.MaskedArray):
                 return self.values
-            formats_by_channel = target_formats or [
-                channel.fmt for channel in self.channels.channels
-            ]
+            formats_by_channel = [channel.fmt for channel in self.channels.channels]
             formats = set(formats_by_channel)
             if len(formats) == 1:
                 return encode(self.values, formats.pop())
@@ -5581,9 +5592,7 @@ class _WriteModel:
             if self.values.mask is np.ma.nomask:
                 return np.asarray(self.values)
             return np.column_stack(output)
-        formats_by_channel = target_formats or [
-            channel.fmt for channel in self.channels.channels
-        ]
+        formats_by_channel = [channel.fmt for channel in self.channels.channels]
         return tuple(
             encode(values, fmt) for values, fmt in zip(self.values, formats_by_channel)
         )
@@ -5715,6 +5724,17 @@ def write_record(
     if not record_name or "." in record_name:
         raise ValueError("path must be a record stem without a file extension")
     check_cloud_write(write_dir, archive_path)
+
+    if selected_kind == "digital":
+        missing = [
+            field
+            for field in ("fmt", "adc_gain", "baseline")
+            if getattr(record, field) is None
+        ]
+        if missing:
+            raise ValueError(
+                "Digital values require " + ", ".join(missing) + " to write"
+            )
 
     model = _WriteModel.from_record(
         record, selected_field, selected_layout, signal_alignment

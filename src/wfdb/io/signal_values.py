@@ -110,13 +110,14 @@ class SignalRead:
         raise TypeError("SignalRead objects are returned by read_signals")
 
     @classmethod
-    def _create(cls, signals, metadata, source_segments, record):
+    def _create(cls, signals, metadata, source_segments, record, write_formats):
         """Build a result with the record needed for conversions and writing."""
         result = object.__new__(cls)
         object.__setattr__(result, "signals", signals)
         object.__setattr__(result, "metadata", metadata)
         object.__setattr__(result, "source_segments", source_segments)
         object.__setattr__(result, "_record", record)
+        object.__setattr__(result, "_write_formats", write_formats)
         return result
 
     def to_physical(self, resolution: int = 64) -> "SignalRead":
@@ -168,7 +169,11 @@ class SignalRead:
         return copy.deepcopy(source)
 
     def write(
-        self, path: str | os.PathLike, *, signal_alignment: str | None = None
+        self,
+        path: str | os.PathLike,
+        *,
+        signal_alignment: str | None = None,
+        formats: str | tuple[str, ...] | list[str] | None = None,
     ) -> None:
         """Write this selected view under a new record name.
 
@@ -200,6 +205,11 @@ class SignalRead:
             Alignment of the selected values. Required when any channel has
             nonzero skew. This does not shift samples. Either value has no
             effect when the record has no skew.
+        formats : str or sequence of str, optional
+            Target storage format for all channels or one format per channel.
+            Required for digital channels whose loaded source segments do not
+            establish one format. A format is also required for a channel
+            absent from every loaded segment.
         """
         from wfdb.io._cloud import is_cloud_path
         from wfdb.io._coreio import _split_path
@@ -226,6 +236,40 @@ class SignalRead:
         from wfdb.io.record import _WriteModel
 
         source = copy.copy(self._record)
+        if formats is None:
+            selected_formats = self._write_formats
+        elif isinstance(formats, str):
+            selected_formats = (formats,) * self.metadata.n_signals
+        elif isinstance(formats, (list, tuple)):
+            selected_formats = tuple(formats)
+        else:
+            raise TypeError("formats must be a string or a sequence of strings")
+        if len(selected_formats) != self.metadata.n_signals:
+            raise ValueError("formats must have one entry per selected channel")
+        if self.signals.kind == "digital":
+            missing = [
+                index for index, fmt in enumerate(selected_formats) if fmt is None
+            ]
+            if missing:
+                raise ValueError(
+                    "Digital write needs formats for channel(s) "
+                    + ", ".join(map(str, missing))
+                    + "; pass formats=... to SignalRead.write."
+                )
+        if formats is not None or self.signals.kind == "digital":
+            source.fmt = list(selected_formats)
+            files = source.file_name or [None] * len(selected_formats)
+            formats_by_file = {}
+            conflict = False
+            for file, fmt in zip(files, selected_formats):
+                if file in formats_by_file and formats_by_file[file] != fmt:
+                    conflict = True
+                    break
+                formats_by_file[file] = fmt
+            if conflict:
+                source.file_name = [
+                    f"channel_{index}.dat" for index in range(len(selected_formats))
+                ]
         field = ("e_" if expanded else "") + (
             "p_signal" if self.signals.kind == "physical" else "d_signal"
         )
@@ -313,10 +357,14 @@ def _converted_read(
             setattr(record, name, value.copy())
     expanded = isinstance(read.signals, ExpandedSignals)
     _LoadedSignalValues(values, kind == "physical", expanded).set_on_record(record)
-    return _from_record(record, kind, expanded, mask=mask)
+    return _from_record(
+        record, kind, expanded, mask=mask, write_formats=read._write_formats
+    )
 
 
-def _from_record(record, kind: SignalKind, expanded: bool, mask=None) -> SignalRead:
+def _from_record(
+    record, kind: SignalKind, expanded: bool, mask=None, write_formats=None
+) -> SignalRead:
     """Select the one loaded form requested from a legacy Record."""
     field_name = ("e_" if expanded else "") + (
         "p_signal" if kind == "physical" else "d_signal"
@@ -346,6 +394,12 @@ def _from_record(record, kind: SignalKind, expanded: bool, mask=None) -> SignalR
     else:
         signals = UniformSignals(values, kind)
     metadata = record.metadata
+    if write_formats is None:
+        write_formats = tuple(record.fmt or [None] * record.n_sig)
     return SignalRead._create(
-        signals, metadata, tuple(record.source_segments or ()), record
+        signals,
+        metadata,
+        tuple(record.source_segments or ()),
+        record,
+        tuple(write_formats),
     )

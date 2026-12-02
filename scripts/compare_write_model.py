@@ -41,6 +41,15 @@ CASES = (
     ),
 )
 
+EXPECTED_FORMAT_ERRORS = {
+    "all-multi-segment-p000878-p000878-2137-10-26-16-57.hea",
+    "all-multi-segment-s00001-s00001-2896-10-09-01-56.hea",
+    "all-multi-segment-s00001-s00001-2896-10-10-00-31.hea",
+    "all-multi-segment-s25047-s25047-2704-05-04-10-44.hea",
+    "multi-multi-segment-s00001-s00001-2896-10-09-01-56.hea-digital-expanded",
+    "multi-multi-segment-s00001-s00001-2896-10-09-01-56.hea-digital-uniform",
+}
+
 
 def _rss_bytes():
     """Return the current process's peak resident memory in bytes."""
@@ -194,8 +203,34 @@ def _masked_write_cases(destination):
             case,
             layout,
             read.signals.values,
-            lambda output, read=read: read.write(output, signal_alignment="aligned"),
+            lambda output, read=read, case=case: read.write(
+                output,
+                signal_alignment="aligned",
+                formats="80" if case.startswith("variable-") else None,
+            ),
         )
+
+    variable = "sample-data/multi-segment/s00001/s00001-2896-10-10-00-31"
+    for case, start, stop in (
+        ("variable-no-gaps", 4000, 4500),
+        ("variable-with-gaps", 0, 4500),
+    ):
+        read = wfdb.read_signals(
+            variable,
+            start=start,
+            stop=stop,
+            channels=[0, 1],
+            kind="digital",
+            layout="uniform",
+        )
+        successful(
+            case,
+            "uniform",
+            read.signals.values,
+            lambda output, read=read: read.write(output),
+        )
+        header = wfdb.read_header(destination / case / "copy")
+        assert [signal.format for signal in header.signals] == ["80", "80"]
 
     for case, layout in (
         ("two-formats-uniform", "uniform"),
@@ -271,7 +306,7 @@ def _masked_write_cases(destination):
             f"mixed-segments-{layout}",
             layout,
             read.signals.values,
-            lambda output, read=read: read.write(output),
+            lambda output, read=read: read.write(output, formats="16"),
         )
 
     source = destination / "source212"
@@ -487,6 +522,20 @@ def main():
         for case in old.keys() | new.keys()
         if old.get(case) != new.get(case)
     }
+    expected_error_changes = {
+        case: difference
+        for case, difference in mismatches.items()
+        if case in EXPECTED_FORMAT_ERRORS
+        and difference["baseline"] == {"error": "KeyError: None"}
+        and (difference["candidate"] or {})
+        .get("error", "")
+        .startswith("ValueError: Digital values need a target fmt for channel(s) ")
+    }
+    mismatches = {
+        case: difference
+        for case, difference in mismatches.items()
+        if case not in expected_error_changes
+    }
     benchmark = {
         writer: {"baseline": [], "candidate": []} for writer in ("record", "signals")
     }
@@ -509,6 +558,7 @@ def main():
                     if "error" in value
                 },
                 "byte_mismatches": mismatches,
+                "expected_error_changes": expected_error_changes,
                 "benchmark": benchmark,
             },
             indent=2,

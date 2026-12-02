@@ -19,9 +19,11 @@ arrays.
   and every sample-data header in digital uniform mode. It now also covers all
   54 headers under `sample-data/multi-segment` in both kinds and layouts at full
   length: 216 extra cases, of which 188 write files. Across all 360 cases,
-  306 write files and every one is byte-identical. The remaining 54 fail in
-  both versions for the same stated reason (for example, unsupported format
-  310 or a layout header with no samples). The script lists each case and reason.
+  306 write files and every one is byte-identical. Of the remaining 54,
+  six now give an explicit missing-format error where 5.15.0 raised
+  `KeyError: None`; all six are named in the script. The others fail for the
+  same stated reason in both versions (for example, unsupported format 310
+  or a layout header with no samples). The script lists each case and reason.
 - A model converted after edits sees current channel names and values. Its
   arrays share storage with the source, so conversion makes no full value
   copy. The existing tests cover in-place edits, replacement, channel removal,
@@ -33,10 +35,11 @@ arrays.
   The script's `--masked` mode now checks masked writes from single and
   multi-segment reads, including absent channels, mixed formats, skew in
   both layouts, recoding to a new target format, a filled gap, and errors
-  that must leave the destination empty. Successful cases are read back and
-  checked for the same mask and unmasked values. It also exercises all 54
+  that must leave the destination empty. The targeted successful cases are
+  read back and checked for the same mask and unmasked values. It also
+  exercises all 54
   multi-segment headers through `SignalRead.write` in both kinds and layouts,
-  using a short selection to keep the comparison bounded. That makes 232
+  using a short selection to keep the comparison bounded. That makes 234
   masked-mode cases, including 216 from the multi-segment header set. This
   mode should use the prototype head immediately before the direct encoder
   change as its baseline. The released 5.15.0 writer does not support these
@@ -50,9 +53,16 @@ arrays.
   layouts retain name matching. Regression tests cover both duplicate and
   blank names across formats 16 and 212.
   A variable-layout digital read may have gaps in channels whose flattened
-  format is unknown. When writing such a masked view, the prototype now
-  chooses format 32 before filling missing samples, so the marker and the
-  saved format agree. The source values are widened first if necessary.
+  format is unknown. The writer uses a channel's format when its loaded
+  segments agree. Channels absent from every loaded segment, or present in
+  segments with different formats, need an explicit target via
+  `SignalRead.write(formats=...)`. Masked `Record` values with no format also
+  require one, whether or not a gap is present. The target format determines
+  the missing marker; the source values are widened first if necessary.
+  Two selected channels from the variable-layout sample write as format 80
+  in both a gap-free and a gapped window. Two other channels have no samples
+  in those windows, so they cannot inherit that choice without an explicit
+  `formats=` value.
 - `np.asarray`, `.data`, and SciPy `filtfilt` drop a digital mask. Pandas
   nullable integers preserve it, including across chunk boundaries. NumPy
   masked reductions respect it, but a reduction after `np.asarray` does not.
