@@ -168,6 +168,9 @@ class SignalRead:
         change digital missing-value markers. The source file layout and bytes
         are not preserved. Flattened multi-segment data is written as one
         record, and already applied skew is not applied again.
+        A short read made with ``ignore_skew=True`` cannot be written with
+        nonzero skew because the selected arrays omit tail samples needed
+        to preserve the aligned view.
 
         Parameters
         ----------

@@ -2086,6 +2086,79 @@ class TestWriteAppliedSkew:
         assert wfdb.rdheader(written).skew == wfdb.rdheader(source).skew
         self.assert_signals_equal(self.read(source), self.read(written))
 
+    @pytest.mark.parametrize("writer", ["write", "wrsamp"])
+    @pytest.mark.parametrize("channels", [None, [1]])
+    def test_short_ignored_skew_read_cannot_write(self, tmp_path, writer, channels):
+        """A short raw read lacks the tail samples needed for source skew."""
+        record = self.read(
+            "sample-data/100skew",
+            sampto=100,
+            channels=channels,
+            ignore_skew=True,
+        )
+
+        with pytest.raises(ValueError, match="extra tail samples"):
+            if writer == "write":
+                record.write(tmp_path / "copy")
+            else:
+                record.wrsamp(expanded=True, write_dir=str(tmp_path))
+        assert not list(tmp_path.iterdir())
+
+    def test_short_ignored_skew_read_without_skewed_channel_writes(self, tmp_path):
+        """A selected channel with no skew needs no extra tail samples."""
+        record = self.read(
+            "sample-data/100skew",
+            sampto=100,
+            channels=[0],
+            ignore_skew=True,
+        )
+
+        record.wrsamp(expanded=True, write_dir=str(tmp_path))
+
+        self.assert_signals_equal(record, self.read(str(tmp_path / "100skew")))
+
+    @pytest.mark.parametrize("writer", ["write", "wrsamp"])
+    def test_short_ignored_skew_read_can_clear_skew(self, tmp_path, writer):
+        """Dropping skew makes the selected raw values safe to write."""
+        record = self.read(
+            "sample-data/100skew",
+            sampto=100,
+            channels=[1],
+            ignore_skew=True,
+        )
+        record.skew = [None]
+
+        if writer == "write":
+            record.write(tmp_path / "copy")
+            written = self.read(str(tmp_path / "copy"))
+        else:
+            record.wrsamp(expanded=True, write_dir=str(tmp_path))
+            written = self.read(str(tmp_path / "100skew"))
+
+        self.assert_signals_equal(record, written)
+
+    @pytest.mark.parametrize("copy_mode", ["deepcopy", "pickle"])
+    def test_short_ignored_skew_read_stays_unsafe_after_copy(self, tmp_path, copy_mode):
+        """Copying a selected raw read cannot lose its tail requirement."""
+        import copy
+        import pickle
+
+        record = self.read(
+            "sample-data/100skew",
+            sampto=100,
+            channels=[1],
+            ignore_skew=True,
+        )
+        copied = (
+            copy.deepcopy(record)
+            if copy_mode == "deepcopy"
+            else pickle.loads(pickle.dumps(record))
+        )
+
+        with pytest.raises(ValueError, match="extra tail samples"):
+            copied.wrsamp(expanded=True, write_dir=str(tmp_path))
+        assert not list(tmp_path.iterdir())
+
     def test_assigned_skew_is_rejected(self, tmp_path):
         """Aligned values cannot be written with a newly assigned skew."""
         record = self.read("sample-data/100skew", sampto=100)
