@@ -1376,7 +1376,7 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
         local record stem, supported cloud URI, or local ``.wfdb`` archive
         path may be used. If several signal forms are loaded, select one with
         ``kind`` and/or ``layout``. The legacy ``wrsamp`` method retains its
-        existing signature and behavior.
+        existing signature.
 
         Parameters
         ----------
@@ -1411,8 +1411,9 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
         If the signals were read with their skew applied, they are already
         aligned, so the header is written without skew. Read the record with
         `ignore_skew=True` to write the signals and their skew as stored. The
-        `skew` attribute is not changed, and a value assigned to it after
-        reading is written to the header.
+        `skew` attribute is not changed. Assigning a new nonzero skew to an
+        already aligned channel raises ``ValueError`` before writing files;
+        the loaded values do not contain samples for that new skew.
 
         The header file is named after `record_name`, and the signal files are
         named by `file_name`. A record that was read keeps the signal file
@@ -1477,6 +1478,7 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
                 "expanded" if expanded else "uniform",
                 ignored_fields=("checksum",),
             )
+        skew_to_write = _skew_for_write(self)
         if is_cloud_path(write_dir):
             if self.n_sig and self.file_name:
                 self._warn_about_replacing_other_files(write_dir)
@@ -1531,12 +1533,8 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
             self.e_d_signal = self.adc(expanded=True)
             converted = "e_d_signal"
 
-        # Signals that are already aligned must not be skewed again when read
-        # (a record pickled by an older version does not have _applied_skew)
         skew = self.skew
-        applied_skew = getattr(self, "_applied_skew", None)
-        if applied_skew is not None and skew is not None and list(skew) == applied_skew:
-            self.skew = None
+        self.skew = skew_to_write
 
         try:
             # A record whose signals have no files, such as the layout header
@@ -4955,6 +4953,28 @@ def _select_signal_field_lists(record: Record, channels) -> None:
         )
 
 
+def _skew_for_write(record: Record):
+    """Omit skew already applied to samples; reject newly assigned skew."""
+    current = record.skew
+    applied = getattr(record, "_applied_skew", None)
+    if applied is None or current is None:
+        return current
+    if len(current) != len(applied):
+        raise ValueError("skew and applied source skew have different channel counts")
+    changed = [
+        index
+        for index, (value, source_value) in enumerate(zip(current, applied))
+        if value not in (None, 0) and value != source_value
+    ]
+    if changed:
+        raise ValueError(
+            "Cannot write new skew for already aligned channel(s) "
+            + ", ".join(map(str, changed))
+            + "; clear skew or provide unaligned signal values."
+        )
+    return None
+
+
 def _snapshot_record_write_channels(
     record: Record,
     field: str,
@@ -5148,7 +5168,8 @@ def write_record(
     input lengths are not checked. If ``n_sig`` is unset, the writer derives
     it from the selected array on a copy of the record. If ``sig_len`` is set,
     it must match the selected values' frame count; otherwise, the writer
-    derives it from those values.
+    derives it from those values. New nonzero skew on samples already aligned
+    during reading is rejected before writing files.
 
     """
     if isinstance(record, MultiRecord):

@@ -412,6 +412,39 @@ def test_write_ignores_skew_already_applied_on_read(tmp_path):
     assert header.signals[0].skew is None
 
 
+def test_write_rejects_new_skew_on_aligned_values(tmp_path):
+    """A changed skew must fail before producing an unreadable output."""
+    source = wfdb.read_record("sample-data/100skew", stop=12, kind="digital")
+    source.skew[0] = 1
+    path = tmp_path / "copy"
+
+    with pytest.raises(ValueError, match="new skew for already aligned channel"):
+        source.write(path)
+
+    assert not path.with_suffix(".hea").exists()
+    assert not path.with_suffix(".dat").exists()
+    assert source.skew == [1, 3]
+
+
+def test_write_clears_retained_source_skew_on_aligned_values(tmp_path):
+    """Clearing one channel's skew keeps the other channel aligned."""
+    source = wfdb.read_record("sample-data/100skew", stop=12, kind="digital")
+    expected = source.d_signal.copy()
+    source.skew[0] = 0
+    path = tmp_path / "copy"
+
+    source.write(path)
+
+    assert [channel.skew for channel in wfdb.read_header(path).signals] == [
+        None,
+        None,
+    ]
+    np.testing.assert_array_equal(
+        wfdb.read_record(path, kind="digital").d_signal, expected
+    )
+    assert source.skew == [0, 3]
+
+
 def test_write_rejects_non_integer_signal_count(tmp_path):
     """A count with the wrong type raises TypeError before writing."""
     source = wfdb.read_record("sample-data/100", stop=4)
