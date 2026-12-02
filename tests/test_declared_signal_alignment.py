@@ -1,4 +1,4 @@
-"""Replacement arrays can declare whether source skew has been applied."""
+"""A write can declare whether replacement values have source skew applied."""
 
 import pickle
 
@@ -15,16 +15,18 @@ def test_replacing_aligned_values_with_raw_values(tmp_path, writer):
     aligned = wfdb.read_record(path, start=649000, kind="digital")
     raw = wfdb.read_record(path, start=649000, kind="digital", ignore_skew=True)
     aligned.d_signal = raw.d_signal
-    aligned.declare_signal_alignment("raw")
+    previous = (aligned._applied_skew, aligned._read_skew)
 
     if writer == "write":
-        aligned.write(tmp_path / "copy")
+        aligned.write(tmp_path / "copy", signal_alignment="raw")
         output = tmp_path / "copy"
     else:
         aligned.record_name = "copy"
         aligned.file_name = ["copy.dat"] * aligned.n_sig
-        aligned.wrsamp(write_dir=str(tmp_path))
+        aligned.wrsamp(write_dir=str(tmp_path), signal_alignment="raw")
         output = tmp_path / "copy"
+
+    assert (aligned._applied_skew, aligned._read_skew) == previous
 
     written = wfdb.read_record(output, kind="digital")
     np.testing.assert_array_equal(
@@ -39,9 +41,7 @@ def test_replacing_raw_values_with_aligned_values(tmp_path):
     raw = wfdb.read_record(path, start=649000, kind="digital", ignore_skew=True)
     aligned = wfdb.read_record(path, start=649000, kind="digital")
     raw.d_signal = aligned.d_signal
-    raw.declare_signal_alignment("aligned")
-
-    raw.write(tmp_path / "copy")
+    raw.write(tmp_path / "copy", signal_alignment="aligned")
 
     written = wfdb.read_record(tmp_path / "copy", kind="digital")
     np.testing.assert_array_equal(written.d_signal, aligned.d_signal)
@@ -55,10 +55,8 @@ def test_short_selection_declared_raw_still_rejects_missing_tail(tmp_path):
         "sample-data/100skew", stop=100, kind="digital", ignore_skew=True
     )
     record.d_signal = raw.d_signal
-    record.declare_signal_alignment("raw")
-
     with pytest.raises(ValueError, match="extra tail samples"):
-        record.write(tmp_path / "copy")
+        record.write(tmp_path / "copy", signal_alignment="raw")
     assert not list(tmp_path.iterdir())
 
 
@@ -72,10 +70,8 @@ def test_raw_declaration_does_not_accept_changed_source_skew(tmp_path, ignore_sk
     raw = wfdb.read_record(path, start=649000, kind="digital", ignore_skew=True)
     record.d_signal = raw.d_signal
     record.skew = [0, 7]
-    record.declare_signal_alignment("raw")
-
     with pytest.raises(ValueError, match="Cannot write new skew"):
-        record.write(tmp_path / "copy")
+        record.write(tmp_path / "copy", signal_alignment="raw")
     assert not list(tmp_path.iterdir())
 
 
@@ -86,10 +82,8 @@ def test_aligned_declaration_does_not_accept_changed_source_skew(tmp_path):
     aligned = wfdb.read_record(path, start=649000, kind="digital")
     record.d_signal = aligned.d_signal
     record.skew = [0, 7]
-    record.declare_signal_alignment("aligned")
-
     with pytest.raises(ValueError, match="Cannot write new skew"):
-        record.write(tmp_path / "copy")
+        record.write(tmp_path / "copy", signal_alignment="aligned")
 
 
 @pytest.mark.parametrize("layout", ["uniform", "expanded"])
@@ -110,15 +104,13 @@ def test_raw_declaration_checks_replacement_frame_count(tmp_path, layout):
     else:
         record.e_d_signal = raw.e_d_signal
     record.sig_len = 500
-    record.declare_signal_alignment("raw")
-
     with pytest.raises(ValueError, match="extra tail samples"):
-        record.write(tmp_path / "copy")
+        record.write(tmp_path / "copy", signal_alignment="raw")
     assert not list(tmp_path.iterdir())
 
 
 @pytest.mark.parametrize("ignore_skew", [False, True])
-def test_pickled_read_cannot_declare_raw_without_source_details(ignore_skew):
+def test_pickled_read_cannot_write_raw_without_source_details(tmp_path, ignore_skew):
     """A pickle cannot silently drop the information needed for the tail check."""
     path = "sample-data/100skew"
     record = wfdb.read_record(path, stop=100, kind="digital", ignore_skew=ignore_skew)
@@ -127,13 +119,35 @@ def test_pickled_read_cannot_declare_raw_without_source_details(ignore_skew):
     record.d_signal = raw.d_signal
 
     with pytest.raises(ValueError, match="source read details were discarded"):
-        record.declare_signal_alignment("raw")
+        record.write(tmp_path / "copy", signal_alignment="raw")
+    assert not list(tmp_path.iterdir())
 
 
-def test_alignment_declaration_requires_one_loaded_form():
-    """One declaration cannot describe two potentially different arrays."""
-    record = wfdb.read_record("sample-data/100skew", stop=100, kind="digital")
+def test_write_alignment_option_selects_one_of_multiple_loaded_forms(tmp_path):
+    """The option applies to the chosen array for this write only."""
+    path = "sample-data/100skew"
+    record = wfdb.read_record(path, start=649000, kind="digital")
     record.p_signal = record.dac()
+    raw = wfdb.read_record(path, start=649000, kind="digital", ignore_skew=True)
+    record.d_signal = raw.d_signal
 
-    with pytest.raises(ValueError, match="Exactly one signal form"):
-        record.declare_signal_alignment("raw")
+    record.write(tmp_path / "copy", kind="digital", signal_alignment="raw")
+
+    written = wfdb.read_record(tmp_path / "copy", kind="digital")
+    expected = wfdb.read_record(path, start=649000, kind="digital")
+    np.testing.assert_array_equal(written.d_signal, expected.d_signal)
+
+
+def test_write_alignment_option_does_not_outlive_a_write(tmp_path):
+    """A later array replacement uses the usual read alignment again."""
+    path = "sample-data/100skew"
+    record = wfdb.read_record(path, start=649000, kind="digital")
+    raw = wfdb.read_record(path, start=649000, kind="digital", ignore_skew=True)
+    record.d_signal = raw.d_signal
+    record.write(tmp_path / "raw", signal_alignment="raw")
+
+    record.d_signal = wfdb.read_record(path, start=649000, kind="digital").d_signal
+    record.write(tmp_path / "aligned")
+
+    assert wfdb.read_header(tmp_path / "raw").signals[1].skew == 3
+    assert wfdb.read_header(tmp_path / "aligned").signals[1].skew in (None, 0)

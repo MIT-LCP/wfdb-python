@@ -194,14 +194,13 @@ raw values that retain the source skew, declare that alignment explicitly:
         "sample-data/100skew", kind="digital", ignore_skew=True
     )
     aligned.d_signal = raw.d_signal
-    aligned.declare_signal_alignment("raw")
-    wfdb.write_record("output/100skew-copy", aligned)
+    wfdb.write_record("output/100skew-copy", aligned, signal_alignment="raw")
 
-``declare_signal_alignment`` does not shift samples. It requires exactly one
-loaded signal form. A shortened raw view may still lack tail samples needed
+``signal_alignment`` applies only to that write and does not shift samples.
+A shortened raw view may still lack tail samples needed
 to preserve source skew, and the writer rejects it before creating files. A
-raw declaration also cannot override changed source skew. After pickling, the
-source selection is unavailable, so declaring raw alignment on a read record
+raw alignment option also cannot override changed source skew. After pickling,
+the source selection is unavailable, so requesting raw alignment on a read record
 is rejected; reread the source with ``ignore_skew=True`` instead.
 The legacy ``rdsamp`` result is an array and a small fields dictionary;
 passing that dictionary to ``wrsamp`` does not work directly because it
