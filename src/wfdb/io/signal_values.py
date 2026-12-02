@@ -172,7 +172,7 @@ class SignalRead:
         record. When a selected channel has nonzero skew, pass
         ``signal_alignment="aligned"`` for aligned values or ``"raw"`` for
         values that retain file skew. Already applied skew is not applied again.
-        A short read made with ``ignore_skew=True`` cannot be written with
+        A short read made with ``signal_alignment="raw"`` cannot be written with
         nonzero skew because the selected arrays omit tail samples needed
         to preserve the aligned view.
 

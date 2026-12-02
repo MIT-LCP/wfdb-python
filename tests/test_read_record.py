@@ -21,6 +21,34 @@ def test_default_and_selected_read_match_rdrecord():
     assert actual.metadata == expected.metadata
 
 
+@pytest.mark.parametrize("reader", [wfdb.read_record, wfdb.read_signals])
+def test_signal_alignment_names_the_returned_view(reader):
+    """The modern choice maps to the established aligned and raw reads."""
+    path = "sample-data/100skew"
+    options = {"kind": "digital", "layout": "uniform", "stop": 20}
+
+    def values(result):
+        return (
+            result.signals.values
+            if isinstance(result, wfdb.SignalRead)
+            else result.d_signal
+        )
+
+    default = reader(path, **options)
+    aligned = reader(path, signal_alignment="aligned", **options)
+    raw = reader(path, signal_alignment="raw", **options)
+    legacy_raw = wfdb.rdrecord(path, physical=False, sampto=20, ignore_skew=True)
+
+    np.testing.assert_array_equal(values(default), values(aligned))
+    np.testing.assert_array_equal(values(raw), legacy_raw.d_signal)
+    assert not np.array_equal(values(aligned), values(raw))
+
+    with pytest.raises(ValueError, match="signal_alignment must be"):
+        reader(path, signal_alignment="shifted", **options)
+    with pytest.raises(TypeError, match="unexpected keyword argument 'ignore_skew'"):
+        reader(path, ignore_skew=True, **options)
+
+
 def test_digital_expanded_read_matches_rdrecord():
     """Kind, layout, and resolution map to the existing digital read."""
     path = "sample-data/mixedsignals"
@@ -341,7 +369,7 @@ def test_all_arguments_forward_to_reader(monkeypatch):
         kind="digital",
         layout="expanded",
         combine_segments=False,
-        ignore_skew=True,
+        signal_alignment="raw",
         resolution=32,
         force_channels=False,
         channel_names=["ECG"],

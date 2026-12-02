@@ -8,6 +8,11 @@ attributes, alongside the names inherited from the WFDB C tools. This page
 maps the older names to the newer ones and lists the differences that matter
 when switching.
 
+The newer function signatures are still being refined before the next major
+release. Incompatible changes to recently added names will be called out in
+release notes. Legacy names remain available while their replacements are
+completed.
+
 The older names keep working, so you can switch one call at a time. Calling a
 legacy function, such as ``rdrecord`` or ``Record.wrsamp``, emits a
 ``DeprecationWarning`` that names its replacement. Python shows these
@@ -181,8 +186,10 @@ Reading arguments
      - A ``physionet://`` or HTTP URL in ``path``
      - See `Remote sources`_.
 
-``channels``, ``channel_names``, ``ignore_skew`` and ``force_channels`` keep
-their names.
+``ignore_skew=True`` becomes ``signal_alignment="raw"`` on ``read_record``
+and ``read_signals``. Their default is ``"aligned"``. The legacy
+``rdrecord`` keeps ``ignore_skew``. ``channels``, ``channel_names`` and
+``force_channels`` keep their names.
 
 
 Record attributes
