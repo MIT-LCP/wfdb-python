@@ -7,6 +7,133 @@ This page lists recent changes in the `wfdb` package (since version 4.0.0) that 
 
 .. towncrier release notes start
 
+Version 5.15.0 (Dec 2026)
+-------------------------
+
+This release refines the recently introduced record APIs and adds remote
+record checking. When upgrading from 5.14.0, update calls to the newer APIs
+as follows. Legacy readers and ``wrsamp`` keep their existing arguments.
+
+.. list-table:: Changes to newer API calls since 5.14.0
+   :header-rows: 1
+   :widths: 45 55
+
+   * - Earlier call
+     - 5.15.0 call
+   * - ``read_record(path)``
+     - Choose ``layout="uniform"`` or ``layout="expanded"`` explicitly.
+   * - ``read_record`` or ``read_signals`` with ``ignore_skew=True``
+     - Use ``signal_alignment="raw"``; ``"aligned"`` remains the default.
+   * - ``pn_dir`` on a newer reader
+     - Pass a complete ``physionet://`` URI or HTTP URL in ``path``.
+   * - Write a record with nonzero skew without an alignment choice
+     - Pass ``signal_alignment="aligned"`` or ``"raw"`` to
+       ``write_record``, ``Record.write``, or ``SignalRead.write``.
+   * - ``iter_dataframes`` with ``sampfrom``, ``sampto``, ``physical``,
+       ``ignore_skew``, or ``return_res``
+     - Use ``start``, ``stop``, ``kind``, ``signal_alignment``, or
+       ``resolution`` respectively. Pass a complete URI instead of
+       ``pn_dir``.
+
+**Validate channel lists before header defaults**
+  Validate per-channel lists before calculating record header defaults. Invalid
+  lists now give a clear type or channel-count error without leaving the record
+  partially defaulted; valid headers retain their existing output.
+
+**Check remote records**
+  ``check_record`` and ``wfdb check`` now accept remote record and ``.wfdb``
+  archive URIs, including PhysioNet and cloud storage URIs. HTTP checks
+  distinguish missing files from access and server failures.
+
+**Choose alignment for replacement signal values**
+  Add a per-write ``signal_alignment`` option to ``write_record`` and
+  ``Record.write``. A caller can write replacement raw
+  values with source skew or already aligned values without changing the input
+  record's skew state.
+
+**Report invalid ADC fields in a stable order**
+  Signal header fields are validated in specification order, so a record with
+  several invalid ADC fields reports the same first error on every run.
+
+**Group current channel metadata**
+  Add ``Record.metadata.channels``, a fresh immutable grouping of each channel's
+  logical metadata and current storage fields. The existing mutable Record
+  attributes remain authoritative; source provenance remains in
+  ``source_header``. Skew is excluded from the grouped storage view because
+  legacy ``Record.skew`` does not identify whether loaded values are aligned.
+
+**Report channel-count mismatches clearly**
+  Give clear channel-count errors for mismatched per-channel header fields instead
+  of an index error. Uniform ``wrheader`` calls also ignore an unused
+  ``samps_per_frame`` field, as they do when that field is well formed.
+
+**Reject strings as channel lists in record metadata**
+  ``Record.metadata.signals`` now returns ``None`` when a per-channel field
+  is a string, instead of treating its characters as separate channels.
+
+**Use modern arguments for iter_dataframes**
+  ``iter_dataframes`` now uses ``path``, ``start``, ``stop``, ``kind``,
+  ``signal_alignment``, and ``resolution``. Use a complete ``physionet://``
+  URI instead of ``pn_dir``. DataFrames remain uniform, averaging channels
+  with multiple samples per frame. Channel-name selection uses the same
+  missing-name policy as ``read_record``.
+
+**Reject incomplete raw skew windows**
+  Reject writing a shortened ``ignore_skew=True`` read with nonzero skew when
+  the selected arrays lack tail samples needed to preserve aligned values.
+  The check runs before creating files and applies to both record write APIs.
+
+**Use the same alignment vocabulary for reading and writing**
+  ``read_record`` and ``read_signals`` now accept
+  ``signal_alignment="aligned"`` (the default) or ``"raw"`` in place of
+  ``ignore_skew``. This changes their recently released signatures; legacy
+  ``rdrecord`` retains ``ignore_skew``. The names match the alignment
+  choices on ``write_record`` and ``Record.write``.
+
+**Reject new skew on already aligned signal values**
+  Writing a record whose source skew was applied during reading now rejects
+  newly assigned nonzero skew before creating files. Clearing or retaining
+  the source skew still writes aligned values without skew in the header,
+  including after manually removing channels with no remaining skew.
+
+**Require complete paths in newer readers**
+  ``read_header``, ``read_multi_segment_headers``, ``read_record``,
+  ``read_signals``, and ``read_annotations`` no longer accept ``pn_dir``.
+  Pass a ``physionet://`` URI or complete HTTP URL instead. This changes
+  recently released API signatures; legacy readers retain ``pn_dir`` and
+  its migration warning.
+
+**Require explicit alignment when writing skewed signals**
+  ``write_record``, ``Record.write``, and ``SignalRead.write`` now require
+  ``signal_alignment="aligned"`` or ``"raw"`` when any channel has nonzero
+  skew. This changes the implicit write behavior introduced in 5.14.0 and
+  prevents silent corruption after signal arrays are edited. ``wrsamp``
+  retains its legacy behavior.
+
+**Require a layout in read_record**
+  ``read_record`` now requires ``layout="uniform"`` or ``layout="expanded"``,
+  matching ``read_signals``. Uniform layout averages multiple samples within
+  a frame. This changes behavior available since 5.14.0; ``rdrecord`` keeps
+  its default.
+
+**Reject changed skew after a raw read**
+  Reject a changed nonzero skew after reading with ``ignore_skew=True``. Such a
+  write could previously produce a record without the samples needed for its
+  declared skew. Replacement signal arrays are assumed to retain the loaded
+  values' alignment, so filtering and trimming continue to work.
+  Manually selected channel subsets can keep source skew in its original order.
+
+**Use one channel snapshot for headers and data**
+  Validate and encode signal files using the same channel-field snapshot used
+  for their header, so an intervening metadata edit cannot change the data
+  format independently of the written header.
+
+**Keep channel metadata aligned while writing records**
+  ``write_record`` validates and captures per-channel metadata before writing.
+  Per-channel fields may now be supplied as aligned tuples or NumPy arrays.
+  Expanded writes now use the default of one sample per frame when an entry
+  in ``samps_per_frame`` is omitted.
+
 Version 5.14.0 (Dec 2026)
 -------------------------
 
