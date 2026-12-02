@@ -83,6 +83,12 @@ floating columns with ``NaN``. Use a nullable integer dtype such as
 ``pd.Series(values[:, 0], dtype="Int16")`` to retain integers and gaps.
 Choose a dtype wide enough for the channel's format: ``Int32`` for format 24
 or 32, for example.
+``iter_dataframes(kind="digital")`` and ``Record.to_dataframe()`` return
+nullable integer columns with ``pd.NA`` for detected missing samples. Code
+that compares a DataFrame cell to a format-specific marker should use
+``pd.isna(cell)`` instead. For flattened records with mixed source formats,
+use ``iter_dataframes``: a mutable ``Record`` only retains its current format
+list, which cannot identify every source segment's missing marker.
 
 
 Functions
