@@ -277,8 +277,10 @@ units, and calibration when those are defined for the returned view. The
 too. ``signals`` is ``None`` while the channel count is unknown or invalid, or
 logical channel attribute lists are inconsistent during an edit. The
 ``channels`` view groups each channel's logical and current storage fields.
-It is ``None`` while any per-channel list is inconsistent. Current storage
-fields can differ from the source file and from a future write; use
+It is ``None`` while any per-channel list is inconsistent or an integer storage
+field contains a non-integer value, including a whole-number float. The
+logical-only ``signals`` view can still be available in that case. Current
+storage fields can differ from the source file and from a future write; use
 ``source_header`` for the source file's original header. The grouped storage
 view omits ``skew`` because ``Record.skew`` may describe values that were
 already aligned during reading. ``storage.samples_per_frame`` is the current

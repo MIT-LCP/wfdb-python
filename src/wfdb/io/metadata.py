@@ -67,10 +67,11 @@ class RecordMetadata:
     records. ``signals`` is ``None`` when the channel count is unknown or invalid,
     or the channel attribute lists are temporarily inconsistent.
     ``channels`` groups the current logical and storage declarations by channel.
-    It is ``None`` if any per-channel list is temporarily inconsistent. These
-    storage declarations do not necessarily describe the source file or a
-    future write. Skew is excluded because the legacy ``Record.skew`` value
-    does not distinguish raw from already aligned loaded samples.
+    It is ``None`` if any per-channel list is temporarily inconsistent or an
+    integer storage field contains a non-integer value, including a whole-number
+    float. These storage declarations do not necessarily describe the source
+    file or a future write. Skew is excluded because the legacy ``Record.skew``
+    value does not distinguish raw from already aligned loaded samples.
     """
 
     record_name: str | None
