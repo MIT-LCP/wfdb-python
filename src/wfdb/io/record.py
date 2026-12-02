@@ -647,7 +647,7 @@ class BaseRecord:
             )
         return time_value + self.base_datetime
 
-    def check_field(self, field, required_channels="all"):
+    def check_field(self, field, required_channels="all", *, signal_snapshot=None):
         """Check whether a single field is valid in its basic form.
 
         Does not check compatibility with other fields.
@@ -660,6 +660,8 @@ class BaseRecord:
             Used for signal specification fields. All channels are
             checked for their integrity if present, but channels that do
             not lie in this field may be None.
+        signal_snapshot : _SignalFieldSnapshot, optional
+            Current channel fields to validate during a header write.
 
         Returns
         -------
@@ -673,6 +675,14 @@ class BaseRecord:
 
         """
         item = getattr(self, field)
+        if signal_snapshot is not None and field in _header.SIGNAL_SPECS.index:
+            if item is not None and not isinstance(item, list):
+                raise TypeError("Field `%s` must be a list." % field)
+            item = (
+                [getattr(channel, field) for channel in signal_snapshot.channels]
+                if field in signal_snapshot.present_fields
+                else None
+            )
         if item is None:
             raise Exception("Missing field required: %s" % field)
 
@@ -742,6 +752,16 @@ class BaseRecord:
 
         # Signal specification fields
         elif field in _header.SIGNAL_SPECS.index:
+            file_names = (
+                [channel.file_name for channel in signal_snapshot.channels]
+                if signal_snapshot is not None
+                else self.file_name
+            )
+            formats = (
+                [channel.fmt for channel in signal_snapshot.channels]
+                if signal_snapshot is not None
+                else self.fmt
+            )
             if required_channels == "all":
                 required_channels = range(len(item))
 
@@ -755,21 +775,21 @@ class BaseRecord:
                     # Check for file_name characters. A null signal (format
                     # 0), as in the layout header of a variable layout
                     # multi-segment record, has no file and uses '~'.
-                    if item[ch] == "~" and self.fmt[ch] == "0":
+                    if item[ch] == "~" and formats[ch] == "0":
                         pass
                     elif re.fullmatch(r"[-\w]+\.?[\w]+", item[ch]) is None:
                         raise ValueError(
                             "File names should only contain alphanumerics, hyphens, and an extension. eg. record-100.dat"
                         )
                     # Check that dat files are grouped together
-                    if not util.is_monotonic(self.file_name):
+                    if not util.is_monotonic(file_names):
                         raise ValueError(
                             "Signals in a record that share a given file must be consecutive."
                         )
                 elif field == "fmt":
                     # Format 0 is a null signal, which has no samples and
                     # no file
-                    if item[ch] == "0" and self.file_name[ch] == "~":
+                    if item[ch] == "0" and file_names[ch] == "~":
                         pass
                     elif item[ch] not in _signal.DAT_FMTS:
                         raise ValueError(
