@@ -5,7 +5,7 @@ import pytest
 
 import wfdb
 from wfdb.io import _signal
-from wfdb.io.record import Record, _write_adc_params
+from wfdb.io.record import Record, _write_adc_params, _WriteModel
 
 
 @pytest.mark.parametrize(
@@ -44,13 +44,20 @@ def test_calibration_rejects_infinity(expanded):
         _write_adc_params(values, ["16"], expanded=expanded)
 
 
-def test_modern_writers_do_not_call_record_calibration(tmp_path, monkeypatch):
-    """Modern write preparation calculates calibration from selected values."""
+def test_model_prepares_calibration_before_feature_setup(tmp_path, monkeypatch):
+    """Feature setup sees calculated formats, gains, and baselines."""
+    original = _signal.SignalMixin.set_d_features
+    checked_writes = []
 
-    def unexpected_calibration(_record):
-        pytest.fail("called SignalMixin.calc_adc_params")
+    def check_prepared(self, *args, **kwargs):
+        if isinstance(self, _WriteModel) and kwargs.get("do_adc"):
+            assert self.fmt is not None
+            assert self.adc_gain is not None
+            assert self.baseline is not None
+            checked_writes.append(self.record_name)
+        return original(self, *args, **kwargs)
 
-    monkeypatch.setattr(_signal.SignalMixin, "calc_adc_params", unexpected_calibration)
+    monkeypatch.setattr(_signal.SignalMixin, "set_d_features", check_prepared)
     values = np.array([[0.0], [0.1], [0.2]])
     wfdb.write_signals(
         tmp_path / "arrays",
@@ -71,3 +78,4 @@ def test_modern_writers_do_not_call_record_calibration(tmp_path, monkeypatch):
         p_signal=values,
     )
     wfdb.write_record(tmp_path / "record", record)
+    assert checked_writes == ["arrays", "record"]
