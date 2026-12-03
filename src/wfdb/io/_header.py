@@ -444,6 +444,58 @@ class _ParsedMultiSegmentHeader:
     comments: tuple[str, ...]
 
 
+def _auto_signal_file_names(
+    record_name, n_sig, formats, samps_per_frame, snapshot=None
+):
+    """Choose signal file names from explicit channel fields."""
+    if snapshot is None:
+        fmt = formats or [None] * n_sig
+        spf = samps_per_frame or [None] * n_sig
+        n_channels = n_sig
+    else:
+        fmt = [channel.fmt for channel in snapshot.channels]
+        spf = [channel.samps_per_frame for channel in snapshot.channels]
+        n_channels = snapshot.n_channels
+    num_groups = 0
+    group_number = []
+    prev_fmt = prev_spf = None
+    channels_in_group = 0
+
+    for ch_fmt, ch_spf in zip(fmt, spf):
+        if ch_fmt != prev_fmt:
+            num_groups += 1
+            channels_in_group = 0
+        elif ch_fmt in ("508", "516", "524"):
+            if channels_in_group >= 8 or ch_spf != prev_spf:
+                num_groups += 1
+                channels_in_group = 0
+        group_number.append(num_groups)
+        channels_in_group += 1
+        prev_fmt = ch_fmt
+        prev_spf = ch_spf
+
+    if num_groups < 2:
+        return [record_name + ".dat"] * n_channels
+    digits = len(str(group_number[-1]))
+    return [
+        record_name + "_" + str(group).rjust(digits, "0") + ".dat"
+        for group in group_number
+    ]
+
+
+def _single_segment_write_fields(record_fields, n_sig, snapshot, check_n_sig):
+    """Select write fields from explicit record and channel values."""
+    selected_record = _select_record_header_fields(record_fields, multi_segment=False)
+    if record_fields["comments"] is not None:
+        # Preserve the existing get_write_fields result until encoder cleanup.
+        selected_record.append("comments")
+    check_n_sig("n_sig")
+    selected_signal = (
+        _select_signal_header_fields(snapshot.channels) if n_sig > 0 else None
+    )
+    return selected_record, selected_signal
+
+
 class BaseHeaderMixin:
     """Mixin class with multi-segment header methods.
 
@@ -798,6 +850,17 @@ class HeaderMixin(BaseHeaderMixin):
             for each field.
 
         """
+        if signal_snapshot is not None:
+            record_fields = {
+                field: getattr(self, field)
+                for field in RECORD_SPECS.index
+                if field != "n_seg"
+            }
+            record_fields["comments"] = self.comments
+            return _single_segment_write_fields(
+                record_fields, self.n_sig, signal_snapshot, self.check_field
+            )
+
         # Record specification fields
         rec_write_fields = self.get_write_subset("record")
 
@@ -816,40 +879,13 @@ class HeaderMixin(BaseHeaderMixin):
         return rec_write_fields, sig_write_fields
 
     def _auto_signal_file_names(self, signal_snapshot=None):
-        if signal_snapshot is None:
-            fmt = self.fmt or [None] * self.n_sig
-            spf = self.samps_per_frame or [None] * self.n_sig
-            n_channels = self.n_sig
-        else:
-            fmt = [channel.fmt for channel in signal_snapshot.channels]
-            spf = [channel.samps_per_frame for channel in signal_snapshot.channels]
-            n_channels = signal_snapshot.n_channels
-        num_groups = 0
-        group_number = []
-        prev_fmt = prev_spf = None
-        channels_in_group = 0
-
-        for ch_fmt, ch_spf in zip(fmt, spf):
-            if ch_fmt != prev_fmt:
-                num_groups += 1
-                channels_in_group = 0
-            elif ch_fmt in ("508", "516", "524"):
-                if channels_in_group >= 8 or ch_spf != prev_spf:
-                    num_groups += 1
-                    channels_in_group = 0
-            group_number.append(num_groups)
-            channels_in_group += 1
-            prev_fmt = ch_fmt
-            prev_spf = ch_spf
-
-        if num_groups < 2:
-            return [self.record_name + ".dat"] * n_channels
-        else:
-            digits = len(str(group_number[-1]))
-            return [
-                self.record_name + "_" + str(g).rjust(digits, "0") + ".dat"
-                for g in group_number
-            ]
+        return _auto_signal_file_names(
+            self.record_name,
+            self.n_sig,
+            self.fmt,
+            self.samps_per_frame,
+            signal_snapshot,
+        )
 
     def set_default(self, field, *, signal_snapshot=None):
         """Set a missing attribute to its default value, if it has one.
