@@ -223,47 +223,21 @@ class SignalRead:
             establish one format. Values must fit the target format, excluding
             its reserved missing-sample marker.
         """
-        from wfdb.io._cloud import is_cloud_path
-        from wfdb.io._coreio import _split_path
-        from wfdb.io.archive import is_archive_path
-
-        destination = os.fspath(path)
-        directory, name = _split_path(destination)
-        if not name or name in (".", ".."):
-            raise ValueError("path must name a destination record")
-
-        archive = is_archive_path(destination)
-        if archive:
-            if is_cloud_path(destination):
-                raise ValueError(
-                    "Writing .wfdb archives to cloud storage is unsupported"
-                )
-            name = name[:-5]
-            if not name:
-                raise ValueError("path must name a destination record")
-        elif name.lower().endswith((".hea", ".dat")):
-            raise ValueError("path must be a record stem, not a .hea or .dat file")
-
-        expanded = isinstance(self.signals, ExpandedSignals)
+        (
+            destination,
+            directory,
+            name,
+            archive,
+            expanded,
+            selected_formats,
+            source,
+        ) = _prepare_signal_read_write(self, path, formats)
         from wfdb.io.record import (
             _prepare_record_for_write,
             _require_signal_alignment,
             _snapshot_record_write_channels,
         )
 
-        selected_formats = _select_write_formats(self, formats)
-        source = copy.copy(self._record)
-        if formats is not None or self.signals.kind == "digital":
-            source.fmt = list(selected_formats)
-            files = source.file_name or [None] * len(selected_formats)
-            formats_by_file = {}
-            for file, fmt in zip(files, selected_formats):
-                if file in formats_by_file and formats_by_file[file] != fmt:
-                    source.file_name = [
-                        f"channel_{index}.dat" for index in range(len(selected_formats))
-                    ]
-                    break
-                formats_by_file[file] = fmt
         field = ("e_" if expanded else "") + (
             "p_signal" if self.signals.kind == "physical" else "d_signal"
         )
@@ -341,43 +315,17 @@ class SignalRead:
             establish one format. Values must fit the target format, excluding
             its reserved missing-sample marker.
         """
-        from wfdb.io._cloud import is_cloud_path
-        from wfdb.io._coreio import _split_path
-        from wfdb.io.archive import is_archive_path
-
-        destination = os.fspath(path)
-        directory, name = _split_path(destination)
-        if not name or name in (".", ".."):
-            raise ValueError("path must name a destination record")
-
-        archive = is_archive_path(destination)
-        if archive:
-            if is_cloud_path(destination):
-                raise ValueError(
-                    "Writing .wfdb archives to cloud storage is unsupported"
-                )
-            name = name[:-5]
-            if not name:
-                raise ValueError("path must name a destination record")
-        elif name.lower().endswith((".hea", ".dat")):
-            raise ValueError("path must be a record stem, not a .hea or .dat file")
-
-        expanded = isinstance(self.signals, ExpandedSignals)
+        (
+            destination,
+            directory,
+            name,
+            archive,
+            expanded,
+            selected_formats,
+            source,
+        ) = _prepare_signal_read_write(self, path, formats)
         from wfdb.io.record import _WriteModel
 
-        selected_formats = _select_write_formats(self, formats)
-        source = copy.copy(self._record)
-        if formats is not None or self.signals.kind == "digital":
-            source.fmt = list(selected_formats)
-            files = source.file_name or [None] * len(selected_formats)
-            formats_by_file = {}
-            for file, fmt in zip(files, selected_formats):
-                if file in formats_by_file and formats_by_file[file] != fmt:
-                    source.file_name = [
-                        f"channel_{index}.dat" for index in range(len(selected_formats))
-                    ]
-                    break
-                formats_by_file[file] = fmt
         field = ("e_" if expanded else "") + (
             "p_signal" if self.signals.kind == "physical" else "d_signal"
         )
@@ -402,6 +350,44 @@ class SignalRead:
         model.write(
             name, directory, destination if archive else None, derive_features=False
         )
+
+
+def _prepare_signal_read_write(read, path, formats):
+    """Prepare the destination, formats, and selected source for writing."""
+    from wfdb.io._cloud import is_cloud_path
+    from wfdb.io._coreio import _split_path
+    from wfdb.io.archive import is_archive_path
+
+    destination = os.fspath(path)
+    directory, name = _split_path(destination)
+    if not name or name in (".", ".."):
+        raise ValueError("path must name a destination record")
+
+    archive = is_archive_path(destination)
+    if archive:
+        if is_cloud_path(destination):
+            raise ValueError("Writing .wfdb archives to cloud storage is unsupported")
+        name = name[:-5]
+        if not name:
+            raise ValueError("path must name a destination record")
+    elif name.lower().endswith((".hea", ".dat")):
+        raise ValueError("path must be a record stem, not a .hea or .dat file")
+
+    expanded = isinstance(read.signals, ExpandedSignals)
+    selected_formats = _select_write_formats(read, formats)
+    source = copy.copy(read._record)
+    if formats is not None or read.signals.kind == "digital":
+        source.fmt = list(selected_formats)
+        files = source.file_name or [None] * len(selected_formats)
+        formats_by_file = {}
+        for file, fmt in zip(files, selected_formats):
+            if file in formats_by_file and formats_by_file[file] != fmt:
+                source.file_name = [
+                    f"channel_{index}.dat" for index in range(len(selected_formats))
+                ]
+                break
+            formats_by_file[file] = fmt
+    return destination, directory, name, archive, expanded, selected_formats, source
 
 
 def _select_write_formats(read: SignalRead, formats):

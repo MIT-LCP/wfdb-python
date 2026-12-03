@@ -78,76 +78,22 @@ def _channel_field(value, count, name, *, allow_scalar=False):
     return list(value)
 
 
-def _legacy_write_signals(
-    path,
+def _validate_write_signals_arguments(
     values,
-    *,
     fs,
     kind,
     formats,
     channel_names,
     units,
-    samples_per_frame=None,
-    adc_gain=None,
-    baseline=None,
-    missing=None,
-    base_date=None,
-    base_time=None,
-    comments=None,
-) -> None:
-    """Write a single-segment WFDB record from physical or digital arrays.
-
-    A 2D array has one sample per channel per frame. A sequence of 1D arrays
-    has expanded channels and requires ``samples_per_frame``. Storage formats
-    and value kind are explicit; neither is inferred from the values. Physical
-    NaN means missing, while digital masked arrays carry missing positions.
-    Plain digital arrays require ``missing="none"``.
-
-    Parameters
-    ----------
-    path : str or os.PathLike
-        Destination record stem, writable cloud URI, or local ``.wfdb`` archive.
-    values : ndarray or sequence of ndarray
-        Uniform 2D values or one expanded 1D array per channel.
-    fs : int or float
-        Base sampling frequency, in frames per second.
-    kind : {"physical", "digital"}
-        Interpretation of the values. The input dtype must match this kind;
-        physical values are converted to digital samples for storage.
-    formats : str or sequence of str
-        WFDB storage format for all channels or one per channel.
-    channel_names, units : sequence of str
-        Names and physical units of the channels. Names must be nonempty and
-        unique. Supply new names when writing data read from a file with blank
-        or duplicate names.
-    samples_per_frame : sequence of int, optional
-        Required for expanded values; rejected for uniform values.
-    adc_gain : sequence of float, optional
-        Positive gain per channel. Required for digital values. For physical
-        values, supply it together with ``baseline`` or omit both to calculate
-        calibration from the data. Separate chunks can get different calibration.
-    baseline : sequence of int, optional
-        Digital baseline per channel, paired with ``adc_gain``.
-    missing : {"none"}, optional
-        Required for plain digital arrays to declare that every value is valid.
-        Omit for masked digital arrays and physical arrays. To supply a separate
-        mask, pass ``np.ma.array(values, mask=mask)`` as ``values``. For expanded
-        values with a mix of masked and plain channels, ``"none"`` declares
-        only the plain channels to have no missing samples.
-    base_date : datetime.date, optional
-        Record's starting date.
-    base_time : datetime.time, optional
-        Record's starting time.
-    comments : sequence of str, optional
-        Header comments.
-
-    Returns
-    -------
-    None
-        The input arrays are not modified.
-    """
-    from wfdb.io.record import Record, write_record
-
+    samples_per_frame,
+    adc_gain,
+    baseline,
+    missing,
+    base_date,
+    base_time,
+    comments,
+):
+    """Validate the public arguments shared by both write paths."""
     if kind not in ("physical", "digital"):
         raise ValueError("kind must be 'physical' or 'digital'")
     arrays, expanded, n_frames, spf = _channels(values, kind, samples_per_frame)
@@ -221,6 +167,118 @@ def _legacy_write_signals(
                 raise ValueError("omit missing for masked digital arrays")
         elif missing != "none":
             raise ValueError('plain digital arrays require missing="none"')
+
+    return (
+        arrays,
+        expanded,
+        n_frames,
+        spf,
+        formats,
+        names,
+        units,
+        adc_gain,
+        baseline,
+        comments,
+    )
+
+
+def _legacy_write_signals(
+    path,
+    values,
+    *,
+    fs,
+    kind,
+    formats,
+    channel_names,
+    units,
+    samples_per_frame=None,
+    adc_gain=None,
+    baseline=None,
+    missing=None,
+    base_date=None,
+    base_time=None,
+    comments=None,
+) -> None:
+    """Write a single-segment WFDB record from physical or digital arrays.
+
+    A 2D array has one sample per channel per frame. A sequence of 1D arrays
+    has expanded channels and requires ``samples_per_frame``. Storage formats
+    and value kind are explicit; neither is inferred from the values. Physical
+    NaN means missing, while digital masked arrays carry missing positions.
+    Plain digital arrays require ``missing="none"``.
+
+    Parameters
+    ----------
+    path : str or os.PathLike
+        Destination record stem, writable cloud URI, or local ``.wfdb`` archive.
+    values : ndarray or sequence of ndarray
+        Uniform 2D values or one expanded 1D array per channel.
+    fs : int or float
+        Base sampling frequency, in frames per second.
+    kind : {"physical", "digital"}
+        Interpretation of the values. The input dtype must match this kind;
+        physical values are converted to digital samples for storage.
+    formats : str or sequence of str
+        WFDB storage format for all channels or one per channel.
+    channel_names, units : sequence of str
+        Names and physical units of the channels. Names must be nonempty and
+        unique. Supply new names when writing data read from a file with blank
+        or duplicate names.
+    samples_per_frame : sequence of int, optional
+        Required for expanded values; rejected for uniform values.
+    adc_gain : sequence of float, optional
+        Positive gain per channel. Required for digital values. For physical
+        values, supply it together with ``baseline`` or omit both to calculate
+        calibration from the data. Separate chunks can get different calibration.
+    baseline : sequence of int, optional
+        Digital baseline per channel, paired with ``adc_gain``.
+    missing : {"none"}, optional
+        Required for plain digital arrays to declare that every value is valid.
+        Omit for masked digital arrays and physical arrays. To supply a separate
+        mask, pass ``np.ma.array(values, mask=mask)`` as ``values``. For expanded
+        values with a mix of masked and plain channels, ``"none"`` declares
+        only the plain channels to have no missing samples.
+    base_date : datetime.date, optional
+        Record's starting date.
+    base_time : datetime.time, optional
+        Record's starting time.
+    comments : sequence of str, optional
+        Header comments.
+
+    Returns
+    -------
+    None
+        The input arrays are not modified.
+    """
+    from wfdb.io.record import Record, write_record
+
+    (
+        arrays,
+        expanded,
+        n_frames,
+        spf,
+        formats,
+        names,
+        units,
+        adc_gain,
+        baseline,
+        comments,
+    ) = _validate_write_signals_arguments(
+        values,
+        fs,
+        kind,
+        formats,
+        channel_names,
+        units,
+        samples_per_frame,
+        adc_gain,
+        baseline,
+        missing,
+        base_date,
+        base_time,
+        comments,
+    )
+    n_channels = len(arrays)
 
     file_names = (
         ["signal.dat"] * n_channels
@@ -362,79 +420,33 @@ def write_signals(
     from wfdb.io.archive import is_archive_path
     from wfdb.io.record import _WriteModel
 
-    if kind not in ("physical", "digital"):
-        raise ValueError("kind must be 'physical' or 'digital'")
-    arrays, expanded, n_frames, spf = _channels(values, kind, samples_per_frame)
+    (
+        arrays,
+        expanded,
+        n_frames,
+        spf,
+        formats,
+        names,
+        units,
+        adc_gain,
+        baseline,
+        comments,
+    ) = _validate_write_signals_arguments(
+        values,
+        fs,
+        kind,
+        formats,
+        channel_names,
+        units,
+        samples_per_frame,
+        adc_gain,
+        baseline,
+        missing,
+        base_date,
+        base_time,
+        comments,
+    )
     n_channels = len(arrays)
-    formats = _channel_field(formats, n_channels, "formats", allow_scalar=True)
-    if any(fmt not in WRITABLE_FMTS for fmt in formats):
-        raise ValueError("formats must contain writable WFDB formats")
-    names = _channel_field(channel_names, n_channels, "channel_names")
-    if any(not isinstance(name, str) or not name for name in names):
-        raise ValueError("channel_names must contain nonempty strings")
-    if len(set(names)) != n_channels:
-        raise ValueError("channel_names must be unique")
-    units = _channel_field(units, n_channels, "units")
-    if any(not isinstance(unit, str) or not unit for unit in units):
-        raise ValueError("units must contain nonempty strings")
-    if (
-        isinstance(fs, (bool, np.bool_))
-        or not isinstance(fs, (int, float, np.integer, np.floating))
-        or not np.isfinite(fs)
-        or fs <= 0
-    ):
-        raise ValueError("fs must be a positive finite number")
-    if base_date is not None and (
-        not isinstance(base_date, date) or isinstance(base_date, datetime)
-    ):
-        raise TypeError("base_date must be a datetime.date")
-    if base_time is not None and not isinstance(base_time, time):
-        raise TypeError("base_time must be a datetime.time")
-    if comments is not None:
-        if not isinstance(comments, Sequence) or isinstance(comments, (str, bytes)):
-            raise TypeError("comments must be a sequence of strings")
-        comments = list(comments)
-        if any(not isinstance(comment, str) for comment in comments):
-            raise TypeError("comments must contain strings")
-
-    if (adc_gain is None) != (baseline is None):
-        raise ValueError("adc_gain and baseline must be provided together")
-    if kind == "digital" and adc_gain is None:
-        raise ValueError("digital values require adc_gain and baseline")
-    if adc_gain is not None:
-        adc_gain = _channel_field(adc_gain, n_channels, "adc_gain")
-        baseline = _channel_field(baseline, n_channels, "baseline")
-        if any(
-            isinstance(gain, (bool, np.bool_))
-            or not isinstance(gain, (int, float, np.integer, np.floating))
-            or not np.isfinite(gain)
-            or gain <= 0
-            for gain in adc_gain
-        ):
-            raise ValueError("adc_gain must contain positive finite numbers")
-        if any(
-            isinstance(value, (bool, np.bool_))
-            or not isinstance(value, (int, np.integer))
-            or value < -(2**31)
-            or value > 2**31 - 1
-            for value in baseline
-        ):
-            raise ValueError("baseline must contain signed 32-bit integers")
-
-    if kind == "physical":
-        if missing is not None or any(
-            isinstance(array, np.ma.MaskedArray) for array in arrays
-        ):
-            raise ValueError("physical values use NaN for missing samples")
-        if any(np.any(np.isinf(array)) for array in arrays):
-            raise ValueError("physical values cannot contain infinity")
-    else:
-        masked = [isinstance(array, np.ma.MaskedArray) for array in arrays]
-        if all(masked):
-            if missing is not None:
-                raise ValueError("omit missing for masked digital arrays")
-        elif missing != "none":
-            raise ValueError('plain digital arrays require missing="none"')
 
     file_names = (
         ["signal.dat"] * n_channels

@@ -5669,6 +5669,8 @@ class _WriteModel(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
                 self.e_d_signal = converted
             else:
                 self.d_signal = converted
+        # TODO(#866): Replace this temporary callback with shared pre-write
+        # validation once all modern writers use the model for encoding.
         if after_features is not None:
             after_features(self)
         if derive_features or self.from_segments:
