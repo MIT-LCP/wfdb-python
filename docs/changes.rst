@@ -7,6 +7,42 @@ This page lists recent changes in the `wfdb` package (since version 4.0.0) that 
 
 .. towncrier release notes start
 
+Version 5.17.0 (Dec 2026)
+-------------------------
+
+This release adds ``write_signals`` for saving arrays as WFDB records. The
+modern writers now reject unencodable samples before creating output files.
+Code that catches ``IndexError`` from ``write_record`` for those samples should
+catch ``ValueError`` instead. On Windows, new local header files use LF line
+endings, matching headers stored in ``.wfdb`` archives.
+
+**Write header files with the same line endings on every platform**
+  Header files written to a folder now end each line with ``\n`` on Windows
+  too, matching headers written into ``.wfdb`` archives and on other
+  platforms. Previously they used ``\r\n`` on Windows. Both endings are still
+  accepted when reading.
+
+**Reject unencodable signal values before creating output files**
+  ``write_record``, ``SignalRead.write``, and ``write_signals`` now check
+  calibrated physical samples and digital format ranges before writing a
+  header or data file. Invalid values raise ``ValueError`` without leaving a
+  partial record; ``write_record`` previously raised ``IndexError`` after
+  creating a header. Digital ``Record`` values equal to a format's reserved
+  missing marker remain writable as missing samples.
+
+**Make SignalRead.write slightly faster**
+  ``SignalRead.write()`` no longer copies the loaded signal arrays before
+  writing. Encoding still creates converted values when needed; the read
+  result and written output remain unchanged.
+
+**Write new records directly from signal arrays**
+  Add ``write_signals`` for physical or digital arrays, with explicit value
+  kind and storage format. Digital masked arrays preserve missing samples;
+  plain digital arrays require an explicit no-missing declaration.
+  ``SignalRead.write`` now rejects physical values that convert to a format's
+  missing-sample marker or fall outside its valid range before creating files,
+  instead of silently writing a gap or raising ``IndexError``.
+
 Version 5.16.0 (Dec 2026)
 -------------------------
 
