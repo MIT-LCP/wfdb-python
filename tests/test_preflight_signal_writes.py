@@ -1,9 +1,12 @@
 """Modern writers reject unencodable samples before creating output files."""
 
+import warnings
+
 import numpy as np
 import pytest
 
 import wfdb
+from wfdb.io import _signal
 
 
 @pytest.mark.parametrize("writer", ["record", "read", "arrays"])
@@ -136,3 +139,52 @@ def test_physical_preflight_uses_rounded_sample_bounds(tmp_path):
         with pytest.raises(ValueError):
             wfdb.write_signals(bad, np.array([[value]]), **options)
         assert not list(tmp_path.glob(f"bad_{index}*"))
+
+
+@pytest.mark.parametrize("fmt", _signal.WRITABLE_FMTS)
+def test_writable_format_marker_is_lower_bound(fmt):
+    """Extrema checking relies on each reserved marker being the minimum."""
+    assert _signal._digi_nan(fmt) == _signal.SAMPLE_VALUE_RANGE[fmt][0]
+
+
+@pytest.mark.parametrize("writer", ["record", "read", "arrays"])
+@pytest.mark.parametrize("value", [np.inf, 1e300])
+def test_bad_physical_value_raises_without_numpy_warning(tmp_path, writer, value):
+    """Known calibration is checked before ADC can warn about an integer cast."""
+    destination = tmp_path / "bad"
+    source = "sample-data/100"
+    if writer == "record":
+        record = wfdb.read_record(source, kind="physical", layout="uniform", stop=5)
+        record.p_signal[0, 0] = value
+
+        def write():
+            wfdb.write_record(destination, record)
+
+    elif writer == "read":
+        read = wfdb.read_signals(source, kind="physical", layout="uniform", stop=5)
+        read.signals.values[0, 0] = value
+
+        def write():
+            read.write(destination)
+
+    else:
+
+        def write():
+            wfdb.write_signals(
+                destination,
+                np.array([[value]]),
+                fs=125,
+                kind="physical",
+                formats="212",
+                channel_names=["I"],
+                units=["mV"],
+                adc_gain=[200.0],
+                baseline=[0],
+            )
+
+    message = "infinity" if np.isinf(value) else "valid range"
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)
+        with pytest.raises(ValueError, match=message):
+            write()
+    assert not list(tmp_path.iterdir())

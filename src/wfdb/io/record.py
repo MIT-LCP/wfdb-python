@@ -5646,6 +5646,10 @@ class _WriteModel(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
             # SignalRead used to check writable formats before ADC conversion.
             self._check_writable_formats()
 
+        physical_checked = False
+        if physical and not self.from_segments:
+            physical_checked = self._validate_physical_values_if_ready()
+
         if self.from_segments:
             if derive_features:
                 # The modern Record writer defaults the selected header
@@ -5654,6 +5658,7 @@ class _WriteModel(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
             self._prepare_flattened_write(expanded)
             digital = self.e_d_signal if expanded else self.d_signal
             if digital is None:
+                physical_checked = self._validate_physical_values_if_ready()
                 converted = self.adc(expanded=expanded)
                 if expanded:
                     self.e_d_signal = converted
@@ -5670,7 +5675,7 @@ class _WriteModel(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
                 self.d_signal = converted
         if derive_features or self.from_segments:
             self.set_defaults()
-        self._validate_values_before_write()
+        self._validate_values_before_write(physical_checked=physical_checked)
         for field in ("init_value", "checksum"):
             values = getattr(self, field)
             if values is not None:
@@ -5684,7 +5689,27 @@ class _WriteModel(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
                 )
         self._write_files(write_dir, archive_path)
 
-    def _validate_values_before_write(self) -> None:
+    def _validate_physical_values_if_ready(self) -> bool:
+        """Check physical samples before ADC when calibration is complete."""
+        if any(
+            values is None or any(value is None for value in values)
+            for values in (self.fmt, self.adc_gain, self.baseline)
+        ):
+            return False
+        if any(fmt not in _signal.WRITABLE_FMTS for fmt in self.fmt):
+            return False
+        from wfdb.io.signal_values import _validate_physical_values_for_write
+
+        _validate_physical_values_for_write(
+            self.values,
+            self.fmt,
+            self.adc_gain,
+            self.baseline,
+            self.layout == "expanded",
+        )
+        return True
+
+    def _validate_values_before_write(self, *, physical_checked: bool) -> None:
         """Reject samples that cannot be encoded before creating output files."""
         from wfdb.io.signal_values import (
             _validate_encoded_digital_values_for_write,
@@ -5693,7 +5718,7 @@ class _WriteModel(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
 
         self._check_writable_formats()
         expanded = self.layout == "expanded"
-        if self.field in ("p_signal", "e_p_signal"):
+        if self.field in ("p_signal", "e_p_signal") and not physical_checked:
             _validate_physical_values_for_write(
                 self.values, self.fmt, self.adc_gain, self.baseline, expanded
             )
