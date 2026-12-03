@@ -78,6 +78,22 @@ masked array per channel. ``np.asarray`` and ``.data`` discard the mask, so
 handle gaps before passing digital values to code that expects plain arrays.
 ``SignalRead.write`` preserves masked gaps and may require ``formats=`` when
 the loaded segments disagree about a channel's storage format.
+For new arrays, use ``write_signals``. It requires ``kind`` and ``formats``
+explicitly and writes one single-segment record. A plain digital array must
+declare ``missing="none"``; a masked array carries its missing positions.
+For example::
+
+    wfdb.write_signals(
+        "output/new_record", values, fs=250, kind="physical", formats="16",
+        channel_names=["I", "II"], units=["mV", "mV"]
+    )
+
+Physical values use ``NaN`` for gaps. When gain and baseline are omitted,
+``write_signals`` calculates them from the values; writing chunks separately
+can therefore give them different calibration. For expanded values, pass one
+array per channel and give ``samples_per_frame`` explicitly. The new writer
+requires nonempty, unique channel names, even when the source file allowed
+blank or duplicate names.
 Passing a masked array to ``pd.DataFrame`` can upcast integer columns to
 floating columns with ``NaN``. Use a nullable integer dtype such as
 ``pd.Series(values[:, 0], dtype="Int16")`` to retain integers and gaps.
@@ -120,12 +136,12 @@ Functions
      - Takes an annotation filename such as ``"100.atr"``, or a record path
        with ``annotator="atr"``.
    * - ``wrsamp``, ``Record.wrsamp``
-     - ``write_record(path, record)``, ``Record.write(path)``
+     - ``write_signals(path, values, ...)``, ``write_record(path, record)``,
+       ``Record.write(path)``
      - Writes to a complete destination path or ``.wfdb`` archive, and leaves
-       the source object unchanged. The module-level ``wrsamp`` takes arrays
-       and header fields directly; with the newer API, build a ``Record``
-       first, for example ``write_record(path, wfdb.Record(...))``. It does
-       not warn. For records with nonzero skew, the newer writers require
+       the source object unchanged. Use ``write_signals`` for new arrays or
+       ``write_record`` for an existing ``Record``. For records with nonzero
+       skew, the newer record writers require
        ``signal_alignment="aligned"`` or ``"raw"``; ``wrsamp`` still infers
        the alignment from the read.
    * - ``wrann``, ``Annotation.wrann``

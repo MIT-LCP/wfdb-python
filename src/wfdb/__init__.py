@@ -67,5 +67,6 @@ from wfdb.io.record import (
     wrsamp,
 )
 from wfdb.io.signal_values import ExpandedSignals, SignalRead, UniformSignals
+from wfdb.io.signal_write import write_signals
 from wfdb.plot.plot import plot_all_records, plot_items, plot_wfdb
 from wfdb.version import __version__

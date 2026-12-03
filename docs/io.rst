@@ -9,7 +9,7 @@ WFDB Records
 ---------------
 
 .. automodule:: wfdb.io
-    :members: rdrecord, read_record, write_record, find_record,
+    :members: rdrecord, read_record, write_record, write_signals, find_record,
               wfdb_search_path, rdheader, read_header,
               read_multi_segment_headers, read_channel_header,
               read_signals, iter_dataframes,
@@ -157,6 +157,33 @@ raises ``ValueError`` listing every mismatched field and suggests using
 When several arrays are loaded, ``kind`` and ``layout`` select the one whose
 channel count is checked. If ``n_sig`` is unset, the writer fills it on its
 copy from that array.
+
+``write_signals(path, values, ...)`` writes a new single-segment record from
+arrays, without first constructing a ``Record``. It requires ``kind`` and
+``formats`` explicitly. A 2D array is uniform; a sequence of 1D arrays is
+expanded and requires ``samples_per_frame``. Physical values use ``NaN`` for
+missing samples. Digital values use a NumPy masked array, or a plain integer
+array with ``missing="none"`` to state that every value is valid. A caller
+with a separate mask can make ``np.ma.array(values, mask=mask)``. The writer
+requires nonempty, unique ``channel_names`` and one unit per channel.
+
+.. code-block:: python
+
+    import numpy as np
+    import wfdb
+
+    values = np.array([[0.0, 1.0], [0.5, np.nan], [1.0, 0.0]])
+    wfdb.write_signals(
+        "output/new_record", values, fs=250, kind="physical", formats="16",
+        channel_names=["I", "II"], units=["mV", "mV"],
+    )
+
+For physical values, omit both ``adc_gain`` and ``baseline`` to calculate
+them from the supplied data, or supply both explicitly. Separately written
+chunks can have different calculated calibration. Digital values require
+both. The output path can also be a writable cloud URI or local ``.wfdb``
+archive. The function validates missing markers and format ranges before
+creating files, returns ``None``, and leaves the input arrays unchanged.
 
 .. code-block:: python
 
@@ -573,8 +600,8 @@ from a raw read). The arrays inside ``SignalRead`` remain mutable,
 so the writer cannot infer their current alignment from the original read.
 The supported writable signal formats are those of ``Record.wrsamp``: 80,
 212, 16, 24, 32, 508, 516, and 524. Other formats and invalid channel
-groupings fail through the existing writer. Writing copies the signal arrays,
-so it can use substantial memory for a large record.
+groupings fail through the existing writer. Encoding can allocate converted
+arrays, so large writes may use substantial memory.
 
 For digital writes, the writer infers each selected channel's target format
 only when its loaded source segments agree. Pass ``formats="16"`` for all
@@ -946,7 +973,8 @@ URI to a reader for remote records.
 Legacy ``wrsamp`` and ``wrann`` put files in ``write_dir`` using the record
 name supplied to the writer. ``write_record(path, record)`` takes a complete
 record stem or local archive path and writes a single-segment ``Record`` as it
-currently exists in memory. ``write_annotations(path, annotation)`` takes a
+currently exists in memory. ``write_signals(path, values, ...)`` writes a new
+single-segment record from arrays. ``write_annotations(path, annotation)`` takes a
 complete annotation filename and writes the supplied ``Annotation`` without
 changing it. ``Record.write`` and ``Annotation.write`` provide method forms
 of these functions. A ``SignalRead`` can instead call ``write(path)`` with a
