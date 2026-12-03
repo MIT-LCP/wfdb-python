@@ -163,6 +163,21 @@ def _digital_checksums(values, *, expanded=False):
     return _checksums(values)
 
 
+def _digital_feature_values(values, samps_per_frame=None, *, expanded=False):
+    """Derive frame and channel counts, initial values, and checksums."""
+    if expanded:
+        sig_len = int(len(values[0]) / samps_per_frame[0])
+        n_sig = len(values)
+    else:
+        sig_len, n_sig = values.shape
+    return (
+        sig_len,
+        n_sig,
+        _digital_initial_values(values, expanded=expanded),
+        _digital_checksums(values, expanded=expanded),
+    )
+
+
 def _resolved_write_checksums(values, previous, *, expanded=False):
     """Keep omitted or modulo-equivalent declarations when writing samples."""
     checksums = _digital_checksums(values, expanded=expanded)
@@ -518,12 +533,11 @@ class SignalMixin:
 
             # Use e_d_signal to set fields
             self.check_field("e_d_signal", "all")
-            self.sig_len = int(len(self.e_d_signal[0]) / self.samps_per_frame[0])
-            self.n_sig = len(self.e_d_signal)
-            self.init_value = _digital_initial_values(
-                self.e_d_signal, expanded=expanded
+            self.sig_len, self.n_sig, self.init_value, self.checksum = (
+                _digital_feature_values(
+                    self.e_d_signal, self.samps_per_frame, expanded=True
+                )
             )
-            self.checksum = _digital_checksums(self.e_d_signal, expanded=expanded)
         else:
             # adc is performed.
             if do_adc:
@@ -565,10 +579,9 @@ class SignalMixin:
 
             # Use d_signal to set fields
             self.check_field("d_signal")
-            self.sig_len = self.d_signal.shape[0]
-            self.n_sig = self.d_signal.shape[1]
-            self.init_value = _digital_initial_values(self.d_signal)
-            self.checksum = _digital_checksums(self.d_signal)
+            self.sig_len, self.n_sig, self.init_value, self.checksum = (
+                _digital_feature_values(self.d_signal)
+            )
 
     def adc(self, expanded=False, inplace=False):
         """Perform analogue to digital conversion of the physical signal.

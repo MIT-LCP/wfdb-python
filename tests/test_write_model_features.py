@@ -7,6 +7,32 @@ import wfdb
 from wfdb.io import _header, _signal
 
 
+@pytest.mark.parametrize("expanded", [False, True])
+def test_public_digital_features_keep_5_17_0_values(expanded):
+    """The public setter retains frame counts, first values, and checksums."""
+    if expanded:
+        values = [np.array([1, 2, 3, 4]), np.array([-2, 4])]
+        signals = {"e_d_signal": values, "samps_per_frame": [2, 1]}
+        expected = (2, 2, [1, -2], [10, 2])
+    else:
+        values = np.array([[1, -2], [3, 4]])
+        signals = {"d_signal": values}
+        expected = (2, 2, [1, -2], [4, 2])
+
+    record = wfdb.Record(n_sig=2, **signals)
+    record.set_d_features(expanded=expanded)
+
+    assert (record.sig_len, record.n_sig, record.init_value, record.checksum) == (
+        expected
+    )
+    assert (
+        _signal._digital_feature_values(
+            values, signals.get("samps_per_frame"), expanded=expanded
+        )
+        == expected
+    )
+
+
 def test_model_prepares_digital_features_and_defaults(tmp_path, monkeypatch):
     """Modern writes use model preparation and retain 5.17.0 header values."""
 
