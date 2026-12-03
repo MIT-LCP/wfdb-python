@@ -927,11 +927,11 @@ class SignalMixin:
         values = self.e_d_signal if expanded else self.d_signal
         return _digital_checksums(values, expanded=expanded)
 
-    # Temporary pre-refactor path for #866 differential tests and direct calls.
-    def _legacy_wr_dat_files(
+    # Keep direct Record.wr_dat_files calls working without a write snapshot.
+    def _write_dat_files_from_record(
         self, expanded=False, write_dir="", wfdb_archive=None, *, signal_snapshot=None
     ):
-        """Write dat files through the legacy field-grouping path."""
+        """Write dat files from a Record without a prepared write snapshot."""
         # Get the set of dat files to be written, and
         # the channels to be written to each file.
         storage = signal_snapshot.storage if signal_snapshot is not None else None
@@ -1012,7 +1012,7 @@ class SignalMixin:
 
         """
         if signal_snapshot is None:
-            return self._legacy_wr_dat_files(
+            return self._write_dat_files_from_record(
                 expanded=expanded, write_dir=write_dir, wfdb_archive=wfdb_archive
             )
         values = self.e_d_signal if expanded else self.d_signal
