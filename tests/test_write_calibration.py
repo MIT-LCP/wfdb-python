@@ -4,7 +4,6 @@ import numpy as np
 import pytest
 
 import wfdb
-from wfdb.io import _signal
 from wfdb.io.record import Record, _write_adc_params, _WriteModel
 
 
@@ -46,18 +45,18 @@ def test_calibration_rejects_infinity(expanded):
 
 def test_model_prepares_calibration_before_feature_setup(tmp_path, monkeypatch):
     """Feature setup sees calculated formats, gains, and baselines."""
-    original = _signal.SignalMixin.set_d_features
+    original = _WriteModel._prepare_digital_features
     checked_writes = []
 
     def check_prepared(self, *args, **kwargs):
-        if isinstance(self, _WriteModel) and kwargs.get("do_adc"):
+        if kwargs.get("convert"):
             assert self.fmt is not None
             assert self.adc_gain is not None
             assert self.baseline is not None
             checked_writes.append(self.record_name)
         return original(self, *args, **kwargs)
 
-    monkeypatch.setattr(_signal.SignalMixin, "set_d_features", check_prepared)
+    monkeypatch.setattr(_WriteModel, "_prepare_digital_features", check_prepared)
     values = np.array([[0.0], [0.1], [0.2]])
     wfdb.write_signals(
         tmp_path / "arrays",
