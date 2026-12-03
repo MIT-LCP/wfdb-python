@@ -6,8 +6,11 @@ from datetime import date, datetime, time
 
 import numpy as np
 
-from wfdb.io._signal import SAMPLE_VALUE_RANGE, WRITABLE_FMTS, _digi_nan
-from wfdb.io.signal_values import _digital_values_for_write
+from wfdb.io._signal import WRITABLE_FMTS
+from wfdb.io.signal_values import (
+    _digital_values_for_write,
+    _validate_physical_values_for_write,
+)
 
 
 def _channels(values, kind, samples_per_frame):
@@ -266,35 +269,14 @@ def write_signals(
         else:
             record.p_signal = values
         if adc_gain is not None:
-            for index, channel in enumerate(arrays):
-                valid = channel[~np.isnan(channel)].astype("float64", copy=False)
-                converted = np.rint(valid * adc_gain[index] + baseline[index])
-                lower, upper = SAMPLE_VALUE_RANGE[formats[index]]
-                if np.any(~np.isfinite(converted)) or np.any(
-                    (converted < lower) | (converted > upper)
-                ):
-                    raise ValueError(
-                        f"physical values exceed format {formats[index]}'s "
-                        f"valid range {lower} to {upper} after calibration"
-                    )
+            _validate_physical_values_for_write(
+                values, formats, adc_gain, baseline, expanded
+            )
         record.set_d_features(do_adc=True, expanded=expanded)
-        digital = record.e_d_signal if expanded else record.d_signal
-        for index, (physical, encoded) in enumerate(
-            zip(arrays, digital if expanded else digital.T)
-        ):
-            marker = _digi_nan(formats[index])
-            valid = ~np.isnan(physical)
-            if marker is not None and np.any(encoded[valid] == marker):
-                raise ValueError(
-                    f"finite physical values collide with format {formats[index]}"
-                    f"'s missing marker {marker}"
-                )
-            lower, upper = SAMPLE_VALUE_RANGE[formats[index]]
-            if np.any((encoded[valid] < lower) | (encoded[valid] > upper)):
-                raise ValueError(
-                    f"physical values exceed format {formats[index]}'s "
-                    f"valid range {lower} to {upper} after calibration"
-                )
+        if adc_gain is None:
+            _validate_physical_values_for_write(
+                values, formats, record.adc_gain, record.baseline, expanded
+            )
         record.e_p_signal = None
         record.p_signal = None
 

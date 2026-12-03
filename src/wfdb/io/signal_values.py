@@ -278,6 +278,21 @@ class SignalRead:
             source, field, "expanded" if expanded else "uniform"
         )
         record = _prepare_record_for_write(source, name, snapshot)
+        if (
+            self.signals.kind == "physical"
+            and all(
+                field is not None and all(value is not None for value in field)
+                for field in (record.adc_gain, record.baseline)
+            )
+            and all(fmt is not None for fmt in selected_formats)
+        ):
+            _validate_physical_values_for_write(
+                values,
+                selected_formats,
+                record.adc_gain,
+                record.baseline,
+                expanded,
+            )
         if archive:
             record.wrsamp(expanded=expanded, wfdb_archive=destination)
         else:
@@ -340,10 +355,11 @@ def _digital_values_for_write(values, formats, expanded):
                     f"missing marker {marker}"
                 )
             lower, upper = _signal.SAMPLE_VALUE_RANGE[fmt]
-            if smallest < lower or largest > upper:
+            valid_lower = lower + 1 if marker == lower else lower
+            if smallest < valid_lower or largest > upper:
                 raise ValueError(
                     f"Unmasked digital values exceed format {fmt}'s "
-                    f"valid range {lower} to {upper}"
+                    f"valid range {valid_lower} to {upper}"
                 )
         if mask is np.ma.nomask or not np.any(mask):
             return data
@@ -358,6 +374,35 @@ def _digital_values_for_write(values, formats, expanded):
         return encode(values, formats[0])
     columns = [encode(values[:, channel], fmt) for channel, fmt in enumerate(formats)]
     return np.column_stack(columns)
+
+
+def _validate_physical_values_for_write(values, formats, adc_gain, baseline, expanded):
+    """Check calibrated physical values before integer conversion or writing."""
+    from wfdb.io import _signal
+
+    channels = values if expanded else values.T
+    for index, (channel, fmt, gain, offset) in enumerate(
+        zip(channels, formats, adc_gain, baseline, strict=True)
+    ):
+        if np.any(np.isinf(channel)):
+            raise ValueError("physical values cannot contain infinity")
+        finite = channel[~np.isnan(channel)].astype("float64", copy=False)
+        converted = np.rint(finite * gain + offset)
+        marker = _signal._digi_nan(fmt)
+        lower, upper = _signal.SAMPLE_VALUE_RANGE[fmt]
+        valid_lower = lower + 1 if marker == lower else lower
+        if marker is not None and np.any(converted == marker):
+            raise ValueError(
+                f"physical channel {index} has values that collide with "
+                f"format {fmt}'s missing marker {marker}"
+            )
+        if np.any(~np.isfinite(converted)) or np.any(
+            (converted < valid_lower) | (converted > upper)
+        ):
+            raise ValueError(
+                f"physical channel {index} exceeds format {fmt}'s "
+                f"valid range {valid_lower} to {upper} after calibration"
+            )
 
 
 def _copy_signal_arrays(signals, dtype=None):

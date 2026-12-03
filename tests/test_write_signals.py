@@ -122,6 +122,35 @@ def test_physical_with_per_channel_formats_uses_separate_files(tmp_path):
     np.testing.assert_allclose(record.p_signal, values, atol=1e-3)
 
 
+def test_physical_range_error_matches_signal_read_write(tmp_path):
+    """Both modern writers reject the same edited physical value alike."""
+    original = np.array([[0.0, 1.0], [0.5, 0.0]])
+    gain = [1.0, 1.0]
+    baseline = [0, 0]
+    _write(
+        tmp_path / "source",
+        original,
+        kind="physical",
+        adc_gain=gain,
+        baseline=baseline,
+    )
+    read = wfdb.read_signals(tmp_path / "source", kind="physical", layout="uniform")
+    read.signals.values[0, 0] = 1e6
+    with pytest.raises(ValueError, match="valid range -32767 to 32767") as from_read:
+        read.write(tmp_path / "from_read")
+    with pytest.raises(ValueError, match="valid range -32767 to 32767") as from_array:
+        _write(
+            tmp_path / "from_array",
+            read.signals.values,
+            kind="physical",
+            adc_gain=gain,
+            baseline=baseline,
+        )
+    assert str(from_read.value) == str(from_array.value)
+    assert not list(tmp_path.glob("from_read*"))
+    assert not list(tmp_path.glob("from_array*"))
+
+
 def test_local_archive_target(tmp_path):
     """The array writer accepts the same archive path as record writers."""
     path = tmp_path / "archive.wfdb"
@@ -162,7 +191,7 @@ def test_memory_cloud_target():
         (
             np.array([[1, 3000]], dtype="int16"),
             {"missing": "none", "formats": ["16", "212"]},
-            "valid range",
+            "valid range -2047 to 2047",
         ),
         (
             np.array([[np.inf, 2.0]]),
