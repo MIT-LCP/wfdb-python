@@ -470,10 +470,6 @@ def write_signals(
         )
         output = _digital_values_for_write(selected, formats, expanded)
     else:
-        if adc_gain is not None:
-            _validate_physical_values_for_write(
-                values, formats, adc_gain, baseline, expanded
-            )
         output = values
 
     present = {"file_name", "fmt", "sig_name", "units"}
@@ -524,16 +520,4 @@ def write_signals(
         raise ValueError("path must be a record stem without a file extension")
     check_cloud_write(write_dir, archive_path)
 
-    def validate_inferred_calibration(prepared):
-        _validate_physical_values_for_write(
-            values, formats, prepared.adc_gain, prepared.baseline, expanded
-        )
-
-    model.write(
-        name,
-        write_dir,
-        archive_path,
-        after_features=validate_inferred_calibration
-        if kind == "physical" and adc_gain is None
-        else None,
-    )
+    model.write(name, write_dir, archive_path)

@@ -336,17 +336,6 @@ class SignalRead:
         model = _WriteModel.from_record(
             source, field, "expanded" if expanded else "uniform", signal_alignment
         )
-        if (
-            self.signals.kind == "physical"
-            and all(
-                values is not None and all(value is not None for value in values)
-                for values in (model.adc_gain, model.baseline)
-            )
-            and all(fmt is not None for fmt in selected_formats)
-        ):
-            _validate_physical_values_for_write(
-                values, selected_formats, model.adc_gain, model.baseline, expanded
-            )
         model.write(
             name, directory, destination if archive else None, derive_features=False
         )
@@ -467,6 +456,31 @@ def _digital_values_for_write(values, formats, expanded):
     return np.column_stack(columns)
 
 
+def _validate_encoded_digital_values_for_write(values, formats, expanded):
+    """Check encoded samples before any header or signal file is created.
+
+    An in-range reserved marker is allowed here: digital ``Record`` values
+    use it for missing samples, and masked modern values have already been
+    encoded with their target format's marker.
+    """
+    from wfdb.io import _signal
+
+    channels = values if expanded else values.T
+    for index, (channel, fmt) in enumerate(zip(channels, formats, strict=True)):
+        if fmt == "0":
+            continue
+        if fmt not in _signal.SAMPLE_VALUE_RANGE:
+            raise ValueError(f"digital channel {index} needs a writable format")
+        if not channel.size:
+            continue
+        lower, upper = _signal.SAMPLE_VALUE_RANGE[fmt]
+        if np.min(channel) < lower or np.max(channel) > upper:
+            raise ValueError(
+                f"digital channel {index} exceeds format {fmt}'s "
+                f"allowed range {lower} to {upper}"
+            )
+
+
 def _validate_physical_values_for_write(values, formats, adc_gain, baseline, expanded):
     """Check calibrated physical values before integer conversion or writing."""
     from wfdb.io import _signal
@@ -475,20 +489,34 @@ def _validate_physical_values_for_write(values, formats, adc_gain, baseline, exp
     for index, (channel, fmt, gain, offset) in enumerate(
         zip(channels, formats, adc_gain, baseline, strict=True)
     ):
-        if np.any(np.isinf(channel)):
+        # Positive gain and rounding are monotone, so the extrema determine
+        # whether any finite sample can exceed the format range or reach its
+        # reserved marker. Avoid converting a second full copy of the signal.
+        if not channel.size:
+            continue
+        smallest, largest = np.min(channel), np.max(channel)
+        if np.isnan(smallest):
+            finite = channel[~np.isnan(channel)]
+            if not finite.size:
+                continue
+            smallest, largest = np.min(finite), np.max(finite)
+        if np.isinf(smallest) or np.isinf(largest):
             raise ValueError("physical values cannot contain infinity")
-        finite = channel[~np.isnan(channel)].astype("float64", copy=False)
-        converted = np.rint(finite * gain + offset)
+        converted_min = np.rint(np.float64(smallest) * gain + offset)
+        converted_max = np.rint(np.float64(largest) * gain + offset)
         marker = _signal._digi_nan(fmt)
         lower, upper = _signal.SAMPLE_VALUE_RANGE[fmt]
         valid_lower = lower + 1 if marker == lower else lower
-        if marker is not None and np.any(converted == marker):
+        if marker is not None and converted_min == marker:
             raise ValueError(
                 f"physical channel {index} has values that collide with "
                 f"format {fmt}'s missing marker {marker}"
             )
-        if np.any(~np.isfinite(converted)) or np.any(
-            (converted < valid_lower) | (converted > upper)
+        if (
+            not np.isfinite(converted_min)
+            or not np.isfinite(converted_max)
+            or converted_min < valid_lower
+            or converted_max > upper
         ):
             raise ValueError(
                 f"physical channel {index} exceeds format {fmt}'s "

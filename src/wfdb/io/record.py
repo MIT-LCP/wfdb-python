@@ -5617,7 +5617,6 @@ class _WriteModel(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
         archive_path=None,
         *,
         derive_features: bool = True,
-        after_features=None,
     ) -> None:
         """Validate, prepare, and encode this model without a Record adapter."""
         self.record_name = name
@@ -5669,12 +5668,9 @@ class _WriteModel(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
                 self.e_d_signal = converted
             else:
                 self.d_signal = converted
-        # TODO(#866): Replace this temporary callback with shared pre-write
-        # validation once all modern writers use the model for encoding.
-        if after_features is not None:
-            after_features(self)
         if derive_features or self.from_segments:
             self.set_defaults()
+        self._validate_values_before_write()
         for field in ("init_value", "checksum"):
             values = getattr(self, field)
             if values is not None:
@@ -5687,6 +5683,24 @@ class _WriteModel(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
                     ],
                 )
         self._write_files(write_dir, archive_path)
+
+    def _validate_values_before_write(self) -> None:
+        """Reject samples that cannot be encoded before creating output files."""
+        from wfdb.io.signal_values import (
+            _validate_encoded_digital_values_for_write,
+            _validate_physical_values_for_write,
+        )
+
+        self._check_writable_formats()
+        expanded = self.layout == "expanded"
+        if self.field in ("p_signal", "e_p_signal"):
+            _validate_physical_values_for_write(
+                self.values, self.fmt, self.adc_gain, self.baseline, expanded
+            )
+        else:
+            digital = self.e_d_signal if expanded else self.d_signal
+            if digital is not None:
+                _validate_encoded_digital_values_for_write(digital, self.fmt, expanded)
 
     def _write_files(self, write_dir: str, archive_path) -> None:
         """Write the prepared model through the shared low-level encoders."""
@@ -5949,6 +5963,8 @@ def write_record(
     derives it from those values. New nonzero skew on samples already aligned
     during reading is rejected before writing files. Writing a record with
     nonzero skew requires an explicit alignment choice.
+    Samples outside the storage format's range raise ``ValueError`` before
+    any output file is created.
     Pass ``signal_alignment="raw"`` after replacing aligned values with raw
     values.
     To write raw unaligned values with source skew, read with
