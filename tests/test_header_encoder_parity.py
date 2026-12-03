@@ -41,6 +41,7 @@ READABLE_MASTER_HEADERS = (
     "sample-data/multi-segment/fixed1/v102s",
     "sample-data/multi-segment/s00001/s00001-2896-10-09-01-56",
     "sample-data/multi-segment/s00001/s00001-2896-10-10-00-31",
+    "sample-data/multi-segment/s25047/s25047-2704-05-04-10-44",
 )
 
 
