@@ -10,6 +10,8 @@ import pytest
 import wfdb
 from wfdb.io import _header, _signal
 from wfdb.io import record as record_module
+from wfdb.io import signal_write as signal_write_module
+from wfdb.io.signal_values import SignalRead
 
 HEADERS = tuple(sorted(Path("sample-data").rglob("*.hea")))
 EXPECTED_UNREADABLE = {
@@ -26,6 +28,13 @@ EXPECTED_UNREADABLE = {
     Path("sample-data/multi-segment/s25047/3234460_layout.hea"): ValueError,
 }
 LEGACY_WRITE_PATCHES = (
+    (wfdb, "write_signals", signal_write_module._legacy_write_signals),
+    (
+        signal_write_module,
+        "write_signals",
+        signal_write_module._legacy_write_signals,
+    ),
+    (SignalRead, "write", SignalRead._legacy_write),
     (wfdb, "write_record", record_module._legacy_write_record),
     (record_module, "write_record", record_module._legacy_write_record),
     (
@@ -180,6 +189,33 @@ def test_masked_mixed_formats_match_legacy_header_serializer(tmp_path, monkeypat
     outcome, files = _compare_writes(tmp_path, monkeypatch, write)
     assert outcome is None
     assert "copy.hea" in files
+
+
+@pytest.mark.parametrize("calibration", ["explicit", "inferred"])
+def test_physical_array_writer_matches_legacy(tmp_path, monkeypatch, calibration):
+    """Physical conversion and missing values keep their output bytes."""
+    values = np.array([[0.1, 0.2], [np.nan, -0.3], [0.4, 0.5]])
+
+    def write(path):
+        kwargs = (
+            {"adc_gain": [200.0, 100.0], "baseline": [0, 0]}
+            if calibration == "explicit"
+            else {}
+        )
+        wfdb.write_signals(
+            path,
+            values,
+            fs=125,
+            kind="physical",
+            formats=["16", "24"],
+            channel_names=["I", "II"],
+            units=["mV", "mV"],
+            **kwargs,
+        )
+
+    outcome, files = _compare_writes(tmp_path, monkeypatch, write)
+    assert outcome is None
+    assert len([name for name in files if name.endswith(".dat")]) == 2
 
 
 @pytest.mark.parametrize("fmt", _signal.WRITABLE_FMTS)
@@ -408,6 +444,92 @@ def test_signal_read_write_bytes_match_legacy_header_serializer(tmp_path, monkey
     outcome, files = _compare_writes(tmp_path, monkeypatch, write)
     assert outcome is None
     assert "copy.hea" in files
+
+
+@pytest.mark.parametrize("kind", ["physical", "digital"])
+@pytest.mark.parametrize("layout", ["uniform", "expanded"])
+def test_selected_signal_read_model_bytes_match_legacy(
+    tmp_path, monkeypatch, kind, layout
+):
+    """SignalRead writes selected skewed channels identically."""
+    source = wfdb.read_signals(
+        "sample-data/100skew",
+        stop=20,
+        channels=[1, 0],
+        kind=kind,
+        layout=layout,
+    )
+
+    def write(path):
+        source.write(path, signal_alignment="aligned")
+
+    outcome, files = _compare_writes(tmp_path, monkeypatch, write)
+    assert outcome is None
+    assert "copy.hea" in files
+
+
+def test_signal_read_masked_write_matches_legacy(tmp_path, monkeypatch):
+    """A masked digital read retains gaps through both write paths."""
+    source_values = np.ma.array(
+        [[1, 2], [0, 0], [3, 4]],
+        mask=[[False, False], [True, True], [False, False]],
+        dtype=np.int16,
+    )
+    wfdb.write_signals(
+        tmp_path / "source",
+        source_values,
+        fs=125,
+        kind="digital",
+        formats=["16", "212"],
+        channel_names=["I", "II"],
+        units=["mV", "mV"],
+        adc_gain=[200.0, 200.0],
+        baseline=[0, 0],
+    )
+    source = wfdb.read_signals(tmp_path / "source", kind="digital", layout="uniform")
+
+    def write(path):
+        source.write(path)
+
+    outcome, files = _compare_writes(tmp_path, monkeypatch, write)
+    assert outcome is None
+    assert len([name for name in files if name.endswith(".dat")]) == 2
+
+
+def test_signal_read_write_does_not_call_record_writer(tmp_path, monkeypatch):
+    """SignalRead sends selected values through private write state."""
+    source = wfdb.read_signals(
+        "sample-data/100", stop=8, kind="digital", layout="uniform"
+    )
+
+    def fail_if_called(*args, **kwargs):
+        raise AssertionError("Record.wrsamp was called")
+
+    monkeypatch.setattr(wfdb.Record, "wrsamp", fail_if_called)
+    source.write(tmp_path / "copy")
+    assert (tmp_path / "copy.hea").exists()
+
+
+def test_write_signals_does_not_construct_a_record(tmp_path, monkeypatch):
+    """The array writer creates private write state directly."""
+
+    def fail_if_called(*args, **kwargs):
+        raise AssertionError("Record constructor was called")
+
+    monkeypatch.setattr(record_module, "Record", fail_if_called)
+    wfdb.write_signals(
+        tmp_path / "copy",
+        np.array([[1], [2], [3]], dtype=np.int16),
+        fs=125,
+        kind="digital",
+        formats="16",
+        channel_names=["I"],
+        units=["mV"],
+        adc_gain=[200.0],
+        baseline=[0],
+        missing="none",
+    )
+    assert (tmp_path / "copy.hea").exists()
 
 
 def test_multi_segment_header_matches_legacy_serializer(tmp_path, monkeypatch):

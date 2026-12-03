@@ -180,7 +180,7 @@ class SignalRead:
         )
         return copy.deepcopy(source)
 
-    def write(
+    def _legacy_write(
         self,
         path: str | os.PathLike,
         *,
@@ -223,47 +223,21 @@ class SignalRead:
             establish one format. Values must fit the target format, excluding
             its reserved missing-sample marker.
         """
-        from wfdb.io._cloud import is_cloud_path
-        from wfdb.io._coreio import _split_path
-        from wfdb.io.archive import is_archive_path
-
-        destination = os.fspath(path)
-        directory, name = _split_path(destination)
-        if not name or name in (".", ".."):
-            raise ValueError("path must name a destination record")
-
-        archive = is_archive_path(destination)
-        if archive:
-            if is_cloud_path(destination):
-                raise ValueError(
-                    "Writing .wfdb archives to cloud storage is unsupported"
-                )
-            name = name[:-5]
-            if not name:
-                raise ValueError("path must name a destination record")
-        elif name.lower().endswith((".hea", ".dat")):
-            raise ValueError("path must be a record stem, not a .hea or .dat file")
-
-        expanded = isinstance(self.signals, ExpandedSignals)
+        (
+            destination,
+            directory,
+            name,
+            archive,
+            expanded,
+            selected_formats,
+            source,
+        ) = _prepare_signal_read_write(self, path, formats)
         from wfdb.io.record import (
             _prepare_record_for_write,
             _require_signal_alignment,
             _snapshot_record_write_channels,
         )
 
-        selected_formats = _select_write_formats(self, formats)
-        source = copy.copy(self._record)
-        if formats is not None or self.signals.kind == "digital":
-            source.fmt = list(selected_formats)
-            files = source.file_name or [None] * len(selected_formats)
-            formats_by_file = {}
-            for file, fmt in zip(files, selected_formats):
-                if file in formats_by_file and formats_by_file[file] != fmt:
-                    source.file_name = [
-                        f"channel_{index}.dat" for index in range(len(selected_formats))
-                    ]
-                    break
-                formats_by_file[file] = fmt
         field = ("e_" if expanded else "") + (
             "p_signal" if self.signals.kind == "physical" else "d_signal"
         )
@@ -297,6 +271,123 @@ class SignalRead:
             record.wrsamp(expanded=expanded, wfdb_archive=destination)
         else:
             record.wrsamp(expanded=expanded, write_dir=directory)
+
+    def write(
+        self,
+        path: str | os.PathLike,
+        *,
+        signal_alignment: str | None = None,
+        formats: str | tuple[str, ...] | list[str] | None = None,
+    ) -> None:
+        """Write this selected view under a new record name.
+
+        ``path`` is a local record stem, a supported writable cloud URI, or
+        a local ``.wfdb`` archive path. The destination directory must exist
+        for a local record stem. This method prepares private write state from
+        the current metadata and selected values. Preparation shares the loaded
+        signal arrays; encoding may allocate converted arrays. The read result
+        and its arrays are unchanged.
+
+        The written record preserves the selected frames and channels. Physical
+        values are subject to encoding precision, and a format change can
+        change digital missing-value markers. The source file layout and bytes
+        are not preserved. Flattened multi-segment data is written as one
+        record. When a selected channel has nonzero skew, pass
+        ``signal_alignment="aligned"`` for aligned values or ``"raw"`` for
+        values that retain file skew. Already applied skew is not applied again.
+        A short read made with ``signal_alignment="raw"`` cannot be written with
+        nonzero skew because the selected arrays omit tail samples needed
+        to preserve the aligned view.
+
+        Parameters
+        ----------
+        path : str or os.PathLike
+            Destination record stem or local ``.wfdb`` archive path. The
+            basename must contain only letters, digits, hyphens, or
+            underscores.
+        signal_alignment : {"aligned", "raw"}, optional
+            Alignment of the selected values. Required when any channel has
+            nonzero skew. This does not shift samples. Either value has no
+            effect when the record has no skew.
+        formats : str or sequence of str, optional
+            Target storage format for all channels or one format per channel.
+            Required for digital channels whose loaded source segments do not
+            establish one format. Values must fit the target format, excluding
+            its reserved missing-sample marker.
+        """
+        (
+            destination,
+            directory,
+            name,
+            archive,
+            expanded,
+            selected_formats,
+            source,
+        ) = _prepare_signal_read_write(self, path, formats)
+        from wfdb.io.record import _WriteModel
+
+        field = ("e_" if expanded else "") + (
+            "p_signal" if self.signals.kind == "physical" else "d_signal"
+        )
+        values = self.signals.values
+        if self.signals.kind == "digital":
+            values = _digital_values_for_write(values, selected_formats, expanded)
+        setattr(source, field, list(values) if expanded else values)
+        model = _WriteModel.from_record(
+            source, field, "expanded" if expanded else "uniform", signal_alignment
+        )
+        if (
+            self.signals.kind == "physical"
+            and all(
+                values is not None and all(value is not None for value in values)
+                for values in (model.adc_gain, model.baseline)
+            )
+            and all(fmt is not None for fmt in selected_formats)
+        ):
+            _validate_physical_values_for_write(
+                values, selected_formats, model.adc_gain, model.baseline, expanded
+            )
+        model.write(
+            name, directory, destination if archive else None, derive_features=False
+        )
+
+
+def _prepare_signal_read_write(read, path, formats):
+    """Prepare the destination, formats, and selected source for writing."""
+    from wfdb.io._cloud import is_cloud_path
+    from wfdb.io._coreio import _split_path
+    from wfdb.io.archive import is_archive_path
+
+    destination = os.fspath(path)
+    directory, name = _split_path(destination)
+    if not name or name in (".", ".."):
+        raise ValueError("path must name a destination record")
+
+    archive = is_archive_path(destination)
+    if archive:
+        if is_cloud_path(destination):
+            raise ValueError("Writing .wfdb archives to cloud storage is unsupported")
+        name = name[:-5]
+        if not name:
+            raise ValueError("path must name a destination record")
+    elif name.lower().endswith((".hea", ".dat")):
+        raise ValueError("path must be a record stem, not a .hea or .dat file")
+
+    expanded = isinstance(read.signals, ExpandedSignals)
+    selected_formats = _select_write_formats(read, formats)
+    source = copy.copy(read._record)
+    if formats is not None or read.signals.kind == "digital":
+        source.fmt = list(selected_formats)
+        files = source.file_name or [None] * len(selected_formats)
+        formats_by_file = {}
+        for file, fmt in zip(files, selected_formats):
+            if file in formats_by_file and formats_by_file[file] != fmt:
+                source.file_name = [
+                    f"channel_{index}.dat" for index in range(len(selected_formats))
+                ]
+                break
+            formats_by_file[file] = fmt
+    return destination, directory, name, archive, expanded, selected_formats, source
 
 
 def _select_write_formats(read: SignalRead, formats):
