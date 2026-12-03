@@ -871,7 +871,7 @@ class HeaderMixin(BaseHeaderMixin):
         if field not in RECORD_SPECS.index and field not in SIGNAL_SPECS.index:
             return
         value = _single_segment_write_default(
-            field, getattr(self, field), self.n_sig, self.fmt, signal_snapshot
+            field, getattr(self, field, None), self.n_sig, self.fmt, signal_snapshot
         )
         if value is _AUTO_FILE_NAME:
             value = self._auto_signal_file_names(signal_snapshot)
