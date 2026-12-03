@@ -295,134 +295,36 @@ class SignalMixin:
         N/A
 
         """
-        # Using list of arrays e_d_signal
-        if expanded:
-            if signal_snapshot is None:
-                # Preserve the direct method's historical defaulting behavior.
-                spf = self.samps_per_frame
-                for ch in range(len(spf)):
-                    if spf[ch] is None:
-                        spf[ch] = 1
-            else:
-                spf = [
-                    channel.samps_per_frame or 1 for channel in signal_snapshot.channels
-                ]
+        values = self.e_d_signal if expanded else self.d_signal
+        _check_dat_values(
+            signal_snapshot,
+            values,
+            expanded,
+            self.sig_len,
+            n_sig=self.n_sig,
+            formats=self.fmt,
+            samps_per_frame=self.samps_per_frame,
+        )
+        if self.n_sig <= 0:
+            return
 
-            # Match the actual signal shape against stated length and number of channels
-            if self.n_sig != len(self.e_d_signal):
-                raise ValueError("n_sig does not match the length of e_d_signal")
-            for ch in range(self.n_sig):
-                if len(self.e_d_signal[ch]) != spf[ch] * self.sig_len:
-                    raise ValueError(
-                        f"Length of channel {ch} does not match "
-                        f"samps_per_frame[{ch}]*sig_len"
-                    )
-
-            # For each channel (if any), make sure the digital format has no values out
-            # of bounds
-            for ch in range(self.n_sig):
-                fmt = (
-                    signal_snapshot.channels[ch].fmt
-                    if signal_snapshot is not None
-                    else self.fmt[ch]
+        # Direct callers may request checks of declared values. wr_dats passes
+        # an empty write_fields list and therefore skips these checks.
+        signal_field = "e_d_signal" if expanded else "d_signal"
+        if "checksum" in write_fields:
+            realchecksum = _digital_checksums(values, expanded=expanded)
+            if self.checksum != realchecksum:
+                print(f"The actual checksum of {signal_field} is: ", realchecksum)
+                raise ValueError(
+                    f"checksum field does not match actual checksum of {signal_field}"
                 )
-                dmin, dmax = _digi_bounds(fmt)
-
-                chmin = np.min(self.e_d_signal[ch])
-                chmax = np.max(self.e_d_signal[ch])
-                if (chmin < dmin) or (chmax > dmax):
-                    raise IndexError(
-                        "Channel "
-                        + str(ch)
-                        + " contain values outside allowed range ["
-                        + str(dmin)
-                        + ", "
-                        + str(dmax)
-                        + "] for fmt "
-                        + str(fmt)
-                    )
-
-            # Ensure that the checksums and initial value fields match the digital
-            # signal (if the fields are present)
-            if self.n_sig > 0:
-                if "checksum" in write_fields:
-                    realchecksum = _digital_checksums(
-                        self.e_d_signal, expanded=expanded
-                    )
-                    if self.checksum != realchecksum:
-                        print(
-                            "The actual checksum of e_d_signal is: ",
-                            realchecksum,
-                        )
-                        raise ValueError(
-                            "checksum field does not match actual checksum of e_d_signal"
-                        )
-                if "init_value" in write_fields:
-                    realinit_value = _digital_initial_values(
-                        self.e_d_signal, expanded=expanded
-                    )
-                    if self.init_value != realinit_value:
-                        print(
-                            "The actual init_value of e_d_signal is: ",
-                            realinit_value,
-                        )
-                        raise ValueError(
-                            "init_value field does not match actual init_value of e_d_signal"
-                        )
-
-        # Using uniform d_signal
-        else:
-            # Match the actual signal shape against stated length and number of channels
-            if (self.sig_len, self.n_sig) != self.d_signal.shape:
-                print("sig_len: ", self.sig_len)
-                print("n_sig: ", self.n_sig)
-                print("d_signal.shape: ", self.d_signal.shape)
-                raise ValueError("sig_len and n_sig do not match shape of d_signal")
-
-            # For each channel (if any), make sure the digital format has no values out
-            # of bounds
-            for ch in range(self.n_sig):
-                fmt = (
-                    signal_snapshot.channels[ch].fmt
-                    if signal_snapshot is not None
-                    else self.fmt[ch]
+        if "init_value" in write_fields:
+            realinit_value = _digital_initial_values(values, expanded=expanded)
+            if self.init_value != realinit_value:
+                print(f"The actual init_value of {signal_field} is: ", realinit_value)
+                raise ValueError(
+                    f"init_value field does not match actual init_value of {signal_field}"
                 )
-                dmin, dmax = _digi_bounds(fmt)
-
-                chmin = np.min(self.d_signal[:, ch])
-                chmax = np.max(self.d_signal[:, ch])
-                if (chmin < dmin) or (chmax > dmax):
-                    raise IndexError(
-                        "Channel "
-                        + str(ch)
-                        + " contain values outside allowed range ["
-                        + str(dmin)
-                        + ", "
-                        + str(dmax)
-                        + "] for fmt "
-                        + str(fmt)
-                    )
-
-            # Ensure that the checksums and initial value fields match the digital
-            # signal (if the fields are present)
-            if self.n_sig > 0:
-                if "checksum" in write_fields:
-                    realchecksum = _digital_checksums(self.d_signal)
-                    if self.checksum != realchecksum:
-                        print("The actual checksum of d_signal is: ", realchecksum)
-                        raise ValueError(
-                            "checksum field does not match actual checksum of d_signal"
-                        )
-                if "init_value" in write_fields:
-                    realinit_value = _digital_initial_values(self.d_signal)
-                    if self.init_value != realinit_value:
-                        print(
-                            "The actual init_value of d_signal is: ",
-                            realinit_value,
-                        )
-                        raise ValueError(
-                            "init_value field does not match actual init_value of d_signal"
-                        )
 
     def set_p_features(self, do_dac=False, expanded=False):
         """Set n_sig and sig_len using properties of the physical signal.
@@ -2441,11 +2343,28 @@ def _np_dtype(bit_res, discrete):
         return "float" + str(max(np_res, 16))
 
 
-def _check_dat_values(signal_snapshot, values, expanded, sig_len):
+def _check_dat_values(
+    signal_snapshot,
+    values,
+    expanded,
+    sig_len,
+    *,
+    n_sig=None,
+    formats=None,
+    samps_per_frame=None,
+):
     """Check digital shapes and format bounds from explicit values."""
-    n_sig = signal_snapshot.n_channels
+    if n_sig is None and signal_snapshot is not None:
+        n_sig = signal_snapshot.n_channels
     if expanded:
-        spf = [channel.samps_per_frame or 1 for channel in signal_snapshot.channels]
+        if signal_snapshot is None:
+            # Direct Record calls have historically filled this list in place.
+            spf = samps_per_frame
+            for ch in range(len(spf)):
+                if spf[ch] is None:
+                    spf[ch] = 1
+        else:
+            spf = [channel.samps_per_frame or 1 for channel in signal_snapshot.channels]
         if n_sig != len(values):
             raise ValueError("n_sig does not match the length of e_d_signal")
         for ch in range(n_sig):
@@ -2460,8 +2379,12 @@ def _check_dat_values(signal_snapshot, values, expanded, sig_len):
         print("d_signal.shape: ", values.shape)
         raise ValueError("sig_len and n_sig do not match shape of d_signal")
 
-    for ch, channel in enumerate(signal_snapshot.channels):
-        fmt = channel.fmt
+    for ch in range(n_sig):
+        fmt = (
+            signal_snapshot.channels[ch].fmt
+            if signal_snapshot is not None
+            else formats[ch]
+        )
         dmin, dmax = _digi_bounds(fmt)
         samples = values[ch] if expanded else values[:, ch]
         chmin = np.min(samples)

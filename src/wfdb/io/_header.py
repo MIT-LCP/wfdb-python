@@ -883,48 +883,18 @@ class HeaderMixin(BaseHeaderMixin):
             for field in (*RECORD_SPECS.index, *SIGNAL_SPECS.index)
         }
         header_fields["comments"] = self.comments
-        self.check_field("n_sig", header_fields=header_fields)
-        fields = (
-            SIGNAL_SPECS.index
-            if expanded
-            else SIGNAL_SPECS.index.drop("samps_per_frame")
-        )
-        snapshot = _capture_write_signal_fields(self, fields)
-        rec_write_fields = _select_record_header_fields(
-            header_fields, multi_segment=False
-        )
-        if header_fields["comments"] is not None:
-            # Keep the legacy field list until the legacy path is removed.
-            rec_write_fields.append("comments")
-        sig_write_fields = (
-            _select_signal_header_fields(snapshot.channels)
-            if snapshot.n_channels > 0
-            else None
-        )
-        if not expanded:
-            sig_write_fields.pop("samps_per_frame", None)
 
-        for field in rec_write_fields:
-            self.check_field(field, header_fields=header_fields)
-        for field, required_channels in sig_write_fields.items():
+        def validate(field, required_channels="all", signal_snapshot=None):
             self.check_field(
                 field,
-                required_channels=required_channels,
-                signal_snapshot=snapshot,
+                required_channels,
+                signal_snapshot=signal_snapshot,
                 header_fields=header_fields,
             )
-        self.check_field_cohesion(
-            rec_write_fields, list(sig_write_fields), signal_snapshot=snapshot
+
+        return _write_checked_single_header(
+            header_fields, expanded, validate, write_dir, wfdb_archive
         )
-        self.wr_header_file(
-            rec_write_fields,
-            sig_write_fields,
-            write_dir,
-            wfdb_archive,
-            signal_snapshot=snapshot,
-            record_fields=header_fields,
-        )
-        return snapshot
 
     def get_write_fields(self, signal_snapshot=None):
         """Get the header fields to write, split into record and signal fields.
@@ -1037,54 +1007,40 @@ class HeaderMixin(BaseHeaderMixin):
         N/A
 
         """
-        # If there are no signal specification fields, there is nothing to check.
-        n_channels = (
-            signal_snapshot.n_channels if signal_snapshot is not None else self.n_sig
-        )
-        if n_channels > 0:
-            if signal_snapshot is not None:
-                storage = signal_snapshot.storage
-                file_names = [channel.file_name for channel in storage]
-                formats = [channel.fmt for channel in storage]
-                offsets = [channel.byte_offset for channel in storage]
-            else:
-                file_names = self.file_name
-                formats = self.fmt
-                offsets = self.byte_offset
-            # The length of all signal specification fields must match n_sig
-            # even if some of its elements are None.
-            if signal_snapshot is None:
-                for f in sig_write_fields:
-                    if len(getattr(self, f)) != self.n_sig:
-                        raise ValueError(
-                            "The length of field: " + f + " must match field n_sig."
-                        )
+        if signal_snapshot is not None:
+            _check_signal_snapshot_cohesion(signal_snapshot)
+            return
+        has_channels = self.n_sig > 0
+        if not has_channels:
+            return
+        for field in sig_write_fields:
+            if len(getattr(self, field)) != self.n_sig:
+                raise ValueError(
+                    "The length of field: " + field + " must match field n_sig."
+                )
+        datfmts = {}
+        for channel in range(self.n_sig):
+            name = self.file_name[channel]
+            if name not in datfmts:
+                datfmts[name] = self.fmt[channel]
+            elif datfmts[name] != self.fmt[channel]:
+                raise ValueError(
+                    "Each file_name (dat file) specified must have the same fmt"
+                )
 
-            # Each file_name must correspond to only one fmt, (and only one byte offset
-            # if defined).
-            datfmts = {}
-            for ch in range(n_channels):
-                if file_names[ch] not in datfmts:
-                    datfmts[file_names[ch]] = formats[ch]
-                else:
-                    if datfmts[file_names[ch]] != formats[ch]:
-                        raise ValueError(
-                            "Each file_name (dat file) specified must have the same fmt"
-                        )
-
-            datoffsets = {}
-            if offsets is not None:
-                # At least one byte offset value exists
-                for ch in range(n_channels):
-                    if offsets[ch] is None:
-                        continue
-                    if file_names[ch] not in datoffsets:
-                        datoffsets[file_names[ch]] = offsets[ch]
-                    else:
-                        if datoffsets[file_names[ch]] != offsets[ch]:
-                            raise ValueError(
-                                "Each file_name (dat file) specified must have the same byte offset"
-                            )
+        datoffsets = {}
+        if self.byte_offset is not None:
+            for channel in range(self.n_sig):
+                offset = self.byte_offset[channel]
+                if offset is None:
+                    continue
+                name = self.file_name[channel]
+                if name not in datoffsets:
+                    datoffsets[name] = offset
+                elif datoffsets[name] != offset:
+                    raise ValueError(
+                        "Each file_name (dat file) specified must have the same byte offset"
+                    )
 
     # Temporary pre-refactor path for #866 byte comparisons.
     def _legacy_wr_header_file(
