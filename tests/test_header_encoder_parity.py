@@ -9,6 +9,7 @@ import pytest
 
 import wfdb
 from wfdb.io import _header
+from wfdb.io import record as record_module
 
 HEADERS = tuple(sorted(Path("sample-data").rglob("*.hea")))
 EXPECTED_UNREADABLE = {
@@ -25,6 +26,11 @@ EXPECTED_UNREADABLE = {
     Path("sample-data/multi-segment/s25047/3234460_layout.hea"): ValueError,
 }
 LEGACY_HEADER_PATCHES = (
+    (
+        record_module,
+        "_write_prepared_files",
+        record_module._legacy_write_prepared_files,
+    ),
     (
         _header.HeaderMixin,
         "_write_checked_header",
@@ -167,6 +173,70 @@ def test_masked_mixed_formats_match_legacy_header_serializer(tmp_path, monkeypat
     outcome, files = _compare_writes(tmp_path, monkeypatch, write)
     assert outcome is None
     assert "copy.hea" in files
+
+
+@pytest.mark.parametrize("expanded", [False, True])
+@pytest.mark.parametrize("declaration", ["omitted", "partial", "equivalent", "stale"])
+def test_declared_checksums_match_legacy_write(
+    tmp_path, monkeypatch, expanded, declaration
+):
+    """Checksum declarations keep the legacy output or error."""
+    uniform = np.array([[1, -2], [3, 4], [-5, 6]], dtype=np.int16)
+
+    def write(path):
+        record = wfdb.Record(
+            record_name="copy",
+            n_sig=2,
+            fs=125,
+            sig_len=3,
+            sig_name=["I", "II"],
+            units=["mV", "mV"],
+            fmt=["16", "16"],
+            adc_gain=[200.0, 200.0],
+            baseline=[0, 0],
+            samps_per_frame=[1, 1],
+            e_d_signal=[uniform[:, 0].copy(), uniform[:, 1].copy()]
+            if expanded
+            else None,
+            d_signal=None if expanded else uniform.copy(),
+        )
+        record.set_d_features(expanded=expanded)
+        calculated = record.checksum
+        record.checksum = {
+            "omitted": None,
+            "partial": [None, calculated[1]],
+            "equivalent": [calculated[0] + 65536, calculated[1] - 65536],
+            "stale": [calculated[0] + 1, calculated[1] - 1],
+        }[declaration]
+        record.set_defaults()
+        record.wrsamp(expanded=expanded, write_dir=str(path.parent))
+
+    outcome, files = _compare_writes(tmp_path, monkeypatch, write)
+    if declaration in ("omitted", "partial"):
+        assert outcome is not None
+        assert files == {}
+    else:
+        assert outcome is None
+        assert "copy.hea" in files
+        header = wfdb.rdheader(str(tmp_path / "explicit" / "copy"))
+        assert header.init_value == [1, -2]
+        assert header.checksum == (
+            [131071, -65528] if declaration == "equivalent" else [65535, 8]
+        )
+
+
+def test_modern_write_does_not_call_record_checksum_method(tmp_path, monkeypatch):
+    """The write path calculates checksums from explicit digital arrays."""
+    source = wfdb.read_record(
+        "sample-data/100", stop=8, kind="digital", layout="uniform"
+    )
+
+    def fail_if_called(*args, **kwargs):
+        raise AssertionError("Record.calc_checksum was called")
+
+    monkeypatch.setattr(wfdb.Record, "calc_checksum", fail_if_called)
+    wfdb.write_record(tmp_path / "copy", source)
+    assert (tmp_path / "copy.hea").exists()
 
 
 @pytest.mark.parametrize("kind", ["physical", "digital"])
