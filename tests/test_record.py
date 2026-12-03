@@ -980,6 +980,42 @@ class TestRecord:
             assert isinstance(index, pd.TimedeltaIndex)
         else:
             assert isinstance(index, pd.DatetimeIndex)
+            assert index.unit == "ns"
+
+    def test_to_dataframe_shifted_date_beyond_nanosecond_range(self):
+        """Dates after 2262 use microseconds, still without drift."""
+        base_datetime = datetime.datetime(2896, 10, 10, 0, 31, 25, 894000)
+        fs = 62.4725
+        sig_len = 6661120
+        record = wfdb.Record(
+            p_signal=np.zeros((sig_len, 1)),
+            fs=fs,
+            sig_len=sig_len,
+            sig_name=["I"],
+            base_date=base_datetime.date(),
+            base_time=base_datetime.time(),
+        )
+
+        index = record.to_dataframe().index
+
+        assert isinstance(index, pd.DatetimeIndex)
+        assert index.unit == "us"
+        assert index[0] == pd.Timestamp(base_datetime)
+        expected_us = np.arange(sig_len) * (1e6 / fs)
+        start = pd.Timestamp(base_datetime).as_unit("us")
+        error_us = (index - start).to_numpy().astype("int64") - expected_us
+        assert np.abs(error_us).max() <= 0.5
+
+    def test_iter_dataframes_shifted_date_matches_to_dataframe(self):
+        """Chunks of a record dated after 2262 join into the full index."""
+        path = "sample-data/multi-segment/s00001/s00001-2896-10-10-00-31"
+
+        chunks = pd.concat(wfdb.iter_dataframes(path, 1000, stop=2500))
+        expected = wfdb.rdrecord(path, sampto=2500).to_dataframe()
+
+        assert chunks.index.unit == "us"
+        assert chunks.index[0] == pd.Timestamp("2896-10-10 00:31:25.894")
+        pd.testing.assert_index_equal(chunks.index, expected.index)
 
     def test_header_with_non_utf8(self):
         """Ignores non-utf8 characters in the header part."""

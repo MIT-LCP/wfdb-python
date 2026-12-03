@@ -1912,14 +1912,25 @@ def _digital_dataframe(values, index, names, missing_mask):
 
 def _sample_time_index(fs, sampfrom, sampto, base_datetime):
     """Build an index from absolute sample positions without time drift."""
+    index = _sample_offsets(fs, sampfrom, sampto, "ns")
+    if base_datetime is None:
+        return index
+    base = pd.Timestamp(base_datetime)
+    try:
+        return base + index
+    except pd.errors.OutOfBoundsDatetime:
+        # Nanosecond timestamps end in 2262, but de-identified records can
+        # use shifted dates beyond it. Microseconds cover years 1 to 9999.
+        return base.as_unit("us") + _sample_offsets(fs, sampfrom, sampto, "us")
+
+
+def _sample_offsets(fs, sampfrom, sampto, unit):
+    """Return sample times since the record start, rounded to `unit`."""
     offsets = np.arange(sampfrom, sampto, dtype=np.float64)
-    offsets *= 1e9 / fs
-    offsets_ns = np.empty(sampto - sampfrom, dtype=np.int64)
-    np.rint(offsets, out=offsets_ns, casting="unsafe")
-    index = pd.to_timedelta(offsets_ns, unit="ns")
-    if base_datetime is not None:
-        index = pd.Timestamp(base_datetime) + index
-    return index
+    offsets *= {"ns": 1e9, "us": 1e6}[unit] / fs
+    rounded = np.empty(sampto - sampfrom, dtype=np.int64)
+    np.rint(offsets, out=rounded, casting="unsafe")
+    return pd.to_timedelta(rounded, unit=unit).as_unit(unit)
 
 
 def _move_files_into_place(source_dir, target_dir):
