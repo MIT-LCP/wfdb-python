@@ -403,6 +403,31 @@ def _capture_write_signal_fields(record, fields) -> _SignalFieldSnapshot:
     return _capture_signal_fields(record, fields)
 
 
+def _capture_write_signal_fields_from_values(
+    values: Mapping[str, object], n_channels: int, fields
+) -> _SignalFieldSnapshot:
+    """Capture write channels from explicit parallel field values."""
+    field_names = tuple(fields)
+    for field in field_names:
+        value = values[field]
+        if value is not None and not isinstance(value, list):
+            raise TypeError(f"Field `{field}` must be a list.")
+    present = frozenset(field for field in field_names if values[field] is not None)
+    for field in field_names:
+        if field in present and len(values[field]) != n_channels:
+            raise ValueError(f"{field} must have {n_channels} channel entries")
+    channels = tuple(
+        _ParsedSignalLine(
+            **{
+                field: values[field][channel] if field in present else None
+                for field in SIGNAL_SPECS.index
+            }
+        )
+        for channel in range(n_channels)
+    )
+    return _SignalFieldSnapshot(n_channels, channels, present)
+
+
 @dataclass(frozen=True)
 class _ParsedSegmentLine:
     """Fields from one segment line in a multi-segment header."""
@@ -494,6 +519,89 @@ def _single_segment_write_fields(record_fields, n_sig, snapshot, check_n_sig):
         _select_signal_header_fields(snapshot.channels) if n_sig > 0 else None
     )
     return selected_record, selected_signal
+
+
+def _check_signal_snapshot_cohesion(snapshot: _SignalFieldSnapshot) -> None:
+    """Check that channels sharing a signal file agree on format and offset."""
+    if snapshot.n_channels == 0:
+        return
+    storage = snapshot.storage
+    file_names = [channel.file_name for channel in storage]
+    formats = [channel.fmt for channel in storage]
+    offsets = [channel.byte_offset for channel in storage]
+
+    datfmts = {}
+    for channel in range(snapshot.n_channels):
+        if file_names[channel] not in datfmts:
+            datfmts[file_names[channel]] = formats[channel]
+        elif datfmts[file_names[channel]] != formats[channel]:
+            raise ValueError(
+                "Each file_name (dat file) specified must have the same fmt"
+            )
+
+    datoffsets = {}
+    if offsets is not None:
+        for channel in range(snapshot.n_channels):
+            if offsets[channel] is None:
+                continue
+            if file_names[channel] not in datoffsets:
+                datoffsets[file_names[channel]] = offsets[channel]
+            elif datoffsets[file_names[channel]] != offsets[channel]:
+                raise ValueError(
+                    "Each file_name (dat file) specified must have the same byte offset"
+                )
+
+
+def _write_header_lines(record_name, header_lines, write_dir, wfdb_archive):
+    """Write explicit header lines to a folder or open archive."""
+    file_name = record_name + ".hea"
+    if wfdb_archive is not None:
+        content = "".join(f"{line}\n" for line in header_lines)
+        wfdb_archive.write(file_name, content.encode("utf-8"))
+    else:
+        util.lines_to_file(file_name, write_dir, header_lines)
+
+
+def _write_checked_single_header(
+    header_fields, expanded, validate_field, write_dir, wfdb_archive
+) -> _SignalFieldSnapshot:
+    """Validate and write a single-segment header from explicit fields."""
+    validate_field("n_sig")
+    fields = (
+        SIGNAL_SPECS.index if expanded else SIGNAL_SPECS.index.drop("samps_per_frame")
+    )
+    snapshot = _capture_write_signal_fields_from_values(
+        header_fields, header_fields["n_sig"], fields
+    )
+    rec_write_fields = _select_record_header_fields(header_fields, multi_segment=False)
+    if header_fields["comments"] is not None:
+        # Keep the legacy field list until the legacy path is removed.
+        rec_write_fields.append("comments")
+    sig_write_fields = (
+        _select_signal_header_fields(snapshot.channels)
+        if snapshot.n_channels > 0
+        else None
+    )
+    if not expanded:
+        sig_write_fields.pop("samps_per_frame", None)
+
+    for field in rec_write_fields:
+        validate_field(field)
+    for field, required_channels in sig_write_fields.items():
+        validate_field(
+            field,
+            required_channels=required_channels,
+            signal_snapshot=snapshot,
+        )
+    _check_signal_snapshot_cohesion(snapshot)
+    lines = _serialize_single_header_lines(
+        header_fields,
+        snapshot.channels,
+        rec_write_fields,
+        sig_write_fields,
+    )
+    _write_header_lines(header_fields["record_name"], lines, write_dir, wfdb_archive)
+    return snapshot
 
 
 class BaseHeaderMixin:
@@ -647,12 +755,7 @@ class BaseHeaderMixin:
         N/A
 
         """
-        file_name = self.record_name + ".hea"
-        if wfdb_archive is not None:
-            content = "".join(f"{line}\n" for line in header_lines)
-            wfdb_archive.write(file_name, content.encode("utf-8"))
-        else:
-            util.lines_to_file(file_name, write_dir, header_lines)
+        _write_header_lines(self.record_name, header_lines, write_dir, wfdb_archive)
 
 
 class HeaderMixin(BaseHeaderMixin):
