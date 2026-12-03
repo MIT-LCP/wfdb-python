@@ -5706,7 +5706,7 @@ class _WriteModel(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
             if derive_features:
                 # The modern Record writer defaults the selected header
                 # before adapting flattened segments to their target format.
-                self.set_defaults()
+                self._prepare_defaults()
             self._prepare_flattened_write(expanded)
             digital = self.e_d_signal if expanded else self.d_signal
             if digital is None:
@@ -5716,9 +5716,9 @@ class _WriteModel(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
                     self.e_d_signal = converted
                 else:
                     self.d_signal = converted
-            self.set_d_features(expanded=expanded)
+            self._prepare_digital_features(expanded=expanded)
         elif derive_features:
-            self.set_d_features(do_adc=physical, expanded=expanded)
+            self._prepare_digital_features(expanded=expanded, convert=physical)
         elif physical:
             converted = self.adc(expanded=expanded)
             if expanded:
@@ -5726,7 +5726,7 @@ class _WriteModel(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
             else:
                 self.d_signal = converted
         if derive_features or self.from_segments:
-            self.set_defaults()
+            self._prepare_defaults()
         self._validate_values_before_write(physical_checked=physical_checked)
         for field in ("init_value", "checksum"):
             values = getattr(self, field)
@@ -5740,6 +5740,57 @@ class _WriteModel(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
                     ],
                 )
         self._write_files(write_dir, archive_path)
+
+    def _prepare_digital_features(
+        self, *, expanded: bool, convert: bool = False
+    ) -> None:
+        """Derive frame counts, initial values, and checksums from digital data."""
+        if convert:
+            self.check_field("e_p_signal" if expanded else "p_signal")
+            for field in ("fmt", "adc_gain", "baseline"):
+                self.check_field(field, "all")
+            converted = self.adc(expanded=expanded)
+            if expanded:
+                self.e_d_signal = converted
+            else:
+                self.d_signal = converted
+
+        field = "e_d_signal" if expanded else "d_signal"
+        self.check_field(field)
+        digital = getattr(self, field)
+        if expanded:
+            self.sig_len = int(len(digital[0]) / self.samps_per_frame[0])
+            self.n_sig = len(digital)
+        else:
+            self.sig_len, self.n_sig = digital.shape
+        self.init_value = _signal._digital_initial_values(digital, expanded=expanded)
+        self.checksum = _signal._digital_checksums(digital, expanded=expanded)
+
+    def _prepare_defaults(self) -> None:
+        """Fill the selected header defaults on the model's current fields."""
+        self.check_field("n_sig")
+        snapshot = _header._capture_write_signal_fields(
+            self, _header.SIGNAL_SPECS.index
+        )
+        record_fields, signal_fields = self.get_write_fields(snapshot)
+        for field in record_fields:
+            if field not in _header.RECORD_SPECS.index:
+                continue
+            default = _header.RECORD_SPECS.loc[field, "write_default"]
+            if default is not None and getattr(self, field) is None:
+                setattr(self, field, default)
+        for field in signal_fields:
+            if field == "file_name" and field not in snapshot.present_fields:
+                self.file_name = self._auto_signal_file_names(snapshot)
+                continue
+            default = _header.SIGNAL_SPECS.loc[field, "write_default"]
+            if default is None or field in snapshot.present_fields:
+                continue
+            if field == "adc_res" and "fmt" in snapshot.present_fields:
+                formats = [channel.fmt for channel in snapshot.channels]
+                self.adc_res = _signal._fmt_res(formats)
+                continue
+            setattr(self, field, [default] * snapshot.n_channels)
 
     def _prepare_calibration(self) -> None:
         """Resolve format and calibration before inherited feature setup."""
