@@ -12,6 +12,11 @@ inference, raw and aligned skew, a flattened multi-segment write, a
 variable-layout master header, and a `.wfdb` archive. The archive case compares
 member bytes because ZIP container timestamps can vary between writes.
 
+Additional cases pin counter frequency, fractional sampling frequency,
+base counter, comments, formats 32/508/516/524 in both layouts, and equivalent
+or stale declared checksums. Fixed error tests in the same test module cover
+omitted and partial checksums and invalid single- and multi-segment headers.
+
 They were generated on this branch, before any source changes, with:
 
 ```sh
