@@ -5489,6 +5489,233 @@ def _prepare_record_for_write(
     return writable
 
 
+@dataclass(eq=False)
+class _WriteModel(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
+    """Capture one selected value form and current fields for a private write.
+
+    Arrays stay shared until conversion needs a new digital array. The model
+    temporarily retains the encoder mixins until the final #866 cleanup.
+    """
+
+    values: "np.ndarray | tuple[np.ndarray, ...]"
+    field: str
+    layout: str
+    channels: _header._SignalFieldSnapshot
+    record_fields: tuple[tuple[str, object], ...]
+    encoder_signal_fields: tuple[tuple[str, object], ...]
+    skew: tuple[int | None, ...] | None
+    from_segments: bool
+
+    # Keep the existing validation behavior until the final encoder cleanup.
+    check_field = Record.check_field
+    _warn_about_replacing_other_files = Record._warn_about_replacing_other_files
+    _prepare_flattened_write = Record._prepare_flattened_write
+
+    def __post_init__(self) -> None:
+        """Initialize the encoder fields from the model's channel snapshot."""
+        resolved_skew = self.skew
+        fields = dict(self.record_fields + self.encoder_signal_fields)
+        self.record_name = None
+        self.n_sig = self.channels.n_channels
+        for field in (
+            "fs",
+            "counter_freq",
+            "base_counter",
+            "sig_len",
+            "base_time",
+            "base_date",
+            "comments",
+        ):
+            value = fields.get(field)
+            setattr(
+                self,
+                field,
+                list(value) if field == "comments" and value is not None else value,
+            )
+        for field in _header.SIGNAL_SPECS.index:
+            if field in ("init_value", "checksum"):
+                value = fields.get(field)
+                setattr(self, field, list(value) if value is not None else None)
+            else:
+                setattr(
+                    self,
+                    field,
+                    [getattr(channel, field) for channel in self.channels.channels]
+                    if field in self.channels.present_fields
+                    else None,
+                )
+        if "samps_per_frame" in self.channels.present_fields:
+            self.samps_per_frame = [
+                1 if channel.samps_per_frame is None else channel.samps_per_frame
+                for channel in self.channels.channels
+            ]
+        self.byte_offset = None
+        self.skew = None if resolved_skew is None else list(resolved_skew)
+        self.p_signal = self.d_signal = None
+        self.e_p_signal = self.e_d_signal = None
+        setattr(
+            self,
+            self.field,
+            list(self.values) if self.layout == "expanded" else self.values,
+        )
+
+    @classmethod
+    def from_record(
+        cls,
+        record: Record,
+        field: str,
+        layout: str,
+        alignment: str | None,
+    ) -> "_WriteModel":
+        """Convert current Record fields at the write boundary."""
+        _require_signal_alignment(record, alignment)
+        if alignment is not None:
+            record = copy.copy(record)
+            record._declare_signal_alignment(alignment, field)
+        channels = _snapshot_record_write_channels(record, field, layout)
+        _validate_record_write_frames(record, field, layout, channels)
+        selected_values = getattr(record, field)
+        skew = _skew_for_write(record)
+        values = selected_values
+        if layout == "expanded":
+            values = tuple(values)
+
+        scalar_fields = (
+            "fs",
+            "counter_freq",
+            "base_counter",
+            "sig_len",
+            "base_time",
+            "base_date",
+            "comments",
+        )
+        fields = tuple(
+            (name, tuple(value) if isinstance(value, list) else value)
+            for name in scalar_fields
+            if (value := getattr(record, name)) is not None
+        )
+        encoder_signal_fields = tuple(
+            (name, tuple(value) if isinstance(value, list) else value)
+            for name in ("init_value", "checksum")
+            if (value := getattr(record, name)) is not None
+        )
+        return cls(
+            values=values,
+            field=field,
+            layout=layout,
+            channels=channels,
+            record_fields=fields,
+            encoder_signal_fields=encoder_signal_fields,
+            skew=None if skew is None else tuple(skew),
+            from_segments=record.source_segments is not None,
+        )
+
+    def write(
+        self,
+        name: str,
+        write_dir: str = "",
+        archive_path=None,
+        *,
+        derive_features: bool = True,
+    ) -> None:
+        """Validate, prepare, and encode this model without a Record adapter."""
+        self.record_name = name
+        self.file_name = _destination_file_names(self.file_name, name, self.n_sig)
+        expanded = self.layout == "expanded"
+        physical = self.field in ("p_signal", "e_p_signal")
+
+        if physical:
+            if self.fmt is None and (
+                self.adc_gain is not None or self.baseline is not None
+            ):
+                raise ValueError("fmt is required when adc_gain or baseline is set")
+            if (self.adc_gain is None) != (self.baseline is None):
+                raise ValueError("adc_gain and baseline must be provided together")
+        else:
+            missing = [
+                field
+                for field in ("fmt", "adc_gain", "baseline")
+                if getattr(self, field) is None
+            ]
+            if missing:
+                raise ValueError(
+                    "Digital values require " + ", ".join(missing) + " to write"
+                )
+
+        if self.from_segments:
+            if derive_features:
+                # The modern Record writer defaults the selected header
+                # before adapting flattened segments to their target format.
+                self.set_defaults()
+            self._prepare_flattened_write(expanded)
+            digital = self.e_d_signal if expanded else self.d_signal
+            if digital is None:
+                converted = self.adc(expanded=expanded)
+                if expanded:
+                    self.e_d_signal = converted
+                else:
+                    self.d_signal = converted
+            self.set_d_features(expanded=expanded)
+        elif derive_features:
+            self.set_d_features(do_adc=physical, expanded=expanded)
+        elif physical:
+            converted = self.adc(expanded=expanded)
+            if expanded:
+                self.e_d_signal = converted
+            else:
+                self.d_signal = converted
+        if derive_features or self.from_segments:
+            self.set_defaults()
+        for field in ("init_value", "checksum"):
+            values = getattr(self, field)
+            if values is not None:
+                setattr(
+                    self,
+                    field,
+                    [
+                        int(value) if isinstance(value, np.integer) else value
+                        for value in values
+                    ],
+                )
+        self._write_files(write_dir, archive_path)
+
+    def _write_files(self, write_dir: str, archive_path) -> None:
+        """Write the prepared model through the shared low-level encoders."""
+        check_cloud_write(write_dir, archive_path)
+        if is_cloud_path(write_dir):
+            if self.n_sig and self.file_name:
+                self._warn_about_replacing_other_files(write_dir)
+            with staged_cloud_write(write_dir, self.record_name + ".hea") as staging:
+                self._write_files(staging, None)
+            return
+
+        self._check_writable_formats()
+        _write_prepared_files(self, self.layout == "expanded", write_dir, archive_path)
+
+    def _check_writable_formats(self) -> None:
+        """Reject unsupported formats before physical-to-digital conversion."""
+        if self.fmt is not None:
+            unsupported = sorted(
+                (
+                    fmt
+                    for fmt in set(self.fmt)
+                    if fmt is not None
+                    and fmt != "0"
+                    and fmt not in _signal.WRITABLE_FMTS
+                ),
+                key=str,
+            )
+            if unsupported:
+                raise ValueError(
+                    "This library currently only supports writing the "
+                    "following formats: "
+                    + ", ".join(_signal.WRITABLE_FMTS)
+                    + " (unsupported: "
+                    + ", ".join(map(str, unsupported))
+                    + ")"
+                )
+
+
 def _require_signal_alignment(record: Record, alignment: str | None) -> None:
     """Require an explicit declaration before writing values with source skew."""
     if alignment is not None and alignment not in ("aligned", "raw"):
@@ -5512,7 +5739,7 @@ def _require_signal_alignment(record: Record, alignment: str | None) -> None:
         )
 
 
-def write_record(
+def _legacy_write_record(
     path: str | os.PathLike[str],
     record: Record,
     *,
@@ -5657,6 +5884,116 @@ def write_record(
         write_dir=write_dir,
         wfdb_archive=archive_path,
     )
+
+
+def write_record(
+    path: str | os.PathLike[str],
+    record: Record,
+    *,
+    kind: str | None = None,
+    layout: str | None = None,
+    signal_alignment: str | None = None,
+) -> None:
+    """Write the current values of a single-segment ``Record`` to ``path``.
+
+    The destination is a local record stem, a supported cloud URI, or a local
+    ``.wfdb`` archive path. A selected or flattened record is written as its
+    current in-memory view, rather than reconstructing the source file layout.
+    The caller's record is not changed. ``MultiRecord`` writing is not yet
+    supported by this function; use ``MultiRecord.wrsamp`` for that case.
+
+    Parameters
+    ----------
+    path : str or os.PathLike
+        Output record stem without ``.hea`` or ``.dat``, or a local ``.wfdb``
+        archive path.
+    record : Record
+        The loaded, single-segment record to write.
+    kind : {"physical", "digital"}, optional
+        Signal kind to write when needed to select one loaded form.
+    layout : {"uniform", "expanded"}, optional
+        Signal layout to write when needed to select one loaded form.
+    signal_alignment : {"aligned", "raw"}, optional
+        Alignment of the selected values. Required when any channel has
+        nonzero skew. This does not shift samples or change ``record``.
+        Either value has no effect when the record has no skew.
+
+    Returns
+    -------
+    None
+
+    Notes
+    -----
+    Digital values are written directly. Physical values are converted to
+    digital samples and may differ after reading because of quantization.
+    Missing calibration and header defaults are calculated for physical values.
+    Digital values require ``fmt``, ``adc_gain``, and ``baseline``. Source
+    byte offsets are not copied to the new file. This function does not promise
+    byte-for-byte reproduction of source files. If ``n_sig`` is set, it must
+    match the selected signal array's channel count. Retained per-channel
+    header fields must have that same number of entries. A ``ValueError``
+    lists all mismatches before any files are written. ``byte_offset`` is
+    cleared, and ``init_value`` and ``checksum`` are regenerated, so their
+    input lengths are not checked. If ``n_sig`` is unset, the writer derives
+    it from the selected array on a copy of the record. If ``sig_len`` is set,
+    it must match the selected values' frame count; otherwise, the writer
+    derives it from those values. New nonzero skew on samples already aligned
+    during reading is rejected before writing files. Writing a record with
+    nonzero skew requires an explicit alignment choice.
+    Pass ``signal_alignment="raw"`` after replacing aligned values with raw
+    values.
+    To write raw unaligned values with source skew, read with
+    ``signal_alignment="raw"`` first; changing
+    that read's skew is rejected because the values may lack the extra samples.
+    A manually reduced channel list can retain source skew when its values
+    remain in source order; use ``read_record(..., channels=[...])`` when
+    selecting channels from a source. A short raw-aligned read cannot
+    be written with nonzero skew because it lacks the extra tail samples
+    needed to preserve alignment. Read the full source or clear skew first.
+
+    """
+    if isinstance(record, MultiRecord):
+        raise TypeError("write_record does not yet support MultiRecord")
+    if not isinstance(record, Record):
+        raise TypeError("record must be a Record")
+    if kind not in (None, "physical", "digital"):
+        raise ValueError("kind must be 'physical' or 'digital'")
+    if layout not in (None, "uniform", "expanded"):
+        raise ValueError("layout must be 'uniform' or 'expanded'")
+
+    forms = {
+        ("physical", "uniform"): "p_signal",
+        ("digital", "uniform"): "d_signal",
+        ("physical", "expanded"): "e_p_signal",
+        ("digital", "expanded"): "e_d_signal",
+    }
+    available = [
+        (form, field)
+        for form, field in forms.items()
+        if getattr(record, field) is not None
+        and (kind is None or form[0] == kind)
+        and (layout is None or form[1] == layout)
+    ]
+    if not available:
+        raise ValueError("No loaded signal values match kind and layout")
+    if len(available) > 1:
+        raise ValueError("Multiple signal forms are loaded; specify kind and/or layout")
+    (selected_kind, selected_layout), selected_field = available[0]
+
+    path = os.fspath(path)
+    archive_path = path if is_archive_path(path) else None
+    if archive_path is not None and is_cloud_path(path):
+        raise ValueError("Writing .wfdb archives to cloud storage is unsupported")
+    stem = path[: -len(".wfdb")] if archive_path is not None else path
+    write_dir, record_name = _split_path(stem)
+    if not record_name or "." in record_name:
+        raise ValueError("path must be a record stem without a file extension")
+    check_cloud_write(write_dir, archive_path)
+
+    model = _WriteModel.from_record(
+        record, selected_field, selected_layout, signal_alignment
+    )
+    model.write(record_name, write_dir, archive_path)
 
 
 def wrsamp(
