@@ -1,7 +1,7 @@
 import datetime
 import re
 import warnings
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -205,6 +205,79 @@ class _SignalFieldSnapshot:
             )
             for channel in self.channels
         )
+
+
+def _format_record_header_value(field: str, value: object) -> str:
+    """Format one explicit record field for a WFDB header line."""
+    text = str(value)
+    if field == "fs" and isinstance(value, float):
+        if round(value, 8) == float(int(value)):
+            text = str(int(value))
+    elif field == "base_time" and "." in text:
+        text = text.rstrip("0")
+    elif field == "base_date":
+        text = value.strftime("%d/%m/%Y")
+    return text
+
+
+def _record_header_line(
+    fields: Mapping[str, object], included: Sequence[str], *, close_counter: bool
+) -> str:
+    """Serialize the record line from explicit values and selected fields."""
+    line = ""
+    for field in RECORD_SPECS.index:
+        if field in included:
+            line += RECORD_SPECS.loc[field, "delimiter"]
+            line += _format_record_header_value(field, fields[field])
+            if close_counter and field == "base_counter":
+                line += ")"
+    return line
+
+
+def _serialize_single_header_lines(
+    record_fields: Mapping[str, object],
+    channels: Sequence[_ParsedSignalLine],
+    record_write_fields: Sequence[str],
+    signal_write_fields: Mapping[str, Sequence[int]],
+) -> list[str]:
+    """Serialize a single-segment header without reading a Record object."""
+    lines = [
+        _record_header_line(record_fields, record_write_fields, close_counter=True)
+    ]
+    for channel_index, channel in enumerate(channels):
+        line = ""
+        for field in SIGNAL_SPECS.index:
+            if (
+                field in signal_write_fields
+                and channel_index in signal_write_fields[field]
+            ):
+                line += SIGNAL_SPECS.loc[field, "delimiter"]
+                line += str(getattr(channel, field))
+            if field == "baseline":
+                line += ")"
+        lines.append(line)
+    if "comments" in record_write_fields:
+        lines.extend("# " + comment for comment in record_fields["comments"])
+    return lines
+
+
+def _serialize_multi_header_lines(
+    record_fields: Mapping[str, object],
+    segments: Sequence[tuple[str, int]],
+    write_fields: Sequence[str],
+) -> list[str]:
+    """Serialize a multi-segment header without reading a MultiRecord."""
+    lines = [_record_header_line(record_fields, write_fields, close_counter=False)]
+    for name, length in segments:
+        lines.append(
+            SEGMENT_SPECS.loc["seg_name", "delimiter"]
+            + str(name)
+            + SEGMENT_SPECS.loc["seg_len", "delimiter"]
+            + str(length)
+        )
+    if "comments" in write_fields:
+        lines.extend("# " + comment for comment in record_fields["comments"])
+    return lines
 
 
 def _capture_signal_fields(
@@ -784,7 +857,8 @@ class HeaderMixin(BaseHeaderMixin):
                                 "Each file_name (dat file) specified must have the same byte offset"
                             )
 
-    def wr_header_file(
+    # Temporary pre-refactor path for #866 byte comparisons.
+    def _legacy_wr_header_file(
         self,
         rec_write_fields,
         sig_write_fields,
@@ -862,6 +936,32 @@ class HeaderMixin(BaseHeaderMixin):
             header_lines += comment_lines
 
         self._write_header_lines(header_lines, write_dir, wfdb_archive)
+
+    def wr_header_file(
+        self,
+        rec_write_fields,
+        sig_write_fields,
+        write_dir,
+        wfdb_archive=None,
+        *,
+        signal_snapshot=None,
+    ):
+        """Write a validated single-segment header from explicit fields."""
+        if signal_snapshot is None:
+            signal_snapshot = _capture_signal_fields(
+                self, SIGNAL_SPECS.index, self.n_sig
+            )
+        record_fields = {
+            field: getattr(self, field, None) for field in RECORD_SPECS.index
+        }
+        record_fields["comments"] = self.comments
+        lines = _serialize_single_header_lines(
+            record_fields,
+            signal_snapshot.channels,
+            rec_write_fields,
+            sig_write_fields,
+        )
+        self._write_header_lines(lines, write_dir, wfdb_archive)
 
 
 class MultiHeaderMixin(BaseHeaderMixin):
@@ -1010,7 +1110,8 @@ class MultiHeaderMixin(BaseHeaderMixin):
                 "The sum of the 'seg_len' fields do not match the 'sig_len' field"
             )
 
-    def wr_header_file(self, write_fields, write_dir, wfdb_archive=None):
+    # Temporary pre-refactor path for #866 byte comparisons.
+    def _legacy_wr_header_file(self, write_fields, write_dir, wfdb_archive=None):
         """Write a header file using the specified fields.
 
         Parameters
@@ -1058,6 +1159,16 @@ class MultiHeaderMixin(BaseHeaderMixin):
             header_lines += comment_lines
 
         self._write_header_lines(header_lines, write_dir, wfdb_archive)
+
+    def wr_header_file(self, write_fields, write_dir, wfdb_archive=None):
+        """Write a validated multi-segment header from explicit fields."""
+        record_fields = {
+            field: getattr(self, field, None) for field in RECORD_SPECS.index
+        }
+        record_fields["comments"] = self.comments
+        segments = tuple(zip(self.seg_name, self.seg_len, strict=True))
+        lines = _serialize_multi_header_lines(record_fields, segments, write_fields)
+        self._write_header_lines(lines, write_dir, wfdb_archive)
 
     def get_sig_segments(self, sig_name=None):
         """Get the numbers of the segments that contain a signal.
