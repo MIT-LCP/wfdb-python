@@ -1,6 +1,7 @@
 import contextlib
 import copy
 import datetime
+import math
 import multiprocessing.dummy
 import operator
 import os
@@ -5489,6 +5490,54 @@ def _prepare_record_for_write(
     return writable
 
 
+def _write_adc_gain_baseline(fmt, pmin, pmax):
+    """Calculate one channel's calibration from its format and value range."""
+    dmin, dmax = _signal._digi_bounds(fmt)
+    dmin += 1  # The lowest value represents missing samples.
+
+    if np.isnan(pmin):
+        gain, baseline = 1, 1
+    elif pmin == pmax:
+        if pmin == 0:
+            gain, baseline = 1, 1
+        else:
+            gain, baseline = abs(1 / pmin), 0
+    else:
+        gain = (dmax - dmin) / (pmax - pmin)
+        baseline = dmin - gain * pmin
+        baseline = int(np.ceil(baseline) if pmin > 0 else np.floor(baseline))
+        if dmin != baseline:
+            gain = (dmin - baseline) / pmin
+
+    if baseline > _signal.MAX_I32:
+        gain = (_signal.MAX_I32 - dmin) / abs(pmin)
+        baseline = _signal.MAX_I32
+    elif baseline < _signal.MIN_I32:
+        gain = (dmax - _signal.MIN_I32) / pmax
+        baseline = _signal.MIN_I32
+    return gain, baseline
+
+
+def _write_adc_params(values, formats, expanded):
+    """Calculate calibration from the selected physical arrays and formats."""
+    if expanded:
+        minvals = [float(np.fmin.reduce(channel)) for channel in values]
+        maxvals = [float(np.fmax.reduce(channel)) for channel in values]
+        if any(math.isinf(value) for value in minvals + maxvals):
+            raise ValueError("Signal contains inf. Cannot perform adc.")
+    else:
+        if np.where(np.isinf(values))[0].size:
+            raise ValueError("Signal contains inf. Cannot perform adc.")
+        minvals = np.fmin.reduce(values, axis=0).astype("float64")
+        maxvals = np.fmax.reduce(values, axis=0).astype("float64")
+
+    calibrated = [
+        _write_adc_gain_baseline(fmt, pmin, pmax)
+        for fmt, pmin, pmax in zip(formats, minvals, maxvals, strict=True)
+    ]
+    return [gain for gain, _ in calibrated], [baseline for _, baseline in calibrated]
+
+
 @dataclass(eq=False)
 class _WriteModel(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
     """Capture one selected value form and current fields for a private write.
@@ -5650,6 +5699,9 @@ class _WriteModel(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
         if physical and not self.from_segments:
             physical_checked = self._validate_physical_values_if_ready()
 
+        if physical and derive_features and not self.from_segments:
+            self._prepare_calibration()
+
         if self.from_segments:
             if derive_features:
                 # The modern Record writer defaults the selected header
@@ -5688,6 +5740,20 @@ class _WriteModel(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
                     ],
                 )
         self._write_files(write_dir, archive_path)
+
+    def _prepare_calibration(self) -> None:
+        """Resolve format and calibration before inherited feature setup."""
+        if self.fmt is None:
+            self.check_field(self.field)
+            values = list(self.values) if self.layout == "expanded" else self.values
+            self.fmt = _signal._wfdb_fmt(_signal.est_res(values))
+        if self.adc_gain is None:
+            self.check_field("fmt", "all")
+            self.adc_gain, self.baseline = self.calc_adc_params()
+
+    def calc_adc_params(self):
+        """Calculate calibration directly from this model's selected values."""
+        return _write_adc_params(self.values, self.fmt, self.layout == "expanded")
 
     def _validate_physical_values_if_ready(self) -> bool:
         """Check physical samples before ADC when calibration is complete."""
