@@ -266,6 +266,8 @@ def test_invalid_checksum_declarations_leave_no_files(
     tmp_path, expanded, declaration, error_type, message
 ):
     """The 5.17.0 checksum errors occur before a file is created."""
+    # These awkward error types and messages pin 5.17.0 behavior. If a later
+    # writer deliberately improves them, update this test and the changelog.
     with pytest.raises(error_type) as error:
         _declared_checksum(tmp_path / "copy", expanded, declaration)
     assert str(error.value) == message
