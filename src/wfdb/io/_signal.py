@@ -149,6 +149,29 @@ def _checksums(signal):
     return [int(c) for c in np.sum(signal, axis=0) % CHECKSUM_MODULUS]
 
 
+def _digital_initial_values(values, *, expanded=False):
+    """Return the first digital sample of each channel from explicit arrays."""
+    if expanded:
+        return [channel[0] for channel in values]
+    return list(values[0, :])
+
+
+def _digital_checksums(values, *, expanded=False):
+    """Return per-channel checksums from explicit digital arrays."""
+    if expanded:
+        return [_checksum(channel) for channel in values]
+    return _checksums(values)
+
+
+def _resolved_write_checksums(values, previous, *, expanded=False):
+    """Keep omitted or modulo-equivalent declarations when writing samples."""
+    checksums = _digital_checksums(values, expanded=expanded)
+    for channel, declared in enumerate(previous):
+        if declared is None or (checksums[channel] - declared) % CHECKSUM_MODULUS == 0:
+            checksums[channel] = declared
+    return checksums
+
+
 class SignalMixin:
     """Mixin class with signal methods. Inherited by Record class.
 
@@ -276,7 +299,9 @@ class SignalMixin:
             # signal (if the fields are present)
             if self.n_sig > 0:
                 if "checksum" in write_fields:
-                    realchecksum = self.calc_checksum(expanded)
+                    realchecksum = _digital_checksums(
+                        self.e_d_signal, expanded=expanded
+                    )
                     if self.checksum != realchecksum:
                         print(
                             "The actual checksum of e_d_signal is: ",
@@ -286,9 +311,9 @@ class SignalMixin:
                             "checksum field does not match actual checksum of e_d_signal"
                         )
                 if "init_value" in write_fields:
-                    realinit_value = [
-                        self.e_d_signal[ch][0] for ch in range(self.n_sig)
-                    ]
+                    realinit_value = _digital_initial_values(
+                        self.e_d_signal, expanded=expanded
+                    )
                     if self.init_value != realinit_value:
                         print(
                             "The actual init_value of e_d_signal is: ",
@@ -335,14 +360,14 @@ class SignalMixin:
             # signal (if the fields are present)
             if self.n_sig > 0:
                 if "checksum" in write_fields:
-                    realchecksum = self.calc_checksum()
+                    realchecksum = _digital_checksums(self.d_signal)
                     if self.checksum != realchecksum:
                         print("The actual checksum of d_signal is: ", realchecksum)
                         raise ValueError(
                             "checksum field does not match actual checksum of d_signal"
                         )
                 if "init_value" in write_fields:
-                    realinit_value = list(self.d_signal[0, :])
+                    realinit_value = _digital_initial_values(self.d_signal)
                     if self.init_value != realinit_value:
                         print(
                             "The actual init_value of d_signal is: ",
@@ -495,8 +520,10 @@ class SignalMixin:
             self.check_field("e_d_signal", "all")
             self.sig_len = int(len(self.e_d_signal[0]) / self.samps_per_frame[0])
             self.n_sig = len(self.e_d_signal)
-            self.init_value = [sig[0] for sig in self.e_d_signal]
-            self.checksum = self.calc_checksum(expanded)
+            self.init_value = _digital_initial_values(
+                self.e_d_signal, expanded=expanded
+            )
+            self.checksum = _digital_checksums(self.e_d_signal, expanded=expanded)
         else:
             # adc is performed.
             if do_adc:
@@ -540,8 +567,8 @@ class SignalMixin:
             self.check_field("d_signal")
             self.sig_len = self.d_signal.shape[0]
             self.n_sig = self.d_signal.shape[1]
-            self.init_value = list(self.d_signal[0, :])
-            self.checksum = self.calc_checksum()
+            self.init_value = _digital_initial_values(self.d_signal)
+            self.checksum = _digital_checksums(self.d_signal)
 
     def adc(self, expanded=False, inplace=False):
         """Perform analogue to digital conversion of the physical signal.
@@ -995,11 +1022,8 @@ class SignalMixin:
             The resulting checksum-ed signal.
 
         """
-        if expanded:
-            cs = [_checksum(s) for s in self.e_d_signal]
-        else:
-            cs = _checksums(self.d_signal)
-        return cs
+        values = self.e_d_signal if expanded else self.d_signal
+        return _digital_checksums(values, expanded=expanded)
 
     def wr_dat_files(
         self, expanded=False, write_dir="", wfdb_archive=None, *, signal_snapshot=None

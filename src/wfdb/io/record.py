@@ -5192,8 +5192,8 @@ def _get_wanted_channels(wanted_sig_names, record_sig_names, pad=False):
 # ------------------- /Reading Records -------------------#
 
 
-def _write_prepared_files(writer, expanded, write_dir, wfdb_archive):
-    """Write checked header and signal files from prepared encoder fields."""
+def _legacy_write_prepared_files(writer, expanded, write_dir, wfdb_archive):
+    """Keep the prior checksum path for #866 differential tests."""
     # A layout header with no signal files has only a header to write.
     has_signal_files = writer.n_sig > 0 and (
         writer.file_name is None or any(name != "~" for name in writer.file_name)
@@ -5214,6 +5214,37 @@ def _write_prepared_files(writer, expanded, write_dir, wfdb_archive):
             ):
                 checksums[channel] = previous
         writer.checksum = checksums
+
+    if wfdb_archive is None and has_signal_files and writer.file_name:
+        writer._warn_about_replacing_other_files(write_dir)
+    with archive_for_writing(wfdb_archive, write_dir) as archive:
+        snapshot = writer._write_checked_header(write_dir, expanded, archive)
+        if has_signal_files:
+            writer.wr_dats(
+                expanded=expanded,
+                write_dir=write_dir,
+                wfdb_archive=archive,
+                signal_snapshot=snapshot,
+            )
+
+
+def _write_prepared_files(writer, expanded, write_dir, wfdb_archive):
+    """Write checked header and signal files from prepared encoder fields."""
+    # A layout header with no signal files has only a header to write.
+    has_signal_files = writer.n_sig > 0 and (
+        writer.file_name is None or any(name != "~" for name in writer.file_name)
+    )
+    if has_signal_files and writer.file_name is not None and "~" in writer.file_name:
+        raise ValueError(
+            "Writing a record with both null signals (file name '~') and "
+            "signals with samples is not supported"
+        )
+
+    if writer.checksum is not None and has_signal_files:
+        digital = writer.e_d_signal if expanded else writer.d_signal
+        writer.checksum = _signal._resolved_write_checksums(
+            digital, writer.checksum, expanded=expanded
+        )
 
     if wfdb_archive is None and has_signal_files and writer.file_name:
         writer._warn_about_replacing_other_files(write_dir)
