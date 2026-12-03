@@ -16,6 +16,10 @@ Additional cases pin counter frequency, fractional sampling frequency,
 base counter, comments, formats 32/508/516/524 in both layouts, and equivalent
 or stale declared checksums. Fixed error tests in the same test module cover
 omitted and partial checksums and invalid single- and multi-segment headers.
+The `legacy_*` cases pin the public `Record.wrsamp` path for physical values
+with calculated calibration, expanded digital values, and a byte offset, plus
+the public `MultiRecord.wrsamp` path for a fixed-layout master. They were
+generated with the same 5.17.0 commit as the other cases.
 
 They were generated on this branch, before any source changes, with:
 

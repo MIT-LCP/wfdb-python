@@ -199,6 +199,94 @@ def _archive(path):
     read.write(path.with_suffix(".wfdb"))
 
 
+def _legacy_physical_calibration(path):
+    record = wfdb.Record(
+        record_name=path.name,
+        n_sig=2,
+        fs=125,
+        sig_len=4,
+        sig_name=["I", "II"],
+        units=["mV", "mV"],
+        fmt=["16", "16"],
+        p_signal=np.array([[0.0, 0.2], [0.1, -0.3], [np.nan, 0.0], [0.4, 0.5]]),
+    )
+    record.set_d_features(do_adc=True)
+    record.set_defaults()
+    record.wrsamp(write_dir=str(path.parent))
+
+
+def _legacy_expanded_digital(path):
+    record = wfdb.Record(
+        record_name=path.name,
+        n_sig=2,
+        fs=125,
+        sig_len=3,
+        sig_name=["I", "II"],
+        units=["mV", "mV"],
+        fmt=["16", "212"],
+        adc_gain=[200.0, 100.0],
+        baseline=[0, 0],
+        samps_per_frame=[2, 1],
+        e_d_signal=[
+            np.array([1, 2, 3, 4, 5, 6], dtype=np.int16),
+            np.array([-1, -2, -3], dtype=np.int16),
+        ],
+    )
+    record.set_d_features(expanded=True)
+    record.set_defaults()
+    record.wrsamp(expanded=True, write_dir=str(path.parent))
+
+
+def _legacy_byte_offset(path):
+    record = wfdb.Record(
+        record_name=path.name,
+        n_sig=1,
+        fs=125,
+        sig_len=3,
+        sig_name=["I"],
+        units=["mV"],
+        fmt=["16"],
+        adc_gain=[200.0],
+        baseline=[0],
+        d_signal=np.array([[1], [2], [3]], dtype=np.int16),
+    )
+    record.set_d_features()
+    record.byte_offset = [3]
+    record.set_defaults()
+    record.wrsamp(write_dir=str(path.parent))
+
+
+def _legacy_fixed_master(path):
+    segments = []
+    for index in range(2):
+        segment = wfdb.Record(
+            record_name=f"part{index}",
+            n_sig=1,
+            fs=100,
+            sig_len=3,
+            sig_name=["I"],
+            units=["mV"],
+            fmt=["16"],
+            adc_gain=[200.0],
+            baseline=[0],
+            d_signal=np.array([[index], [index + 1], [index + 2]]),
+        )
+        segment.set_d_features()
+        segment.set_defaults()
+        segments.append(segment)
+    multi = wfdb.MultiRecord(
+        record_name=path.name,
+        n_sig=1,
+        fs=100,
+        sig_len=6,
+        seg_name=[segment.record_name for segment in segments],
+        seg_len=[3, 3],
+        segments=segments,
+        layout="fixed",
+    )
+    multi.wrsamp(write_dir=str(path.parent))
+
+
 CASES = {
     "masked_mixed_formats": _masked_mixed_formats,
     "expanded_mixed_spf": _expanded_mixed_spf,
@@ -210,6 +298,10 @@ CASES = {
     "flattened_multisegment": _flattened_multisegment,
     "variable_master": _variable_master,
     "archive": _archive,
+    "legacy_physical_calibration": _legacy_physical_calibration,
+    "legacy_expanded_digital": _legacy_expanded_digital,
+    "legacy_byte_offset": _legacy_byte_offset,
+    "legacy_fixed_master": _legacy_fixed_master,
 }
 
 for _fmt in ("32", "508", "516", "524"):
