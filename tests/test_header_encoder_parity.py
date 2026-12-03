@@ -1,4 +1,4 @@
-"""Temporary byte comparisons while both header serializers exist."""
+"""Temporary byte comparisons while both writer paths exist."""
 
 import copy
 from datetime import date, time
@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 import wfdb
-from wfdb.io import _header
+from wfdb.io import _header, _signal
 from wfdb.io import record as record_module
 
 HEADERS = tuple(sorted(Path("sample-data").rglob("*.hea")))
@@ -26,6 +26,11 @@ EXPECTED_UNREADABLE = {
     Path("sample-data/multi-segment/s25047/3234460_layout.hea"): ValueError,
 }
 LEGACY_WRITE_PATCHES = (
+    (
+        _signal.SignalMixin,
+        "wr_dat_files",
+        _signal.SignalMixin._legacy_wr_dat_files,
+    ),
     (
         record_module,
         "_write_prepared_files",
@@ -173,6 +178,85 @@ def test_masked_mixed_formats_match_legacy_header_serializer(tmp_path, monkeypat
     outcome, files = _compare_writes(tmp_path, monkeypatch, write)
     assert outcome is None
     assert "copy.hea" in files
+
+
+@pytest.mark.parametrize("fmt", _signal.WRITABLE_FMTS)
+@pytest.mark.parametrize("expanded", [False, True])
+def test_all_dat_formats_match_legacy_write(tmp_path, monkeypatch, fmt, expanded):
+    """Both array layouts produce identical bytes for every writable format."""
+    uniform = np.array([[1, -2], [3, 4], [-5, 6], [7, -8]], dtype=np.int16)
+    values = [uniform[:, 0].repeat(2), uniform[:, 1].repeat(2)] if expanded else uniform
+
+    def write(path):
+        wfdb.write_signals(
+            path,
+            values,
+            fs=125,
+            kind="digital",
+            formats=fmt,
+            channel_names=["I", "II"],
+            units=["mV", "mV"],
+            samples_per_frame=[2, 2] if expanded else None,
+            adc_gain=[200.0, 200.0],
+            baseline=[0, 0],
+            missing="none",
+        )
+
+    outcome, files = _compare_writes(tmp_path, monkeypatch, write)
+    assert outcome is None
+    assert "copy.dat" in files
+
+
+def test_expanded_mixed_formats_and_masks_match_legacy_write(tmp_path, monkeypatch):
+    """Different sample rates and missing markers retain per-file bytes."""
+    values = [
+        np.ma.array([1, 2, 3, 4], mask=[0, 1, 0, 0], dtype=np.int16),
+        np.ma.array([-1, -2], mask=[0, 1], dtype=np.int16),
+    ]
+
+    def write(path):
+        wfdb.write_signals(
+            path,
+            values,
+            fs=125,
+            kind="digital",
+            formats=["16", "212"],
+            channel_names=["I", "II"],
+            units=["mV", "mV"],
+            samples_per_frame=[2, 1],
+            adc_gain=[200.0, 200.0],
+            baseline=[0, 0],
+        )
+
+    outcome, files = _compare_writes(tmp_path, monkeypatch, write)
+    assert outcome is None
+    assert len([name for name in files if name.endswith(".dat")]) == 2
+
+
+def test_dat_byte_offset_matches_legacy_write(tmp_path, monkeypatch):
+    """A direct Record write retains the declared leading bytes."""
+
+    def write(path):
+        record = wfdb.Record(
+            record_name="copy",
+            n_sig=1,
+            fs=125,
+            sig_len=3,
+            sig_name=["I"],
+            units=["mV"],
+            fmt=["16"],
+            adc_gain=[200.0],
+            baseline=[0],
+            d_signal=np.array([[1], [2], [3]], dtype=np.int16),
+        )
+        record.set_d_features()
+        record.byte_offset = [3]
+        record.set_defaults()
+        record.wrsamp(write_dir=str(path.parent))
+
+    outcome, files = _compare_writes(tmp_path, monkeypatch, write)
+    assert outcome is None
+    assert files["copy.dat"].startswith(b"\0\0\0")
 
 
 @pytest.mark.parametrize("expanded", [False, True])
