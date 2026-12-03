@@ -21,3 +21,9 @@ PYTHONPATH=src python tests/test_writer_byte_fixtures.py --generate
 The generator refuses to overwrite existing fixture directories. Keep these
 bytes fixed while changing the encoder; update them only for an intentional,
 reviewed output change.
+
+To add a case later, add its writer function to `test_writer_byte_fixtures.py`,
+then copy that test file into a checkout of `v5.17.0` and generate the case
+there. Copy the resulting fixture directory into the new PR. Do not generate
+reference bytes from a branch containing encoder changes: that would make the
+test compare the new encoder against its own output.
