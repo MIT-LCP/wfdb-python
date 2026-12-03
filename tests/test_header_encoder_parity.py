@@ -1,5 +1,6 @@
 """Temporary byte comparisons while both header serializers exist."""
 
+import copy
 from datetime import date, time
 from pathlib import Path
 
@@ -10,6 +11,37 @@ import wfdb
 from wfdb.io import _header
 
 HEADERS = tuple(sorted(Path("sample-data").rglob("*.hea")))
+EXPECTED_UNREADABLE = {
+    Path("sample-data/1003.hea"): FileNotFoundError,
+    Path("sample-data/multi-segment/p000878/3269321_layout.hea"): ValueError,
+    Path("sample-data/multi-segment/s00001/3248903_layout.hea"): ValueError,
+    Path("sample-data/multi-segment/s00001/3975656_layout.hea"): ValueError,
+    Path("sample-data/multi-segment/s00001/s00001-2896-10-09-01-56n.hea"): ValueError,
+    Path("sample-data/multi-segment/s25047/3234460_0002.hea"): ValueError,
+    Path("sample-data/multi-segment/s25047/3234460_0005.hea"): ValueError,
+    Path("sample-data/multi-segment/s25047/3234460_0007.hea"): ValueError,
+    Path("sample-data/multi-segment/s25047/3234460_0009.hea"): ValueError,
+    Path("sample-data/multi-segment/s25047/3234460_0011.hea"): ValueError,
+    Path("sample-data/multi-segment/s25047/3234460_layout.hea"): ValueError,
+}
+LEGACY_HEADER_PATCHES = (
+    (
+        _header.HeaderMixin,
+        "wr_header_file",
+        _header.HeaderMixin._legacy_wr_header_file,
+    ),
+    (
+        _header.MultiHeaderMixin,
+        "wr_header_file",
+        _header.MultiHeaderMixin._legacy_wr_header_file,
+    ),
+)
+READABLE_MASTER_HEADERS = (
+    "sample-data/multi-segment/041s/041s",
+    "sample-data/multi-segment/fixed1/v102s",
+    "sample-data/multi-segment/s00001/s00001-2896-10-09-01-56",
+    "sample-data/multi-segment/s00001/s00001-2896-10-10-00-31",
+)
 
 
 def _files(root):
@@ -21,7 +53,7 @@ def _files(root):
     }
 
 
-def _compare_writes(tmp_path, monkeypatch, write):
+def _compare_writes(tmp_path, monkeypatch, write, legacy_patches=LEGACY_HEADER_PATCHES):
     """Write through each serializer and compare outcomes and all file bytes."""
     outcomes = []
     for legacy in (True, False):
@@ -29,16 +61,8 @@ def _compare_writes(tmp_path, monkeypatch, write):
         root.mkdir()
         with monkeypatch.context() as patch:
             if legacy:
-                patch.setattr(
-                    _header.HeaderMixin,
-                    "wr_header_file",
-                    _header.HeaderMixin._legacy_wr_header_file,
-                )
-                patch.setattr(
-                    _header.MultiHeaderMixin,
-                    "wr_header_file",
-                    _header.MultiHeaderMixin._legacy_wr_header_file,
-                )
+                for owner, name, implementation in legacy_patches:
+                    patch.setattr(owner, name, implementation)
             try:
                 write(root / "copy")
             except Exception as error:
@@ -65,8 +89,12 @@ def test_sample_record_bytes_match_legacy_header_serializer(
             layout=layout,
             combine_segments=True,
         )
-    except (FileNotFoundError, ValueError, NotImplementedError, IndexError) as error:
-        pytest.skip(f"sample cannot be read in this mode: {type(error).__name__}")
+    except (FileNotFoundError, ValueError) as error:
+        expected = EXPECTED_UNREADABLE.get(header)
+        if expected is None or not isinstance(error, expected):
+            raise
+        pytest.skip(f"known unreadable sample: {type(error).__name__}")
+    assert header not in EXPECTED_UNREADABLE, "update the expected unreadable list"
     if not isinstance(source, wfdb.Record) or source.n_sig == 0:
         pytest.skip("sample has no loaded signal values")
 
@@ -196,3 +224,45 @@ def test_multi_segment_header_matches_legacy_serializer(tmp_path, monkeypatch):
     outcome, files = _compare_writes(tmp_path, monkeypatch, write)
     assert outcome is None
     assert "copy.hea" in files
+
+
+@pytest.mark.parametrize("source_path", READABLE_MASTER_HEADERS)
+def test_unflattened_sample_master_bytes_match(tmp_path, monkeypatch, source_path):
+    """Real master headers, layout segments, and null segments keep their bytes."""
+    source = wfdb.read_record(
+        source_path, kind="digital", layout="uniform", combine_segments=False
+    )
+    assert isinstance(source, wfdb.MultiRecord)
+
+    def write(path):
+        writable = copy.deepcopy(source)
+        writable.record_name = "copy"
+        for segment in writable.segments:
+            if segment is None or segment.file_name is None:
+                continue
+            groups = {
+                name: f"{segment.record_name}_{index}.dat"
+                for index, name in enumerate(dict.fromkeys(segment.file_name))
+                if name != "~"
+            }
+            segment.file_name = [groups.get(name, name) for name in segment.file_name]
+        writable.wrsamp(write_dir=str(path.parent))
+
+    outcome, files = _compare_writes(tmp_path, monkeypatch, write)
+    assert outcome is None
+    assert "copy.hea" in files
+
+
+def test_incomplete_variable_layout_master_header_bytes_match(tmp_path, monkeypatch):
+    """An available master header can be compared without missing segments."""
+    source = wfdb.rdheader("sample-data/multi-segment/p000878/p000878-2137-10-26-16-57")
+    assert isinstance(source, wfdb.MultiRecord)
+
+    def write(path):
+        writable = copy.copy(source)
+        writable.record_name = "copy"
+        writable.wrheader(write_dir=str(path.parent))
+
+    outcome, files = _compare_writes(tmp_path, monkeypatch, write)
+    assert outcome is None
+    assert set(files) == {"copy.hea"}
