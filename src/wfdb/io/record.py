@@ -5198,6 +5198,16 @@ def _write_model_header(writer, expanded, write_dir, archive):
     )
 
 
+def _write_model_dats(writer, snapshot, expanded, write_dir, archive):
+    """Validate and write model digital arrays without SignalMixin methods."""
+    field = "e_d_signal" if expanded else "d_signal"
+    values = vars(writer)
+    digital = values[field]
+    _check_field_value(field, digital, lookup=values.__getitem__)
+    _signal._check_dat_values(snapshot, digital, expanded, writer.sig_len)
+    _signal._write_dat_files(snapshot, digital, expanded, write_dir, archive)
+
+
 def _write_prepared_files(writer, expanded, write_dir, wfdb_archive):
     """Write checked header and signal files from prepared encoder fields."""
     # A layout header with no signal files has only a header to write.
@@ -5224,12 +5234,15 @@ def _write_prepared_files(writer, expanded, write_dir, wfdb_archive):
         else:
             snapshot = writer._write_checked_header(write_dir, expanded, archive)
         if has_signal_files:
-            writer.wr_dats(
-                expanded=expanded,
-                write_dir=write_dir,
-                wfdb_archive=archive,
-                signal_snapshot=snapshot,
-            )
+            if isinstance(writer, _WriteModel):
+                _write_model_dats(writer, snapshot, expanded, write_dir, archive)
+            else:
+                writer.wr_dats(
+                    expanded=expanded,
+                    write_dir=write_dir,
+                    wfdb_archive=archive,
+                    signal_snapshot=snapshot,
+                )
 
 
 def _destination_file_names(file_names, name: str, n_signals: int) -> list[str]:
