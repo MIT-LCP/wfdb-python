@@ -5758,13 +5758,11 @@ class _WriteModel(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
         field = "e_d_signal" if expanded else "d_signal"
         self.check_field(field)
         digital = getattr(self, field)
-        if expanded:
-            self.sig_len = int(len(digital[0]) / self.samps_per_frame[0])
-            self.n_sig = len(digital)
-        else:
-            self.sig_len, self.n_sig = digital.shape
-        self.init_value = _signal._digital_initial_values(digital, expanded=expanded)
-        self.checksum = _signal._digital_checksums(digital, expanded=expanded)
+        self.sig_len, self.n_sig, self.init_value, self.checksum = (
+            _signal._digital_feature_values(
+                digital, self.samps_per_frame, expanded=expanded
+            )
+        )
 
     def _prepare_defaults(self) -> None:
         """Fill the selected header defaults on the model's current fields."""
