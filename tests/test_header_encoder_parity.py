@@ -27,8 +27,18 @@ EXPECTED_UNREADABLE = {
 LEGACY_HEADER_PATCHES = (
     (
         _header.HeaderMixin,
+        "_write_checked_header",
+        _header.HeaderMixin._legacy_write_checked_header,
+    ),
+    (
+        _header.HeaderMixin,
         "wr_header_file",
         _header.HeaderMixin._legacy_wr_header_file,
+    ),
+    (
+        _header.MultiHeaderMixin,
+        "wrheader",
+        _header.MultiHeaderMixin._legacy_wrheader,
     ),
     (
         _header.MultiHeaderMixin,
@@ -267,3 +277,51 @@ def test_incomplete_variable_layout_master_header_bytes_match(tmp_path, monkeypa
     outcome, files = _compare_writes(tmp_path, monkeypatch, write)
     assert outcome is None
     assert set(files) == {"copy.hea"}
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("record_name", "bad name"),
+        ("fs", -1),
+        ("sig_len", -1),
+        ("fmt", ["invalid", "212"]),
+        ("sig_name", [" I", "II"]),
+    ],
+)
+def test_invalid_single_header_errors_match_legacy(tmp_path, monkeypatch, field, value):
+    """Invalid record and signal fields fail identically before writing."""
+
+    def write(path):
+        record = wfdb.rdheader("sample-data/100")
+        record.record_name = "copy"
+        setattr(record, field, value)
+        record.wrheader(write_dir=str(path.parent))
+
+    outcome, files = _compare_writes(tmp_path, monkeypatch, write)
+    assert outcome is not None
+    assert files == {}
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("record_name", "bad name"),
+        ("fs", -1),
+        ("n_seg", -1),
+        ("seg_len", [1]),
+        ("seg_name", ["bad name"]),
+    ],
+)
+def test_invalid_multi_header_errors_match_legacy(tmp_path, monkeypatch, field, value):
+    """Invalid master fields fail identically before writing."""
+
+    def write(path):
+        record = wfdb.rdheader("sample-data/multi-segment/041s/041s")
+        record.record_name = "copy"
+        setattr(record, field, value)
+        record.wrheader(write_dir=str(path.parent))
+
+    outcome, files = _compare_writes(tmp_path, monkeypatch, write)
+    assert outcome is not None
+    assert files == {}

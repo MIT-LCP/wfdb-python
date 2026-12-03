@@ -10,7 +10,7 @@ import shutil
 import tempfile
 import typing
 import warnings
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -648,7 +648,14 @@ class BaseRecord:
             )
         return time_value + self.base_datetime
 
-    def check_field(self, field, required_channels="all", *, signal_snapshot=None):
+    def check_field(
+        self,
+        field,
+        required_channels="all",
+        *,
+        signal_snapshot=None,
+        header_fields: Mapping[str, object] | None = None,
+    ):
         """Check whether a single field is valid in its basic form.
 
         Does not check compatibility with other fields.
@@ -663,6 +670,8 @@ class BaseRecord:
             not lie in this field may be None.
         signal_snapshot : _SignalFieldSnapshot, optional
             Current channel fields to validate during a header write.
+        header_fields : mapping, optional
+            Captured field values to validate during a header write.
 
         Returns
         -------
@@ -675,7 +684,9 @@ class BaseRecord:
         check a specific field.
 
         """
-        item = getattr(self, field)
+        item = (
+            header_fields[field] if header_fields is not None else getattr(self, field)
+        )
         if signal_snapshot is not None and field in _header.SIGNAL_SPECS.index:
             if item is not None and not isinstance(item, list):
                 raise TypeError("Field `%s` must be a list." % field)
@@ -728,27 +739,27 @@ class BaseRecord:
         # Record specification fields
         elif field == "record_name":
             # Allow letters, digits, hyphens, and underscores.
-            if re.fullmatch(r"[-\w]+", self.record_name) is None:
+            if re.fullmatch(r"[-\w]+", item) is None:
                 raise ValueError(
                     "record_name must only comprise of letters, digits, hyphens, and underscores."
                 )
         elif field == "n_seg":
-            if self.n_seg <= 0:
+            if item <= 0:
                 raise ValueError("n_seg must be a positive integer")
         elif field == "n_sig":
-            if self.n_sig <= 0:
+            if item <= 0:
                 raise ValueError("n_sig must be a positive integer")
         elif field == "fs":
-            if self.fs <= 0:
+            if item <= 0:
                 raise ValueError("fs must be a positive number")
         elif field == "counter_freq":
-            if self.counter_freq <= 0:
+            if item <= 0:
                 raise ValueError("counter_freq must be a positive number")
         elif field == "base_counter":
-            if self.base_counter <= 0:
+            if item <= 0:
                 raise ValueError("base_counter must be a positive number")
         elif field == "sig_len":
-            if self.sig_len < 0:
+            if item < 0:
                 raise ValueError("sig_len must be a non-negative integer")
 
         # Signal specification fields
@@ -756,12 +767,16 @@ class BaseRecord:
             file_names = (
                 [channel.file_name for channel in signal_snapshot.channels]
                 if signal_snapshot is not None
-                else self.file_name
+                else (
+                    header_fields["file_name"]
+                    if header_fields is not None
+                    else self.file_name
+                )
             )
             formats = (
                 [channel.fmt for channel in signal_snapshot.channels]
                 if signal_snapshot is not None
-                else self.fmt
+                else (header_fields["fmt"] if header_fields is not None else self.fmt)
             )
             if required_channels == "all":
                 required_channels = range(len(item))
