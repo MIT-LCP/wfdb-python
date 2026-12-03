@@ -1723,37 +1723,7 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
         N/A
 
         """
-        record_name = self.record_name or ""
-
-        def file_exists(file_name):
-            path = _join_path(os.fspath(write_dir), file_name)
-            if is_cloud_path(write_dir):
-                opened = _fsspec_open(path)
-                return opened.fs.exists(opened.path)
-            return os.path.exists(path)
-
-        existing = [
-            file_name
-            for file_name in dict.fromkeys(self.file_name)
-            if file_name and file_name != "~" and file_exists(file_name)
-        ]
-        if not existing:
-            return
-        try:
-            header = rdheader(_join_path(os.fspath(write_dir), record_name))
-            own = set(getattr(header, "file_name", None) or [])
-        except Exception:
-            # No readable header of this record, so no file is its own yet
-            own = set()
-        others = [file_name for file_name in existing if file_name not in own]
-        if others:
-            warnings.warn(
-                f"Writing record {record_name!r} replaces existing signal files "
-                f"{', '.join(others)}, which are named by `file_name`, not "
-                "`record_name`. To write a copy of a record under a new name, "
-                "set `file_name` too.",
-                stacklevel=_caller_stacklevel(),
-            )
+        _warn_about_replacing_other_files(self.record_name, self.file_name, write_dir)
 
     def _arrange_fields(self, channels, sampfrom, smooth_frames):
         """Arrange/edit object fields to reflect user channel and/or signal range input.
@@ -5170,6 +5140,41 @@ def _legacy_write_prepared_files(writer, expanded, write_dir, wfdb_archive):
             )
 
 
+def _warn_about_replacing_other_files(record_name, file_names, write_dir):
+    """Warn when target signal files belong to another record."""
+    record_name = record_name or ""
+
+    def file_exists(file_name):
+        path = _join_path(os.fspath(write_dir), file_name)
+        if is_cloud_path(write_dir):
+            opened = _fsspec_open(path)
+            return opened.fs.exists(opened.path)
+        return os.path.exists(path)
+
+    existing = [
+        file_name
+        for file_name in dict.fromkeys(file_names)
+        if file_name and file_name != "~" and file_exists(file_name)
+    ]
+    if not existing:
+        return
+    try:
+        header = rdheader(_join_path(os.fspath(write_dir), record_name))
+        own = set(getattr(header, "file_name", None) or [])
+    except Exception:
+        # No readable header of this record, so no file is its own yet.
+        own = set()
+    others = [file_name for file_name in existing if file_name not in own]
+    if others:
+        warnings.warn(
+            f"Writing record {record_name!r} replaces existing signal files "
+            f"{', '.join(others)}, which are named by `file_name`, not "
+            "`record_name`. To write a copy of a record under a new name, "
+            "set `file_name` too.",
+            stacklevel=_caller_stacklevel(),
+        )
+
+
 def _write_prepared_files(writer, expanded, write_dir, wfdb_archive):
     """Write checked header and signal files from prepared encoder fields."""
     # A layout header with no signal files has only a header to write.
@@ -5597,8 +5602,9 @@ class _WriteModel(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
     skew: tuple[int | None, ...] | None
     from_segments: bool
 
-    # Keep the legacy overwrite warning until the final encoder cleanup.
-    _warn_about_replacing_other_files = Record._warn_about_replacing_other_files
+    def _warn_about_replacing_other_files(self, write_dir):
+        """Warn from this model's current destination fields."""
+        _warn_about_replacing_other_files(self.record_name, self.file_name, write_dir)
 
     def check_field(
         self,
@@ -5835,7 +5841,15 @@ class _WriteModel(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
         snapshot = _header._capture_write_signal_fields(
             self, _header.SIGNAL_SPECS.index
         )
-        record_fields, signal_fields = self.get_write_fields(snapshot)
+        values = {
+            field: getattr(self, field)
+            for field in _header.RECORD_SPECS.index
+            if field != "n_seg"
+        }
+        values["comments"] = self.comments
+        record_fields, signal_fields = _header._single_segment_write_fields(
+            values, self.n_sig, snapshot, self.check_field
+        )
         for field in record_fields:
             self._apply_default(field)
         for field in signal_fields:
@@ -5847,7 +5861,13 @@ class _WriteModel(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
             field, getattr(self, field, None), self.n_sig, self.fmt, snapshot
         )
         if value is _header._AUTO_FILE_NAME:
-            value = self._auto_signal_file_names(snapshot)
+            value = _header._auto_signal_file_names(
+                self.record_name,
+                self.n_sig,
+                self.fmt,
+                self.samps_per_frame,
+                snapshot,
+            )
         if value is not None:
             setattr(self, field, value)
 
