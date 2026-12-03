@@ -137,6 +137,37 @@ SEGMENT_SPECS = pd.DataFrame(
 # Specifications of all WFDB header fields, except for comments
 FIELD_SPECS = pd.concat((RECORD_SPECS, SIGNAL_SPECS, SEGMENT_SPECS))
 
+_AUTO_FILE_NAME = object()
+
+
+def _single_segment_write_default(field, current, n_sig, formats, snapshot=None):
+    """Resolve one missing header field from explicit values and channel data."""
+    if field in RECORD_SPECS.index:
+        default = RECORD_SPECS.loc[field, "write_default"]
+        return default if current is None else None
+    if field not in SIGNAL_SPECS.index:
+        return None
+
+    present = (
+        current is not None if snapshot is None else field in snapshot.present_fields
+    )
+    if field == "file_name" and not present:
+        return _AUTO_FILE_NAME
+    default = SIGNAL_SPECS.loc[field, "write_default"]
+    if default is None or present:
+        return None
+    if field == "adc_res":
+        if snapshot is not None:
+            formats = (
+                [channel.fmt for channel in snapshot.channels]
+                if "fmt" in snapshot.present_fields
+                else None
+            )
+        if formats is not None:
+            return _signal._fmt_res(formats)
+    count = snapshot.n_channels if snapshot is not None else n_sig
+    return [default] * count
+
 
 @dataclass(frozen=True)
 class _ParsedSignalLine:
@@ -837,56 +868,15 @@ class HeaderMixin(BaseHeaderMixin):
         N/A
 
         """
-        # Record specification fields
-        if field in RECORD_SPECS.index:
-            # Return if no default to set, or if the field is already
-            # present.
-            if (
-                RECORD_SPECS.loc[field, "write_default"] is None
-                or getattr(self, field) is not None
-            ):
-                return
-            setattr(self, field, RECORD_SPECS.loc[field, "write_default"])
-
-        # Signal specification fields
-        # Setting entire list default, not filling in blanks in lists.
-        elif field in SIGNAL_SPECS.index:
-            # Specific dynamic case
-            present = (
-                getattr(self, field) is not None
-                if signal_snapshot is None
-                else field in signal_snapshot.present_fields
-            )
-            if field == "file_name" and not present:
-                self.file_name = self._auto_signal_file_names(signal_snapshot)
-                return
-
-            # Return if no default to set, or if the field is already
-            # present.
-            if SIGNAL_SPECS.loc[field, "write_default"] is None or present:
-                return
-
-            # Set more specific defaults if possible
-            if field == "adc_res":
-                formats = (
-                    self.fmt
-                    if signal_snapshot is None
-                    else (
-                        [channel.fmt for channel in signal_snapshot.channels]
-                        if "fmt" in signal_snapshot.present_fields
-                        else None
-                    )
-                )
-                if formats is not None:
-                    self.adc_res = _signal._fmt_res(formats)
-                    return
-
-            setattr(
-                self,
-                field,
-                [SIGNAL_SPECS.loc[field, "write_default"]]
-                * (signal_snapshot.n_channels if signal_snapshot else self.n_sig),
-            )
+        if field not in RECORD_SPECS.index and field not in SIGNAL_SPECS.index:
+            return
+        value = _single_segment_write_default(
+            field, getattr(self, field, None), self.n_sig, self.fmt, signal_snapshot
+        )
+        if value is _AUTO_FILE_NAME:
+            value = self._auto_signal_file_names(signal_snapshot)
+        if value is not None:
+            setattr(self, field, value)
 
     def check_field_cohesion(
         self, rec_write_fields, sig_write_fields, signal_snapshot=None

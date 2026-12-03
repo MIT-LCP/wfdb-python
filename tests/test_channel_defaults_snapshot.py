@@ -57,6 +57,28 @@ def test_existing_lists_remain_the_mutable_owner():
     assert record.adc_res == [None, 12]
 
 
+def test_direct_set_default_uses_current_channel_fields():
+    """The public single-field setter shares the current default rules."""
+    record = wfdb.Record(record_name="manual", n_sig=2, fmt=["16", "80"])
+
+    record.set_default("file_name")
+    record.set_default("adc_res")
+    record.set_default("adc_zero")
+
+    assert record.file_name == ["manual_1.dat", "manual_2.dat"]
+    assert record.adc_res == [16, 8]
+    assert record.adc_zero == [0, 0]
+
+
+def test_direct_set_default_ignores_multisegment_only_field():
+    """The public setter leaves n_seg absent on a single-segment Record."""
+    record = wfdb.Record(record_name="manual", n_sig=1)
+
+    record.set_default("n_seg")
+
+    assert not hasattr(record, "n_seg")
+
+
 def test_invalid_channel_list_fails_before_defaults_mutate_record():
     """A partial list does not leave a half-defaulted Record."""
     record = wfdb.Record(record_name="manual", n_sig=2, fmt=["16"])

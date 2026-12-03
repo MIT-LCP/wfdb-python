@@ -5774,23 +5774,19 @@ class _WriteModel(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
         )
         record_fields, signal_fields = self.get_write_fields(snapshot)
         for field in record_fields:
-            if field not in _header.RECORD_SPECS.index:
-                continue
-            default = _header.RECORD_SPECS.loc[field, "write_default"]
-            if default is not None and getattr(self, field) is None:
-                setattr(self, field, default)
+            self._apply_default(field)
         for field in signal_fields:
-            if field == "file_name" and field not in snapshot.present_fields:
-                self.file_name = self._auto_signal_file_names(snapshot)
-                continue
-            default = _header.SIGNAL_SPECS.loc[field, "write_default"]
-            if default is None or field in snapshot.present_fields:
-                continue
-            if field == "adc_res" and "fmt" in snapshot.present_fields:
-                formats = [channel.fmt for channel in snapshot.channels]
-                self.adc_res = _signal._fmt_res(formats)
-                continue
-            setattr(self, field, [default] * snapshot.n_channels)
+            self._apply_default(field, snapshot)
+
+    def _apply_default(self, field, snapshot=None) -> None:
+        """Apply a shared default to the model's current field values."""
+        value = _header._single_segment_write_default(
+            field, getattr(self, field, None), self.n_sig, self.fmt, snapshot
+        )
+        if value is _header._AUTO_FILE_NAME:
+            value = self._auto_signal_file_names(snapshot)
+        if value is not None:
+            setattr(self, field, value)
 
     def _prepare_calibration(self) -> None:
         """Resolve format and calibration before inherited feature setup."""
