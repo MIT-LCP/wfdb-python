@@ -6,6 +6,14 @@ import pandas as pd
 import wfdb
 
 
+def _assert_nullable_values(series, values):
+    """Check integer values and missing positions across pandas versions."""
+    expected = pd.Series(values, dtype=series.dtype)
+    pd.testing.assert_series_equal(
+        series.reset_index(drop=True), expected, check_names=False
+    )
+
+
 def _write_mixed_segments(
     tmp_path,
     cases=(("part16", "16", [-2048, -32768, 3]), ("part212", "212", [4, -2048, 6])),
@@ -50,7 +58,7 @@ def test_digital_chunks_preserve_mixed_format_gaps(tmp_path):
     assert [len(chunk) for chunk in chunks] == [4, 2]
     frame = pd.concat(chunks)
     assert str(frame["I"].dtype) == "Int64"
-    assert frame["I"].tolist() == [-2048, pd.NA, 3, 4, pd.NA, 6]
+    _assert_nullable_values(frame["I"], [-2048, pd.NA, 3, 4, pd.NA, 6])
     read = wfdb.read_signals(path, kind="digital", layout="uniform")
     np.testing.assert_array_equal(frame["I"].isna(), read.signals.values.mask[:, 0])
 
@@ -101,7 +109,7 @@ def test_record_to_dataframe_uses_declared_marker():
     frame = record.to_dataframe()
 
     assert str(frame["I"].dtype) == "Int16"
-    assert frame["I"].tolist() == [1, pd.NA, 3]
+    _assert_nullable_values(frame["I"], [1, pd.NA, 3])
 
 
 def test_record_to_dataframe_does_not_guess_marker_without_format():
@@ -137,9 +145,9 @@ def test_record_to_dataframe_respects_attached_mask():
 
     frame = record.to_dataframe()
 
-    assert frame["I"].tolist() == [-32768, pd.NA, 3]
+    _assert_nullable_values(frame["I"], [-32768, pd.NA, 3])
     record.d_signal[1, 0] = 7
-    assert record.to_dataframe()["I"].tolist() == [-32768, 7, 3]
+    _assert_nullable_values(record.to_dataframe()["I"], [-32768, 7, 3])
 
 
 def test_expanded_digital_dataframe_keeps_channel_masks_and_names():
@@ -160,5 +168,5 @@ def test_expanded_digital_dataframe_keeps_channel_masks_and_names():
     frame = record.to_dataframe()
 
     assert list(frame.columns) == ["ECG", "ECG"]
-    assert frame.iloc[:, 0].tolist() == [1, pd.NA, 3]
-    assert frame.iloc[:, 1].tolist() == [4, pd.NA, 6]
+    _assert_nullable_values(frame.iloc[:, 0], [1, pd.NA, 3])
+    _assert_nullable_values(frame.iloc[:, 1], [4, pd.NA, 6])

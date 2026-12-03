@@ -1937,8 +1937,10 @@ def _digital_dataframe(
             mask = np.ma.nomask if marker is None else data == marker
         kind = "UInt" if data.dtype.kind == "u" else "Int"
         dtype = f"{kind}{data.dtype.itemsize * 8}"
-        masked = np.ma.array(data, mask=mask, copy=False)
-        arrays[channel] = pd.array(masked, dtype=dtype)
+        nullable = pd.array(data, dtype=dtype)
+        if np.any(mask):
+            nullable[mask] = pd.NA
+        arrays[channel] = nullable
 
     frame = pd.DataFrame(arrays, index=index)
     frame.columns = names

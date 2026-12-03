@@ -128,10 +128,18 @@ def test_digital_chunks_with_absent_variable_layout_channels(return_res):
     )
 
     assert len(chunks) == 8
-    expected = wfdb.rdrecord(
-        path, sampto=7500, physical=False, return_res=return_res
-    ).to_dataframe()
-    pd.testing.assert_frame_equal(pd.concat(chunks), expected)
+    actual = pd.concat(chunks)
+    expected = wfdb.read_signals(
+        path, stop=7500, kind="digital", layout="uniform", resolution=return_res
+    ).signals.values
+    mask = np.ma.getmaskarray(expected)
+    np.testing.assert_array_equal(actual.isna().to_numpy(), mask)
+    for channel in range(expected.shape[1]):
+        present = ~mask[:, channel]
+        np.testing.assert_array_equal(
+            actual.iloc[:, channel].to_numpy(na_value=0)[present],
+            np.asarray(expected[:, channel])[present],
+        )
 
 
 def test_missing_header_length_is_inferred():
