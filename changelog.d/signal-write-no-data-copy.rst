@@ -1,4 +1,4 @@
-**Avoid copying loaded values when writing SignalRead**
-  ``SignalRead.write()`` now prepares the selected record without copying its
-  loaded signal arrays. Encoding still creates converted values when needed;
-  the read result and its arrays remain unchanged.
+**Make SignalRead.write slightly faster**
+  ``SignalRead.write()`` no longer copies the loaded signal arrays before
+  writing. Encoding still creates converted values when needed; the read
+  result and written output remain unchanged.
