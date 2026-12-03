@@ -1694,74 +1694,7 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
 
     def _prepare_flattened_write(self, expanded):
         """Complete write metadata for a record flattened from a MultiRecord."""
-        if self.units is None:
-            raise ValueError(
-                "Flattened record has inconsistent units; set units before writing"
-            )
-        self.units = [unit if unit is not None else "NU" for unit in self.units]
-
-        formats_complete = self.fmt is not None and all(
-            fmt is not None for fmt in self.fmt
-        )
-        formats_share_files = False
-        if formats_complete and self.file_name is not None:
-            formats_by_file = {}
-            for name, fmt in zip(self.file_name, self.fmt):
-                if name in formats_by_file and formats_by_file[name] != fmt:
-                    formats_share_files = True
-                    break
-                formats_by_file[name] = fmt
-        complete_gain = self.adc_gain is not None and all(
-            gain is not None for gain in self.adc_gain
-        )
-        complete_baseline = self.baseline is not None and all(
-            value is not None for value in self.baseline
-        )
-
-        digital = self.e_d_signal if expanded else self.d_signal
-        physical = self.e_p_signal if expanded else self.p_signal
-        if digital is None:
-            if physical is None:
-                raise ValueError("No signal values are available for this layout")
-            if not (
-                formats_complete
-                and not formats_share_files
-                and complete_gain
-                and complete_baseline
-            ):
-                self.fmt = ["32"] * self.n_sig
-                self.adc_gain, self.baseline = self.calc_adc_params()
-            return
-
-        if not formats_complete or formats_share_files:
-            old_formats = self.fmt or [None] * self.n_sig
-            new_nan = _signal._digi_nan("32")
-            signals = self.e_d_signal if expanded else self.d_signal.T
-            recoded = []
-            for signal, fmt in zip(signals, old_formats):
-                old_nan = (
-                    _signal._digi_nan(fmt)
-                    if fmt is not None
-                    else np.iinfo(signal.dtype).min
-                )
-                signal = signal.astype("int64", copy=True)
-                if old_nan is not None:
-                    signal[signal == old_nan] = new_nan
-                recoded.append(signal)
-            if expanded:
-                self.e_d_signal = recoded
-            else:
-                self.d_signal = np.column_stack(recoded)
-            self.fmt = ["32"] * self.n_sig
-
-        self.adc_gain = [
-            gain if gain is not None else 1.0
-            for gain in (self.adc_gain or [None] * self.n_sig)
-        ]
-        self.baseline = [
-            value if value is not None else 0
-            for value in (self.baseline or [None] * self.n_sig)
-        ]
+        _apply_flattened_write_fields(self, expanded)
 
     def _warn_about_replacing_other_files(self, write_dir):
         """Warn if writing would replace signal files of another record.
@@ -5538,6 +5471,107 @@ def _write_adc_params(values, formats, expanded):
     return [gain for gain, _ in calibrated], [baseline for _, baseline in calibrated]
 
 
+class _FlattenedWriteFields(typing.NamedTuple):
+    """Values and metadata selected for one flattened record write."""
+
+    units: list[str]
+    formats: Sequence[str | None] | None
+    gains: Sequence[float | None] | None
+    baselines: Sequence[int | None] | None
+    digital: np.ndarray | Sequence[np.ndarray] | None
+    needs_calibration: bool
+
+
+def _flattened_write_fields(
+    *, n_sig, units, formats, file_names, gains, baselines, digital, physical, expanded
+):
+    """Choose flattened write fields from explicit metadata and signal arrays."""
+    if units is None:
+        raise ValueError(
+            "Flattened record has inconsistent units; set units before writing"
+        )
+    units = [unit if unit is not None else "NU" for unit in units]
+
+    formats_complete = formats is not None and all(fmt is not None for fmt in formats)
+    formats_share_files = False
+    if formats_complete and file_names is not None:
+        formats_by_file = {}
+        for name, fmt in zip(file_names, formats):
+            if name in formats_by_file and formats_by_file[name] != fmt:
+                formats_share_files = True
+                break
+            formats_by_file[name] = fmt
+    complete_gain = gains is not None and all(gain is not None for gain in gains)
+    complete_baseline = baselines is not None and all(
+        value is not None for value in baselines
+    )
+
+    if digital is None:
+        if physical is None:
+            raise ValueError("No signal values are available for this layout")
+        if not (
+            formats_complete
+            and not formats_share_files
+            and complete_gain
+            and complete_baseline
+        ):
+            return _FlattenedWriteFields(
+                units, ["32"] * n_sig, gains, baselines, None, True
+            )
+        return _FlattenedWriteFields(units, formats, gains, baselines, None, False)
+
+    if not formats_complete or formats_share_files:
+        old_formats = formats or [None] * n_sig
+        new_nan = _signal._digi_nan("32")
+        signals = digital if expanded else digital.T
+        recoded = []
+        for signal, fmt in zip(signals, old_formats):
+            old_nan = (
+                _signal._digi_nan(fmt)
+                if fmt is not None
+                else np.iinfo(signal.dtype).min
+            )
+            signal = signal.astype("int64", copy=True)
+            if old_nan is not None:
+                signal[signal == old_nan] = new_nan
+            recoded.append(signal)
+        digital = recoded if expanded else np.column_stack(recoded)
+        formats = ["32"] * n_sig
+
+    gains = [gain if gain is not None else 1.0 for gain in (gains or [None] * n_sig)]
+    baselines = [
+        value if value is not None else 0 for value in (baselines or [None] * n_sig)
+    ]
+    return _FlattenedWriteFields(units, formats, gains, baselines, digital, False)
+
+
+def _apply_flattened_write_fields(writer, expanded):
+    """Apply explicit flattened fields to either writable representation."""
+    fields = _flattened_write_fields(
+        n_sig=writer.n_sig,
+        units=writer.units,
+        formats=writer.fmt,
+        file_names=writer.file_name,
+        gains=writer.adc_gain,
+        baselines=writer.baseline,
+        digital=writer.e_d_signal if expanded else writer.d_signal,
+        physical=writer.e_p_signal if expanded else writer.p_signal,
+        expanded=expanded,
+    )
+    writer.units = fields.units
+    writer.fmt = fields.formats
+    if fields.needs_calibration:
+        writer.adc_gain, writer.baseline = writer.calc_adc_params()
+        return
+    writer.adc_gain = fields.gains
+    writer.baseline = fields.baselines
+    if fields.digital is not None:
+        if expanded:
+            writer.e_d_signal = fields.digital
+        else:
+            writer.d_signal = fields.digital
+
+
 @dataclass(eq=False)
 class _WriteModel(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
     """Capture one selected value form and current fields for a private write.
@@ -5558,7 +5592,6 @@ class _WriteModel(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
     # Keep the existing validation behavior until the final encoder cleanup.
     check_field = Record.check_field
     _warn_about_replacing_other_files = Record._warn_about_replacing_other_files
-    _prepare_flattened_write = Record._prepare_flattened_write
 
     def __post_init__(self) -> None:
         """Initialize the encoder fields from the model's channel snapshot."""
@@ -5707,7 +5740,7 @@ class _WriteModel(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
                 # The modern Record writer defaults the selected header
                 # before adapting flattened segments to their target format.
                 self._prepare_defaults()
-            self._prepare_flattened_write(expanded)
+            _apply_flattened_write_fields(self, expanded)
             digital = self.e_d_signal if expanded else self.d_signal
             if digital is None:
                 physical_checked = self._validate_physical_values_if_ready()
