@@ -95,78 +95,10 @@ def test_variable_layout_chunks_match_masked_signal_read():
         )
 
 
-def test_record_to_dataframe_uses_declared_marker():
-    """A plain digital Record maps its format's marker to pd.NA."""
-    record = wfdb.Record(
-        n_sig=1,
-        fs=100,
-        sig_len=3,
-        sig_name=["I"],
-        fmt=["16"],
-        d_signal=np.array([[1], [-32768], [3]], dtype="int16"),
-    )
+def test_record_to_dataframe_retains_legacy_digital_dtype():
+    """The new iterator does not change Record.to_dataframe's return type."""
+    record = wfdb.rdrecord("sample-data/100", physical=False, sampto=3)
 
     frame = record.to_dataframe()
 
-    assert str(frame["I"].dtype) == "Int16"
-    _assert_nullable_values(frame["I"], [1, pd.NA, 3])
-
-
-def test_record_to_dataframe_does_not_guess_marker_without_format():
-    """A manually constructed Record with no format keeps valid integers."""
-    record = wfdb.Record(
-        n_sig=1,
-        fs=100,
-        sig_len=2,
-        sig_name=["I"],
-        d_signal=np.array([[0], [1]], dtype="uint8"),
-    )
-
-    frame = record.to_dataframe()
-
-    assert str(frame["I"].dtype) == "UInt8"
-    assert frame["I"].tolist() == [0, 1]
-
-
-def test_record_to_dataframe_respects_attached_mask():
-    """An attached mask overrides the header marker when values were edited."""
-    record = wfdb.Record(
-        n_sig=1,
-        fs=100,
-        sig_len=3,
-        sig_name=["I"],
-        fmt=["16"],
-        d_signal=np.ma.array(
-            [[-32768], [-2048], [3]],
-            mask=[[False], [True], [False]],
-            dtype="int16",
-        ),
-    )
-
-    frame = record.to_dataframe()
-
-    _assert_nullable_values(frame["I"], [-32768, pd.NA, 3])
-    record.d_signal[1, 0] = 7
-    _assert_nullable_values(record.to_dataframe()["I"], [-32768, 7, 3])
-
-
-def test_expanded_digital_dataframe_keeps_channel_masks_and_names():
-    """Expanded equal-length channels keep masks and duplicate names."""
-    record = wfdb.Record(
-        n_sig=2,
-        fs=100,
-        sig_len=3,
-        sig_name=["ECG", "ECG"],
-        fmt=["16", "212"],
-        samps_per_frame=[1, 1],
-        e_d_signal=[
-            np.ma.array([1, -32768, 3], mask=[False, True, False]),
-            np.ma.array([4, -2048, 6], mask=[False, True, False]),
-        ],
-    )
-
-    frame = record.to_dataframe()
-
-    assert list(frame.columns) == ["ECG", "ECG"]
-    _assert_nullable_values(frame.iloc[:, 0], [1, pd.NA, 3])
-    _assert_nullable_values(frame.iloc[:, 1], [4, pd.NA, 6])
+    assert all(dtype == np.dtype("int64") for dtype in frame.dtypes)

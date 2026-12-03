@@ -49,7 +49,9 @@ def test_range_and_channel_selection():
     )
 
     expected = wfdb.rdrecord(path, sampto=17, physical=False).to_dataframe()
-    pd.testing.assert_frame_equal(pd.concat(chunks), expected.iloc[3:17][["V5"]])
+    pd.testing.assert_frame_equal(
+        pd.concat(chunks), expected.iloc[3:17][["V5"]].astype("Int64")
+    )
 
 
 def test_uniform_table_averages_multi_frequency_channels():
@@ -72,7 +74,7 @@ def test_chunked_skew_selection_matches_read_record(alignment):
     expected = wfdb.read_record(
         path, layout="uniform", stop=20, **options
     ).to_dataframe()
-    pd.testing.assert_frame_equal(pd.concat(chunks), expected)
+    pd.testing.assert_frame_equal(pd.concat(chunks), expected.astype("Int64"))
 
 
 def test_header_filename_and_modern_channel_policy():

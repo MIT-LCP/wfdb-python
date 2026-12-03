@@ -381,15 +381,6 @@ The arrays are independent: editing one does not update the other.
 must have equal lengths to form a DataFrame. A record with different samples
 per frame across channels, such as ``mixedsignals``, cannot form a DataFrame
 from its expanded arrays.
-Digital columns use pandas nullable integer dtypes and show missing samples
-as ``pd.NA``. ``Record.to_dataframe()`` uses an attached mask when present;
-otherwise it uses each channel's current format marker. A flattened mutable
-``Record`` does not retain enough information to identify every gap if its
-source segments had different formats. Use ``iter_dataframes`` for a
-segment-aware digital table.
-When a flattened channel has no known format, ``Record.to_dataframe()``
-uses the integer dtype's minimum as its missing marker. A manually built
-``Record`` without a format keeps all unmasked integers as valid values.
 
 ``wrsamp(expanded=False)`` writes ``d_signal`` when present, otherwise it
 converts ``p_signal`` for writing. ``wrsamp(expanded=True)`` similarly uses
@@ -748,6 +739,8 @@ multiple samples per frame. It accepts ``start``, ``stop``, ``kind``,
 With ``kind="digital"``, columns use pandas nullable integers and gaps appear
 as ``pd.NA``. The iterator identifies them using each source segment's format,
 including when a chunk crosses a segment boundary.
+``Record.to_dataframe()`` retains its existing integer columns and marker
+values for digital records.
 Use ``read_signals(..., layout="expanded")`` if every sample is needed.
 For code using the previous chunked-reader signature, replace ``sampfrom``
 and ``sampto`` with ``start`` and ``stop``, ``physical=False`` with

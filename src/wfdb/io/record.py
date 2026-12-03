@@ -1858,14 +1858,6 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
         When several arrays are present, the first available of ``p_signal``,
         ``d_signal``, ``e_p_signal``, and ``e_d_signal`` is used. Expanded
         arrays can form a DataFrame only when all channels have equal lengths.
-        Digital columns use pandas nullable integers, with ``pd.NA`` from an
-        attached mask when present, or from each channel's current format
-        marker otherwise.
-        For a flattened channel with no known format, the integer dtype's
-        minimum is treated as the missing marker.
-        A flattened record whose segments used different formats cannot
-        recover every source marker from its current format list; use
-        ``iter_dataframes`` for a segment-aware digital table.
 
         Returns
         -------
@@ -1881,39 +1873,20 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
         if self.p_signal is not None:
             data = self.p_signal
         elif self.d_signal is not None:
-            return _digital_dataframe(
-                self.d_signal,
-                index,
-                self.sig_name,
-                self.fmt,
-                unknown_marker=self.source_segments is not None,
-            )
+            data = self.d_signal
         elif self.e_p_signal is not None:
             data = np.array(self.e_p_signal).T
         elif self.e_d_signal is not None:
-            return _digital_dataframe(
-                self.e_d_signal,
-                index,
-                self.sig_name,
-                self.fmt,
-                unknown_marker=self.source_segments is not None,
-            )
+            data = np.array(self.e_d_signal).T
         else:
             raise ValueError("No signal in record.")
 
         return pd.DataFrame(data=data, index=index, columns=self.sig_name)
 
 
-def _digital_dataframe(
-    values, index, names, formats, missing_mask=None, unknown_marker=False
-):
+def _digital_dataframe(values, index, names, missing_mask):
     """Represent digital samples as nullable integer DataFrame columns."""
-    expanded = isinstance(values, (list, tuple))
-    columns = (
-        values
-        if expanded
-        else [values[:, channel] for channel in range(values.shape[1])]
-    )
+    columns = [values[:, channel] for channel in range(values.shape[1])]
     if len(columns) != len(names):
         raise ValueError("Signal values and names must have the same channel count")
     if any(len(column) != len(index) for column in columns):
@@ -1924,23 +1897,13 @@ def _digital_dataframe(
         data = np.asarray(column)
         if missing_mask is np.ma.nomask:
             mask = np.ma.nomask
-        elif missing_mask is not None:
-            mask = missing_mask[channel] if expanded else missing_mask[:, channel]
-        elif isinstance(column, np.ma.MaskedArray):
-            mask = column.mask
         else:
-            fmt = None if formats is None else formats[channel]
-            if fmt is None:
-                marker = np.iinfo(data.dtype).min if unknown_marker else None
-            else:
-                marker = _signal._digi_nan(fmt)
-            mask = np.ma.nomask if marker is None else data == marker
+            mask = missing_mask[:, channel]
         kind = "UInt" if data.dtype.kind == "u" else "Int"
-        dtype = f"{kind}{data.dtype.itemsize * 8}"
-        nullable = pd.array(data, dtype=dtype)
-        if np.any(mask):
-            nullable[mask] = pd.NA
-        arrays[channel] = nullable
+        dtype = pd.api.types.pandas_dtype(f"{kind}{data.dtype.itemsize * 8}")
+        arrays[channel] = dtype.construct_array_type()(
+            data.copy(), np.broadcast_to(mask, data.shape).copy()
+        )
 
     frame = pd.DataFrame(arrays, index=index)
     frame.columns = names
@@ -4547,9 +4510,7 @@ def iter_dataframes(
             frame = (
                 record.to_dataframe()
                 if physical
-                else _digital_dataframe(
-                    record.d_signal, index, record.sig_name, record.fmt, mask
-                )
+                else _digital_dataframe(record.d_signal, index, record.sig_name, mask)
             )
             del record
             del loaded, mask

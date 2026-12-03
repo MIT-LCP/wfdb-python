@@ -319,12 +319,15 @@ def test_digital_iterator_marks_missing_requested_channels(
     assert f"{uri.rsplit('/', 1)[0]}/3269321_0002.hea" not in opened_headers
 
     actual = pd.concat([first, *chunks])
-    expected = wfdb.rdrecord(
-        f"sample-data/multi-segment/p000878/{name}",
-        sampto=7500,
-        physical=False,
-        **selection,
-    ).to_dataframe()
+    expected = pd.concat(
+        wfdb.iter_dataframes(
+            f"sample-data/multi-segment/p000878/{name}",
+            1000,
+            stop=7500,
+            kind="digital",
+            **selection,
+        )
+    )
     pd.testing.assert_frame_equal(actual, expected)
     remote_headers = [path for path in opened_headers if path.startswith("memory://")]
     assert len(remote_headers) == len(set(remote_headers)) == 4
