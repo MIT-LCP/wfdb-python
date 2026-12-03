@@ -4,6 +4,8 @@ import copy
 import sys
 import tempfile
 import zipfile
+from datetime import date, time
+from functools import partial
 from pathlib import Path
 
 import numpy as np
@@ -78,6 +80,73 @@ def _record_inferred_format(path):
     wfdb.write_record(path, record)
 
 
+def _record_line_details(path):
+    record = wfdb.Record(
+        record_name="source",
+        n_sig=1,
+        fs=128.5,
+        counter_freq=250.25,
+        base_counter=12,
+        sig_len=3,
+        base_time=time(8, 26, 4, 120000),
+        base_date=date(2020, 2, 3),
+        comments=["record comment"],
+        sig_name=["I"],
+        units=["mV"],
+        fmt=["16"],
+        adc_gain=[200.0],
+        baseline=[0],
+        d_signal=np.array([[1], [2], [3]], dtype=np.int16),
+    )
+    wfdb.write_record(path, record)
+
+
+def _remaining_format(path, fmt, expanded):
+    uniform = np.array([[1], [-2], [3], [4]], dtype=np.int16)
+    values = [uniform[:, 0].repeat(2)] if expanded else uniform
+    wfdb.write_signals(
+        path,
+        values,
+        fs=125,
+        kind="digital",
+        formats=fmt,
+        channel_names=["I"],
+        units=["mV"],
+        samples_per_frame=[2] if expanded else None,
+        adc_gain=[200.0],
+        baseline=[0],
+        missing="none",
+    )
+
+
+def _declared_checksum(path, expanded, declaration):
+    uniform = np.array([[1, -2], [3, 4], [-5, 6]], dtype=np.int16)
+    record = wfdb.Record(
+        record_name="copy",
+        n_sig=2,
+        fs=125,
+        sig_len=3,
+        sig_name=["I", "II"],
+        units=["mV", "mV"],
+        fmt=["16", "16"],
+        adc_gain=[200.0, 200.0],
+        baseline=[0, 0],
+        samps_per_frame=[1, 1],
+        e_d_signal=[uniform[:, 0].copy(), uniform[:, 1].copy()] if expanded else None,
+        d_signal=None if expanded else uniform.copy(),
+    )
+    record.set_d_features(expanded=expanded)
+    calculated = record.checksum
+    record.checksum = {
+        "omitted": None,
+        "partial": [None, calculated[1]],
+        "equivalent": [calculated[0] + 65536, calculated[1] - 65536],
+        "stale": [calculated[0] + 1, calculated[1] - 1],
+    }[declaration]
+    record.set_defaults()
+    record.wrsamp(expanded=expanded, write_dir=str(path.parent))
+
+
 def _raw_skew(path):
     record = wfdb.Record(
         record_name="source",
@@ -135,12 +204,24 @@ CASES = {
     "expanded_mixed_spf": _expanded_mixed_spf,
     "calculated_calibration": _calculated_calibration,
     "record_inferred_format": _record_inferred_format,
+    "record_line_details": _record_line_details,
     "raw_skew": _raw_skew,
     "aligned_skew": _aligned_skew,
     "flattened_multisegment": _flattened_multisegment,
     "variable_master": _variable_master,
     "archive": _archive,
 }
+
+for _fmt in ("32", "508", "516", "524"):
+    for _expanded in (False, True):
+        CASES[f"format_{_fmt}_{'expanded' if _expanded else 'uniform'}"] = partial(
+            _remaining_format, fmt=_fmt, expanded=_expanded
+        )
+for _expanded in (False, True):
+    for _declaration in ("equivalent", "stale"):
+        CASES[f"checksum_{_declaration}_{'expanded' if _expanded else 'uniform'}"] = (
+            partial(_declared_checksum, expanded=_expanded, declaration=_declaration)
+        )
 
 
 def _written_bytes(path, *, archive):
@@ -166,6 +247,104 @@ def test_writer_output_matches_5_17_0_bytes(tmp_path, case):
     assert actual.keys() == expected.keys()
     for name in expected:
         assert actual[name] == expected[name], f"{case}: {name} differs from 5.17.0"
+
+
+@pytest.mark.parametrize("expanded", [False, True], ids=["uniform", "expanded"])
+@pytest.mark.parametrize(
+    ("declaration", "error_type", "message"),
+    [
+        ("omitted", Exception, "Missing field required: checksum"),
+        (
+            "partial",
+            TypeError,
+            "('Channel 0 of field `checksum` must be one of the following "
+            "types:', (<class 'int'>, <class 'numpy.integer'>))",
+        ),
+    ],
+)
+def test_invalid_checksum_declarations_leave_no_files(
+    tmp_path, expanded, declaration, error_type, message
+):
+    """The 5.17.0 checksum errors occur before a file is created."""
+    with pytest.raises(error_type) as error:
+        _declared_checksum(tmp_path / "copy", expanded, declaration)
+    assert str(error.value) == message
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    ("source", "field", "value", "message"),
+    [
+        (
+            "sample-data/100",
+            "record_name",
+            "bad name",
+            "record_name must only comprise of letters, digits, hyphens, "
+            "and underscores.",
+        ),
+        ("sample-data/100", "fs", -1, "fs must be a positive number"),
+        (
+            "sample-data/100",
+            "sig_len",
+            -1,
+            "sig_len must be a non-negative integer",
+        ),
+        (
+            "sample-data/100",
+            "fmt",
+            ["invalid", "212"],
+            "('File formats must be valid WFDB dat formats:', "
+            "['8', '16', '32', '61', '80', '160', '212', '310', '311', "
+            "'24', '508', '516', '524'])",
+        ),
+        (
+            "sample-data/100",
+            "sig_name",
+            [" I", "II"],
+            "sig_name strings may not begin or end with whitespace.",
+        ),
+        (
+            "sample-data/multi-segment/041s/041s",
+            "record_name",
+            "bad name",
+            "record_name must only comprise of letters, digits, hyphens, "
+            "and underscores.",
+        ),
+        (
+            "sample-data/multi-segment/041s/041s",
+            "fs",
+            -1,
+            "fs must be a positive number",
+        ),
+        (
+            "sample-data/multi-segment/041s/041s",
+            "n_seg",
+            -1,
+            "n_seg must be a positive integer",
+        ),
+        (
+            "sample-data/multi-segment/041s/041s",
+            "seg_len",
+            [1],
+            "The length of field: seg_len does not match field n_seg.",
+        ),
+        (
+            "sample-data/multi-segment/041s/041s",
+            "seg_name",
+            ["bad name"],
+            "The length of field: seg_name does not match field n_seg.",
+        ),
+    ],
+)
+def test_invalid_header_errors_match_5_17_0(tmp_path, source, field, value, message):
+    """Invalid header fields retain their 5.17.0 error and leave no files."""
+    record = wfdb.rdheader(source)
+    record.record_name = "copy"
+    setattr(record, field, value)
+    with pytest.raises(ValueError) as error:
+        record.wrheader(write_dir=str(tmp_path))
+    assert str(error.value) == message
+    assert list(tmp_path.iterdir()) == []
 
 
 def _generate_fixtures(cases):
