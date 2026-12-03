@@ -2441,6 +2441,44 @@ def _np_dtype(bit_res, discrete):
         return "float" + str(max(np_res, 16))
 
 
+def _check_dat_values(signal_snapshot, values, expanded, sig_len):
+    """Check digital shapes and format bounds from explicit values."""
+    n_sig = signal_snapshot.n_channels
+    if expanded:
+        spf = [channel.samps_per_frame or 1 for channel in signal_snapshot.channels]
+        if n_sig != len(values):
+            raise ValueError("n_sig does not match the length of e_d_signal")
+        for ch in range(n_sig):
+            if len(values[ch]) != spf[ch] * sig_len:
+                raise ValueError(
+                    f"Length of channel {ch} does not match "
+                    f"samps_per_frame[{ch}]*sig_len"
+                )
+    elif (sig_len, n_sig) != values.shape:
+        print("sig_len: ", sig_len)
+        print("n_sig: ", n_sig)
+        print("d_signal.shape: ", values.shape)
+        raise ValueError("sig_len and n_sig do not match shape of d_signal")
+
+    for ch, channel in enumerate(signal_snapshot.channels):
+        fmt = channel.fmt
+        dmin, dmax = _digi_bounds(fmt)
+        samples = values[ch] if expanded else values[:, ch]
+        chmin = np.min(samples)
+        chmax = np.max(samples)
+        if chmin < dmin or chmax > dmax:
+            raise IndexError(
+                "Channel "
+                + str(ch)
+                + " contain values outside allowed range ["
+                + str(dmin)
+                + ", "
+                + str(dmax)
+                + "] for fmt "
+                + str(fmt)
+            )
+
+
 def _write_dat_files(signal_snapshot, values, expanded, write_dir, wfdb_archive):
     """Write grouped dat files from explicit channel fields and digital arrays."""
     storage = signal_snapshot.storage
