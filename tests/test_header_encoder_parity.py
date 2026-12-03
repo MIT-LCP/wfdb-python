@@ -26,6 +26,8 @@ EXPECTED_UNREADABLE = {
     Path("sample-data/multi-segment/s25047/3234460_layout.hea"): ValueError,
 }
 LEGACY_WRITE_PATCHES = (
+    (wfdb, "write_record", record_module._legacy_write_record),
+    (record_module, "write_record", record_module._legacy_write_record),
     (
         _signal.SignalMixin,
         "wr_dat_files",
@@ -337,6 +339,61 @@ def test_full_flattened_multi_segment_bytes_match(tmp_path, monkeypatch, kind, l
     outcome, files = _compare_writes(tmp_path, monkeypatch, write)
     assert outcome is None
     assert "copy.hea" in files
+
+
+@pytest.mark.parametrize("kind", ["physical", "digital"])
+@pytest.mark.parametrize("layout", ["uniform", "expanded"])
+def test_selected_skewed_record_bytes_match_legacy_write(
+    tmp_path, monkeypatch, kind, layout
+):
+    """Selected, aligned skewed values keep their exact written bytes."""
+    source = wfdb.read_record(
+        "sample-data/100skew",
+        stop=20,
+        channels=[1, 0],
+        kind=kind,
+        layout=layout,
+    )
+
+    def write(path):
+        wfdb.write_record(path, source, signal_alignment="aligned")
+
+    outcome, files = _compare_writes(tmp_path, monkeypatch, write)
+    assert outcome is None
+    assert "copy.hea" in files
+
+
+def test_short_raw_skew_write_error_matches_legacy(tmp_path, monkeypatch):
+    """An incomplete raw read fails before either path creates a file."""
+    source = wfdb.read_record(
+        "sample-data/100skew",
+        stop=20,
+        kind="digital",
+        layout="uniform",
+        signal_alignment="raw",
+    )
+
+    def write(path):
+        wfdb.write_record(path, source, signal_alignment="raw")
+
+    outcome, files = _compare_writes(tmp_path, monkeypatch, write)
+    assert outcome is not None
+    assert files == {}
+
+
+def test_write_record_does_not_create_a_record_adapter(tmp_path, monkeypatch):
+    """The modern writer converts to private model state at the boundary."""
+    source = wfdb.read_record(
+        "sample-data/100", stop=8, kind="digital", layout="uniform"
+    )
+
+    def fail_if_called(*args, **kwargs):
+        raise AssertionError("legacy Record write adapter was called")
+
+    monkeypatch.setattr(record_module, "_prepare_record_for_write", fail_if_called)
+    monkeypatch.setattr(wfdb.Record, "wrsamp", fail_if_called)
+    wfdb.write_record(tmp_path / "copy", source)
+    assert (tmp_path / "copy.hea").exists()
 
 
 def test_signal_read_write_bytes_match_legacy_header_serializer(tmp_path, monkeypatch):
