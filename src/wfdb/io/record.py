@@ -5617,6 +5617,7 @@ class _WriteModel(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
         archive_path=None,
         *,
         derive_features: bool = True,
+        after_features=None,
     ) -> None:
         """Validate, prepare, and encode this model without a Record adapter."""
         self.record_name = name
@@ -5642,6 +5643,10 @@ class _WriteModel(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
                     "Digital values require " + ", ".join(missing) + " to write"
                 )
 
+        if not derive_features:
+            # SignalRead used to check writable formats before ADC conversion.
+            self._check_writable_formats()
+
         if self.from_segments:
             if derive_features:
                 # The modern Record writer defaults the selected header
@@ -5664,6 +5669,8 @@ class _WriteModel(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
                 self.e_d_signal = converted
             else:
                 self.d_signal = converted
+        if after_features is not None:
+            after_features(self)
         if derive_features or self.from_segments:
             self.set_defaults()
         for field in ("init_value", "checksum"):

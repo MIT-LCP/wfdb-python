@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 
 import wfdb
+from wfdb.io.record import _WriteModel
 
 
 @pytest.mark.parametrize("kind", ["physical", "digital"])
@@ -18,11 +19,11 @@ def test_signal_read_write_shares_values_during_preparation(
     field = ("e_" if layout == "expanded" else "") + (
         "p_signal" if kind == "physical" else "d_signal"
     )
-    original_wrsamp = wfdb.Record.wrsamp
+    original_write = _WriteModel.write
     calls = []
 
-    def inspect_write(record, *args, **kwargs):
-        values = getattr(record, field)
+    def inspect_write(model, *args, **kwargs):
+        values = getattr(model, field)
         prepared = values if layout == "expanded" else (values,)
         assert len(prepared) == len(selected)
         assert all(
@@ -30,9 +31,9 @@ def test_signal_read_write_shares_values_during_preparation(
             for current, original in zip(prepared, selected)
         )
         calls.append(True)
-        return original_wrsamp(record, *args, **kwargs)
+        return original_write(model, *args, **kwargs)
 
-    monkeypatch.setattr(wfdb.Record, "wrsamp", inspect_write)
+    monkeypatch.setattr(_WriteModel, "write", inspect_write)
     read.write(tmp_path / "copy")
 
     assert calls == [True]
