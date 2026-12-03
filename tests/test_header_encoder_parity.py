@@ -25,7 +25,7 @@ EXPECTED_UNREADABLE = {
     Path("sample-data/multi-segment/s25047/3234460_0011.hea"): ValueError,
     Path("sample-data/multi-segment/s25047/3234460_layout.hea"): ValueError,
 }
-LEGACY_HEADER_PATCHES = (
+LEGACY_WRITE_PATCHES = (
     (
         record_module,
         "_write_prepared_files",
@@ -70,7 +70,7 @@ def _files(root):
     }
 
 
-def _compare_writes(tmp_path, monkeypatch, write, legacy_patches=LEGACY_HEADER_PATCHES):
+def _compare_writes(tmp_path, monkeypatch, write, legacy_patches=LEGACY_WRITE_PATCHES):
     """Write through each serializer and compare outcomes and all file bytes."""
     outcomes = []
     for legacy in (True, False):
