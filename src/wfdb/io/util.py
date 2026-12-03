@@ -11,6 +11,8 @@ import numpy as np
 def lines_to_file(file_name: str, write_dir: str, lines: Sequence[str]):
     """Write each line in a list of strings to a text file.
 
+    Lines end in ``\\n`` on every platform, as in files written to archives.
+
     Parameters
     ----------
     file_name: str
@@ -25,7 +27,9 @@ def lines_to_file(file_name: str, write_dir: str, lines: Sequence[str]):
     N/A
 
     """
-    with open(os.path.join(write_dir, file_name), "w", encoding="utf-8") as f:
+    with open(
+        os.path.join(write_dir, file_name), "w", encoding="utf-8", newline="\n"
+    ) as f:
         for l in lines:
             f.write(f"{l}\n")
 
