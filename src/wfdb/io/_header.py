@@ -1010,7 +1010,8 @@ class HeaderMixin(BaseHeaderMixin):
         if signal_snapshot is not None:
             _check_signal_snapshot_cohesion(signal_snapshot)
             return
-        if self.n_sig == 0:
+        has_channels = self.n_sig > 0
+        if not has_channels:
             return
         for field in sig_write_fields:
             if len(getattr(self, field)) != self.n_sig:

@@ -2354,7 +2354,7 @@ def _check_dat_values(
     samps_per_frame=None,
 ):
     """Check digital shapes and format bounds from explicit values."""
-    if n_sig is None:
+    if n_sig is None and signal_snapshot is not None:
         n_sig = signal_snapshot.n_channels
     if expanded:
         if signal_snapshot is None:
