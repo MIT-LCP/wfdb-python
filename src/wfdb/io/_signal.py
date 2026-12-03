@@ -178,6 +178,38 @@ def _digital_feature_values(values, samps_per_frame=None, *, expanded=False):
     )
 
 
+def _adc_inplace(p_signal, adc_gain, baseline, d_nan):
+    """Convert one physical array using the existing WFDB rounding rule."""
+    nanlocs = np.isnan(p_signal)
+    p_signal = p_signal.astype("float64", copy=False)
+    np.multiply(p_signal, adc_gain, p_signal)
+    np.add(p_signal, baseline, p_signal)
+    np.round(p_signal, 0, p_signal)
+    np.copyto(p_signal, d_nan, where=nanlocs)
+    return p_signal.astype("int64", copy=False)
+
+
+def _adc_values(values, formats, adc_gain, baseline, *, expanded=False, inplace=False):
+    """Convert explicit physical arrays to digital arrays."""
+    d_nans = _digi_nan(formats)
+    if expanded:
+        if inplace:
+            for ch, channel in enumerate(values):
+                values[ch] = _adc_inplace(
+                    channel, adc_gain[ch], baseline[ch], d_nans[ch]
+                )
+            return values
+        return [
+            _adc_inplace(
+                channel.astype("float64"), adc_gain[ch], baseline[ch], d_nans[ch]
+            )
+            for ch, channel in enumerate(values)
+        ]
+    if not inplace:
+        values = values.astype("float64")
+    return _adc_inplace(values, adc_gain, baseline, d_nans)
+
+
 def _resolved_write_checksums(values, previous, *, expanded=False):
     """Keep omitted or modulo-equivalent declarations when writing samples."""
     checksums = _digital_checksums(values, expanded=expanded)
@@ -623,69 +655,24 @@ class SignalMixin:
         >>> record.dac(inplace=True)
 
         """
-        # The digital NAN values for each channel
-        d_nans = _digi_nan(self.fmt)
-
-        # To do: choose the minimum return res needed
-        intdtype = "int64"
-
-        # Convert a physical (1D or 2D) signal array to digital.  Note that
-        # the input array is modified!
-        def adc_inplace(p_signal, adc_gain, baseline, d_nan):
-            nanlocs = np.isnan(p_signal)
-            # Convert to float64 for precise arithmetic to avoid precision loss
-            # that can occur with float32 input at digital value boundaries
-            p_signal = p_signal.astype("float64", copy=False)
-            np.multiply(p_signal, adc_gain, p_signal)
-            np.add(p_signal, baseline, p_signal)
-            np.round(p_signal, 0, p_signal)
-            np.copyto(p_signal, d_nan, where=nanlocs)
-            d_signal = p_signal.astype(intdtype, copy=False)
-            return d_signal
-
-        # Do inplace conversion and set relevant variables.
+        values = self.e_p_signal if expanded else self.p_signal
+        digital = _adc_values(
+            values,
+            self.fmt,
+            self.adc_gain,
+            self.baseline,
+            expanded=expanded,
+            inplace=inplace,
+        )
         if inplace:
             if expanded:
-                for ch, ch_p_signal in enumerate(self.e_p_signal):
-                    ch_d_signal = adc_inplace(
-                        ch_p_signal,
-                        self.adc_gain[ch],
-                        self.baseline[ch],
-                        d_nans[ch],
-                    )
-                    self.e_p_signal[ch] = ch_d_signal
-                self.e_d_signal = self.e_p_signal
+                self.e_d_signal = digital
                 self.e_p_signal = None
             else:
-                self.d_signal = adc_inplace(
-                    self.p_signal,
-                    self.adc_gain,
-                    self.baseline,
-                    d_nans,
-                )
+                self.d_signal = digital
                 self.p_signal = None
-
-        # Return the variable
-        else:
-            if expanded:
-                e_d_signal = []
-                for ch, ch_p_signal in enumerate(self.e_p_signal):
-                    ch_d_signal = adc_inplace(
-                        ch_p_signal.astype("float64"),
-                        self.adc_gain[ch],
-                        self.baseline[ch],
-                        d_nans[ch],
-                    )
-                    e_d_signal.append(ch_d_signal)
-                return e_d_signal
-
-            else:
-                return adc_inplace(
-                    self.p_signal.astype("float64"),
-                    self.adc_gain,
-                    self.baseline,
-                    d_nans,
-                )
+            return None
+        return digital
 
     def dac(self, expanded=False, return_res=64, inplace=False):
         """Perform the digital to analogue conversion of the signal.

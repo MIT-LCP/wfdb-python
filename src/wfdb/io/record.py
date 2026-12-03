@@ -5744,7 +5744,7 @@ class _WriteModel(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
             digital = self.e_d_signal if expanded else self.d_signal
             if digital is None:
                 physical_checked = self._validate_physical_values_if_ready()
-                converted = self.adc(expanded=expanded)
+                converted = self._adc_values_for_write(expanded)
                 if expanded:
                     self.e_d_signal = converted
                 else:
@@ -5753,7 +5753,7 @@ class _WriteModel(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
         elif derive_features:
             self._prepare_digital_features(expanded=expanded, convert=physical)
         elif physical:
-            converted = self.adc(expanded=expanded)
+            converted = self._adc_values_for_write(expanded)
             if expanded:
                 self.e_d_signal = converted
             else:
@@ -5774,6 +5774,13 @@ class _WriteModel(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
                 )
         self._write_files(write_dir, archive_path)
 
+    def _adc_values_for_write(self, expanded):
+        """Convert the selected physical arrays without a Record method."""
+        values = self.e_p_signal if expanded else self.p_signal
+        return _signal._adc_values(
+            values, self.fmt, self.adc_gain, self.baseline, expanded=expanded
+        )
+
     def _prepare_digital_features(
         self, *, expanded: bool, convert: bool = False
     ) -> None:
@@ -5782,7 +5789,7 @@ class _WriteModel(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
             self.check_field("e_p_signal" if expanded else "p_signal")
             for field in ("fmt", "adc_gain", "baseline"):
                 self.check_field(field, "all")
-            converted = self.adc(expanded=expanded)
+            converted = self._adc_values_for_write(expanded)
             if expanded:
                 self.e_d_signal = converted
             else:
