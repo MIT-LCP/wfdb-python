@@ -5175,6 +5175,29 @@ def _warn_about_replacing_other_files(record_name, file_names, write_dir):
         )
 
 
+def _write_model_header(writer, expanded, write_dir, archive):
+    """Write a model header from its current fields without encoder methods."""
+    values = vars(writer)
+    header_fields = {
+        field: values.get(field)
+        for field in (*_header.RECORD_SPECS.index, *_header.SIGNAL_SPECS.index)
+    }
+    header_fields["comments"] = values["comments"]
+
+    def validate(field, required_channels="all", signal_snapshot=None):
+        _check_field_value(
+            field,
+            header_fields[field],
+            required_channels,
+            signal_snapshot=signal_snapshot,
+            lookup=header_fields.__getitem__,
+        )
+
+    return _header._write_checked_single_header(
+        header_fields, expanded, validate, write_dir, archive
+    )
+
+
 def _write_prepared_files(writer, expanded, write_dir, wfdb_archive):
     """Write checked header and signal files from prepared encoder fields."""
     # A layout header with no signal files has only a header to write.
@@ -5196,7 +5219,10 @@ def _write_prepared_files(writer, expanded, write_dir, wfdb_archive):
     if wfdb_archive is None and has_signal_files and writer.file_name:
         writer._warn_about_replacing_other_files(write_dir)
     with archive_for_writing(wfdb_archive, write_dir) as archive:
-        snapshot = writer._write_checked_header(write_dir, expanded, archive)
+        if isinstance(writer, _WriteModel):
+            snapshot = _write_model_header(writer, expanded, write_dir, archive)
+        else:
+            snapshot = writer._write_checked_header(write_dir, expanded, archive)
         if has_signal_files:
             writer.wr_dats(
                 expanded=expanded,
