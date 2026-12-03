@@ -5478,7 +5478,7 @@ class _FlattenedWriteFields(typing.NamedTuple):
     formats: Sequence[str | None] | None
     gains: Sequence[float | None] | None
     baselines: Sequence[int | None] | None
-    digital: np.ndarray | Sequence[np.ndarray] | None
+    digital: "np.ndarray | Sequence[np.ndarray] | None"
     needs_calibration: bool
 
 
