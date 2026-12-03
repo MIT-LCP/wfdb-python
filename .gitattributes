@@ -13,3 +13,6 @@
 *.wav       binary
 *.wqrs      binary
 *.xyz       binary
+
+# Preserve the exact 5.17.0 writer fixture bytes on every checkout.
+tests/fixtures/writer_bytes/**/*.hea -text

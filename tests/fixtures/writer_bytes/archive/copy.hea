@@ -1,0 +1,6 @@
+copy 2 360 5
+copy.dat 212 200.0(1024)/mV 11 1024 995 4975 0 MLII
+copy.dat 212 200.0(1024)/mV 11 1024 1011 5055 0 V5
+# unnecessary comment
+# 69 M 1085 1629 x1
+# Aldomet, Inderal

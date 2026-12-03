@@ -1,0 +1,6 @@
+copy 2 360 20
+copy.dat 212 200.0(1024)/mV 11 1024 1011 20220 0 V5
+copy.dat 212 200.0(1024)/mV 11 1024 995 19870 0 MLII
+# This is just record 100 with a skew inserted in channel 1
+# 69 M 1085 1629 x1
+# Aldomet, Inderal
