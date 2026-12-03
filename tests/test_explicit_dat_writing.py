@@ -4,7 +4,14 @@ import numpy as np
 import pytest
 
 import wfdb
-from wfdb.io import _signal
+from wfdb.io import _header, _signal
+from wfdb.io.record import BaseRecord, _WriteModel
+
+
+def test_write_model_does_not_inherit_record_encoder_mixins():
+    """The private model does not regain the legacy writer methods."""
+    for legacy_base in (BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
+        assert not issubclass(_WriteModel, legacy_base)
 
 
 def test_modern_dat_write_does_not_call_signal_mixin(tmp_path, monkeypatch):

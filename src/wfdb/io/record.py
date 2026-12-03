@@ -5625,11 +5625,10 @@ def _apply_flattened_write_fields(writer, expanded):
 
 
 @dataclass(eq=False)
-class _WriteModel(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
+class _WriteModel:
     """Capture one selected value form and current fields for a private write.
 
-    Arrays stay shared until conversion needs a new digital array. The model
-    temporarily retains the encoder mixins until the final #866 cleanup.
+    Arrays stay shared until conversion needs a new digital array.
     """
 
     values: "np.ndarray | tuple[np.ndarray, ...]"
