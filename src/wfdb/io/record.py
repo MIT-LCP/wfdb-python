@@ -1910,16 +1910,38 @@ def _digital_dataframe(values, index, names, missing_mask):
     return frame
 
 
-def _sample_time_index(fs, sampfrom, sampto, base_datetime):
-    """Build an index from absolute sample positions without time drift."""
+def _sample_time_index(fs, sampfrom, sampto, base_datetime, record_end=None):
+    """Build an index from absolute sample positions without time drift.
+
+    Dates use nanoseconds when every sample time up to `record_end` (by
+    default `sampto`) fits, and microseconds otherwise. Nanosecond timestamps
+    only cover 1677 to 2262, but de-identified records can use shifted dates
+    outside that range. Passing the same `record_end` for every chunk of a
+    record gives the chunks the same unit.
+    """
+    if base_datetime is None:
+        return _sample_offsets(fs, sampfrom, sampto, "ns")
+    last = (sampto if record_end is None else record_end) - 1
+    end = base_datetime + datetime.timedelta(seconds=max(last, 0) / fs)
+    fits_ns = _NANOSECOND_MIN <= base_datetime and end <= _NANOSECOND_MAX
+    unit = "ns" if fits_ns else "us"
+    return pd.Timestamp(base_datetime).as_unit(unit) + _sample_offsets(
+        fs, sampfrom, sampto, unit
+    )
+
+
+# The nanosecond timestamp range, rounded inwards to whole microseconds.
+_NANOSECOND_MIN = pd.Timestamp.min.ceil("us").to_pydatetime()
+_NANOSECOND_MAX = pd.Timestamp.max.floor("us").to_pydatetime()
+
+
+def _sample_offsets(fs, sampfrom, sampto, unit):
+    """Return sample times since the record start, rounded to `unit`."""
     offsets = np.arange(sampfrom, sampto, dtype=np.float64)
-    offsets *= 1e9 / fs
-    offsets_ns = np.empty(sampto - sampfrom, dtype=np.int64)
-    np.rint(offsets, out=offsets_ns, casting="unsafe")
-    index = pd.to_timedelta(offsets_ns, unit="ns")
-    if base_datetime is not None:
-        index = pd.Timestamp(base_datetime) + index
-    return index
+    offsets *= {"ns": 1e9, "us": 1e6}[unit] / fs
+    rounded = np.empty(sampto - sampfrom, dtype=np.int64)
+    np.rint(offsets, out=rounded, casting="unsafe")
+    return pd.to_timedelta(rounded, unit=unit).as_unit(unit)
 
 
 def _move_files_into_place(source_dir, target_dir):
@@ -4506,7 +4528,9 @@ def iter_dataframes(
                     mask = None if physical else _digital_missing_mask(record, False)
                 if not physical and mask is None:
                     mask = np.ma.nomask
-            index = _sample_time_index(header.fs, first, last, header.base_datetime)
+            index = _sample_time_index(
+                header.fs, first, last, header.base_datetime, record_end=stop
+            )
             frame = (
                 record.to_dataframe()
                 if physical
