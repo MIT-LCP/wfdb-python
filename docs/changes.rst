@@ -7,6 +7,49 @@ This page lists recent changes in the `wfdb` package (since version 4.0.0) that 
 
 .. towncrier release notes start
 
+Version 5.16.0 (Dec 2026)
+-------------------------
+
+This release makes missing digital samples explicit in the newer read APIs.
+With ``read_signals(kind="digital", layout="uniform")``, ``signals.values``
+is now a NumPy masked array; expanded layout has one masked array per channel.
+Use ``np.ma.getmaskarray(values)`` to find gaps instead of comparing values
+with a format-specific marker. ``iter_dataframes(kind="digital")`` now uses
+pandas nullable integer columns with ``pd.NA`` for gaps; use ``pd.isna`` to
+find them. These return-type changes may require updates to code using these
+newer APIs. Legacy ``rdrecord`` and ``Record.to_dataframe()`` keep their
+integer marker behavior. See :doc:`migration` for examples and details.
+
+**Expose missing digital samples in read_signals**
+  ``read_signals(kind="digital")`` now returns NumPy masked arrays, including
+  when no samples are missing. Masks are built from each source segment, so
+  flattened reads preserve gaps across formats. ``SignalRead.write`` preserves
+  masked gaps, validates target formats and sample values before creating files,
+  and requires ``formats=`` when a channel's source format is ambiguous.
+  ``to_physical`` uses the mask to identify gaps, so an unmasked value equal to
+  a digital missing marker remains a numeric physical value.
+
+**Show missing digital samples in DataFrames**
+  ``iter_dataframes(kind="digital")`` now returns pandas nullable integer
+  columns with ``pd.NA`` for gaps, including across segment boundaries and
+  format changes.
+
+**Accept NumPy numeric scalars in record and annotation fields**
+  Record header validation and annotation sampling frequencies now accept all
+  NumPy integer and floating scalar types, including unsigned integers and
+  lower-precision floats.
+
+**Build DataFrames for records dated outside 1677 to 2262**
+  ``Record.to_dataframe()`` and ``iter_dataframes`` no longer fail for records
+  whose sample times fall outside pandas' nanosecond range, such as shifted
+  dates in de-identified datasets. Their index uses microsecond resolution,
+  the same for every chunk of a record; other records keep nanosecond indexes.
+
+**Point overwrite warnings to the write call**
+  Warnings about replacing another record's signal file now identify the
+  user's write call. Filters scoped to the ``wfdb`` module no longer suppress
+  these warnings, because they are attributed to the caller's module.
+
 Version 5.15.0 (Dec 2026)
 -------------------------
 
