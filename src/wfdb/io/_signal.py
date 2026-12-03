@@ -1025,27 +1025,11 @@ class SignalMixin:
         values = self.e_d_signal if expanded else self.d_signal
         return _digital_checksums(values, expanded=expanded)
 
-    def wr_dat_files(
+    # Temporary pre-refactor path for #866 differential tests and direct calls.
+    def _legacy_wr_dat_files(
         self, expanded=False, write_dir="", wfdb_archive=None, *, signal_snapshot=None
     ):
-        """Write each of the specified dat files.
-
-        Parameters
-        ----------
-        expanded : bool, optional
-            Whether to transform the `e_d_signal` attribute (True) or
-            the `d_signal` attribute (False).
-        write_dir : str, optional
-            The directory to write the output file to.
-        wfdb_archive : WFDBArchive, optional
-            An open .wfdb archive to write the dat files to, instead of
-            `write_dir`.
-
-        Returns
-        -------
-        N/A
-
-        """
+        """Write dat files through the legacy field-grouping path."""
         # Get the set of dat files to be written, and
         # the channels to be written to each file.
         storage = signal_snapshot.storage if signal_snapshot is not None else None
@@ -1103,6 +1087,34 @@ class SignalMixin:
                     write_dir=write_dir,
                     wfdb_archive=wfdb_archive,
                 )
+
+    def wr_dat_files(
+        self, expanded=False, write_dir="", wfdb_archive=None, *, signal_snapshot=None
+    ):
+        """Write each of the specified dat files.
+
+        Parameters
+        ----------
+        expanded : bool, optional
+            Whether to transform the `e_d_signal` attribute (True) or
+            the `d_signal` attribute (False).
+        write_dir : str, optional
+            The directory to write the output file to.
+        wfdb_archive : WFDBArchive, optional
+            An open .wfdb archive to write the dat files to, instead of
+            `write_dir`.
+
+        Returns
+        -------
+        N/A
+
+        """
+        if signal_snapshot is None:
+            return self._legacy_wr_dat_files(
+                expanded=expanded, write_dir=write_dir, wfdb_archive=wfdb_archive
+            )
+        values = self.e_d_signal if expanded else self.d_signal
+        _write_dat_files(signal_snapshot, values, expanded, write_dir, wfdb_archive)
 
     def smooth_frames(self, sigtype="physical"):
         """Convert expanded signals with varying samples/frame to a uniform array.
@@ -2427,6 +2439,41 @@ def _np_dtype(bit_res, discrete):
     else:
         # No float8 dtype
         return "float" + str(max(np_res, 16))
+
+
+def _write_dat_files(signal_snapshot, values, expanded, write_dir, wfdb_archive):
+    """Write grouped dat files from explicit channel fields and digital arrays."""
+    storage = signal_snapshot.storage
+    file_names, dat_channels = describe_list_indices(
+        [channel.file_name for channel in storage]
+    )
+    for file_name in file_names:
+        channels = dat_channels[file_name]
+        first = storage[channels[0]]
+        offset = (
+            first.byte_offset if "byte_offset" in signal_snapshot.present_fields else 0
+        )
+        if expanded:
+            wr_dat_file(
+                file_name,
+                first.fmt,
+                None,
+                offset,
+                True,
+                [values[channel] for channel in channels],
+                [storage[channel].samps_per_frame or 1 for channel in channels],
+                write_dir=write_dir,
+                wfdb_archive=wfdb_archive,
+            )
+        else:
+            wr_dat_file(
+                file_name,
+                first.fmt,
+                values[:, channels[0] : channels[-1] + 1],
+                offset,
+                write_dir=write_dir,
+                wfdb_archive=wfdb_archive,
+            )
 
 
 def wr_dat_file(
