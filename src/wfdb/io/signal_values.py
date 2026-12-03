@@ -191,10 +191,10 @@ class SignalRead:
 
         ``path`` is a local record stem, a supported writable cloud URI, or
         a local ``.wfdb`` archive path. The destination directory must exist
-        for a local record stem. This method copies the underlying record,
-        changes its record and signal file names, and calls its existing
-        writer. This copies the signal arrays, which can be expensive for a
-        large record. The read result and its arrays are unchanged.
+        for a local record stem. This method prepares a private record from
+        the current metadata and selected values, then calls the existing
+        writer. Preparation shares the loaded signal arrays; encoding may
+        allocate converted arrays. The read result and its arrays are unchanged.
 
         The written record preserves the selected frames and channels. Physical
         values are subject to encoding precision, and a format change can
@@ -252,7 +252,7 @@ class SignalRead:
         )
 
         selected_formats = _select_write_formats(self, formats)
-        source = copy.deepcopy(self._record)
+        source = copy.copy(self._record)
         if formats is not None or self.signals.kind == "digital":
             source.fmt = list(selected_formats)
             files = source.file_name or [None] * len(selected_formats)
