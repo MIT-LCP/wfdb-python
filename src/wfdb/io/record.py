@@ -1884,6 +1884,32 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
         return pd.DataFrame(data=data, index=index, columns=self.sig_name)
 
 
+def _digital_dataframe(values, index, names, missing_mask):
+    """Represent digital samples as nullable integer DataFrame columns."""
+    columns = [values[:, channel] for channel in range(values.shape[1])]
+    if len(columns) != len(names):
+        raise ValueError("Signal values and names must have the same channel count")
+    if any(len(column) != len(index) for column in columns):
+        raise ValueError("Digital signals must have one sample per DataFrame row")
+
+    arrays = {}
+    for channel, column in enumerate(columns):
+        data = np.asarray(column)
+        if missing_mask is np.ma.nomask:
+            mask = np.ma.nomask
+        else:
+            mask = missing_mask[:, channel]
+        kind = "UInt" if data.dtype.kind == "u" else "Int"
+        dtype = pd.api.types.pandas_dtype(f"{kind}{data.dtype.itemsize * 8}")
+        arrays[channel] = dtype.construct_array_type()(
+            data.copy(), np.broadcast_to(mask, data.shape).copy()
+        )
+
+    frame = pd.DataFrame(arrays, index=index)
+    frame.columns = names
+    return frame
+
+
 def _sample_time_index(fs, sampfrom, sampto, base_datetime):
     """Build an index from absolute sample positions without time drift."""
     offsets = np.arange(sampfrom, sampto, dtype=np.float64)
@@ -4359,8 +4385,9 @@ def iter_dataframes(
     frame are averaged within each frame. Multi-segment records are merged
     into a single DataFrame for each window. Record and segment headers are
     reused within one iterator, including for remote sources.
-    Digital variable-layout reads look ahead in segment headers when needed
-    so missing values are consistent across chunks.
+    Digital columns use pandas nullable integers, with ``pd.NA`` for samples
+    missing in their source segment. A format change or absent channel across
+    chunks does not change that representation.
 
     Parameters
     ----------
@@ -4394,7 +4421,7 @@ def iter_dataframes(
     iterator of pandas.DataFrame
         Signal values for successive windows. Each index is a
         DatetimeIndex if the record has a base date and time, otherwise a
-        TimedeltaIndex.
+        TimedeltaIndex. Digital columns use nullable integer dtypes.
 
     """
     if isinstance(chunk_size, bool):
@@ -4439,14 +4466,6 @@ def iter_dataframes(
     if stop <= start or stop > sig_len:
         raise ValueError("stop must be greater than start and no more than sig_len")
 
-    need_formats = (
-        stop - start > chunk_size
-        and not physical
-        and isinstance(header, MultiRecord)
-        and header.layout == "variable"
-    )
-    known_formats = {}
-
     def chunks():
         for first in range(start, stop, chunk_size):
             last = min(first + chunk_size, stop)
@@ -4456,14 +4475,14 @@ def iter_dataframes(
                 else contextlib.nullcontext()
             )
             with archive as wfdb_archive:
-                record = _rdrecord(
+                loaded = _rdrecord(
                     record_name=path,
                     sampfrom=first,
                     sampto=last,
                     channels=channels,
                     physical=physical,
                     pn_dir=pn_dir,
-                    m2s=True,
+                    m2s=physical,
                     smooth_frames=True,
                     ignore_skew=signal_alignment == "raw",
                     return_res=resolution,
@@ -4474,40 +4493,28 @@ def iter_dataframes(
                     header_cache=header_cache,
                     missing_channels=missing_channels,
                 )
-                if need_formats and first == start and record.n_sig:
-                    wanted_names = set(record.sig_name)
-                    known_formats.update(
-                        (name, fmt)
-                        for name, fmt in zip(record.sig_name, record.fmt)
-                        if fmt is not None
+                if not physical and isinstance(loaded, MultiRecord):
+                    segmented = loaded
+                    record = segmented.multi_to_single(
+                        physical=False, return_res=resolution, expanded=False
                     )
-                    if len(known_formats) < len(wanted_names):
-                        seg_numbers, _ = header._required_segments(start, stop)
-                        for seg_num in seg_numbers:
-                            seg_name = header.seg_name[seg_num]
-                            if seg_name == "~":
-                                continue
-                            segment = _read_record_header(
-                                seg_name,
-                                dir_name,
-                                pn_dir,
-                                wfdb_archive,
-                                header_cache,
-                            )
-                            for name, fmt in zip(segment.sig_name, segment.fmt):
-                                if name in wanted_names and fmt is not None:
-                                    known_formats.setdefault(name, fmt)
-                            if len(known_formats) == len(wanted_names):
-                                break
-            if known_formats:
-                for ch, (name, fmt) in enumerate(zip(record.sig_name, record.fmt)):
-                    if fmt is None and name in known_formats:
-                        record.d_signal[:, ch] = _signal._digi_nan(known_formats[name])
-            frame = record.to_dataframe()
-            del record
-            frame.index = _sample_time_index(
-                header.fs, first, last, header.base_datetime
+                    record.convert_dtype(False, resolution, True)
+                    mask = _digital_missing_mask(record, False, segmented)
+                    del segmented
+                else:
+                    record = loaded
+                    mask = None if physical else _digital_missing_mask(record, False)
+                if not physical and mask is None:
+                    mask = np.ma.nomask
+            index = _sample_time_index(header.fs, first, last, header.base_datetime)
+            frame = (
+                record.to_dataframe()
+                if physical
+                else _digital_dataframe(record.d_signal, index, record.sig_name, mask)
             )
+            del record
+            del loaded, mask
+            frame.index = index
             yield frame
             # Rebinding happens after the next read; release this chunk first.
             del frame

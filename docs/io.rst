@@ -736,6 +736,11 @@ headers are reused within one iterator, including for remote records:
 ``iter_dataframes`` yields uniform tables and averages channels that have
 multiple samples per frame. It accepts ``start``, ``stop``, ``kind``,
 ``signal_alignment``, and ``resolution``, like the newer record reader.
+With ``kind="digital"``, columns use pandas nullable integers and gaps appear
+as ``pd.NA``. The iterator identifies them using each source segment's format,
+including when a chunk crosses a segment boundary.
+``Record.to_dataframe()`` retains its existing integer columns and marker
+values for digital records.
 Use ``read_signals(..., layout="expanded")`` if every sample is needed.
 For code using the previous chunked-reader signature, replace ``sampfrom``
 and ``sampto`` with ``start`` and ``stop``, ``physical=False`` with
