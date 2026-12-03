@@ -1910,18 +1910,29 @@ def _digital_dataframe(values, index, names, missing_mask):
     return frame
 
 
-def _sample_time_index(fs, sampfrom, sampto, base_datetime):
-    """Build an index from absolute sample positions without time drift."""
-    index = _sample_offsets(fs, sampfrom, sampto, "ns")
+def _sample_time_index(fs, sampfrom, sampto, base_datetime, record_end=None):
+    """Build an index from absolute sample positions without time drift.
+
+    Dates use nanoseconds when every sample time up to `record_end` (by
+    default `sampto`) fits, and microseconds otherwise. Nanosecond timestamps
+    only cover 1677 to 2262, but de-identified records can use shifted dates
+    outside that range. Passing the same `record_end` for every chunk of a
+    record gives the chunks the same unit.
+    """
     if base_datetime is None:
-        return index
-    base = pd.Timestamp(base_datetime)
-    try:
-        return base + index
-    except pd.errors.OutOfBoundsDatetime:
-        # Nanosecond timestamps end in 2262, but de-identified records can
-        # use shifted dates beyond it. Microseconds cover years 1 to 9999.
-        return base.as_unit("us") + _sample_offsets(fs, sampfrom, sampto, "us")
+        return _sample_offsets(fs, sampfrom, sampto, "ns")
+    last = (sampto if record_end is None else record_end) - 1
+    end = base_datetime + datetime.timedelta(seconds=max(last, 0) / fs)
+    fits_ns = _NANOSECOND_MIN <= base_datetime and end <= _NANOSECOND_MAX
+    unit = "ns" if fits_ns else "us"
+    return pd.Timestamp(base_datetime).as_unit(unit) + _sample_offsets(
+        fs, sampfrom, sampto, unit
+    )
+
+
+# The nanosecond timestamp range, rounded inwards to whole microseconds.
+_NANOSECOND_MIN = pd.Timestamp.min.ceil("us").to_pydatetime()
+_NANOSECOND_MAX = pd.Timestamp.max.floor("us").to_pydatetime()
 
 
 def _sample_offsets(fs, sampfrom, sampto, unit):
@@ -4517,7 +4528,9 @@ def iter_dataframes(
                     mask = None if physical else _digital_missing_mask(record, False)
                 if not physical and mask is None:
                     mask = np.ma.nomask
-            index = _sample_time_index(header.fs, first, last, header.base_datetime)
+            index = _sample_time_index(
+                header.fs, first, last, header.base_datetime, record_end=stop
+            )
             frame = (
                 record.to_dataframe()
                 if physical

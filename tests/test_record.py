@@ -1006,6 +1006,54 @@ class TestRecord:
         error_us = (index - start).to_numpy().astype("int64") - expected_us
         assert np.abs(error_us).max() <= 0.5
 
+    @pytest.mark.parametrize(
+        "base_datetime",
+        [
+            # Fits in nanoseconds, but the next sample does not
+            datetime.datetime(2262, 4, 11, 23, 47, 16, 854775),
+            # Before the nanosecond range
+            datetime.datetime(1600, 1, 1),
+        ],
+    )
+    def test_to_dataframe_dates_at_nanosecond_limits(self, base_datetime):
+        """Records outside or crossing the nanosecond range use microseconds."""
+        record = wfdb.Record(
+            p_signal=np.zeros((2, 1)),
+            fs=1,
+            sig_len=2,
+            sig_name=["I"],
+            base_date=base_datetime.date(),
+            base_time=base_datetime.time(),
+        )
+
+        index = record.to_dataframe().index
+
+        assert index.unit == "us"
+        assert list(index) == [
+            pd.Timestamp(base_datetime),
+            pd.Timestamp(base_datetime + datetime.timedelta(seconds=1)),
+        ]
+
+    def test_iter_dataframes_chunks_share_unit_across_limit(self, tmp_path):
+        """Every chunk uses microseconds when the record crosses 2262."""
+        base_datetime = datetime.datetime(2262, 4, 11, 23, 47, 14)
+        wfdb.wrsamp(
+            "late",
+            fs=1,
+            units=["mV"],
+            sig_name=["I"],
+            p_signal=np.zeros((4, 1)),
+            fmt=["16"],
+            base_date=base_datetime.date(),
+            base_time=base_datetime.time(),
+            write_dir=str(tmp_path),
+        )
+
+        chunks = list(wfdb.iter_dataframes(str(tmp_path / "late"), 1))
+
+        assert [chunk.index.unit for chunk in chunks] == ["us"] * 4
+        assert pd.concat(chunks).index[-1] == pd.Timestamp("2262-04-11 23:47:17")
+
     def test_iter_dataframes_shifted_date_matches_to_dataframe(self):
         """Chunks of a record dated after 2262 join into the full index."""
         path = "sample-data/multi-segment/s00001/s00001-2896-10-10-00-31"
