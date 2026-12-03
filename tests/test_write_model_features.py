@@ -33,6 +33,25 @@ def test_public_digital_features_keep_5_17_0_values(expanded):
     )
 
 
+@pytest.mark.parametrize("expanded", [False, True])
+def test_failed_public_digital_features_leave_counts_unchanged(expanded):
+    """An empty array does not leave the Record's counts half-updated."""
+    signals = (
+        {"e_d_signal": [np.array([], dtype=np.int16)], "samps_per_frame": [1]}
+        if expanded
+        else {"d_signal": np.empty((0, 1), dtype=np.int16)}
+    )
+    record = wfdb.Record(n_sig=1, sig_len=7, **signals)
+
+    with pytest.raises(IndexError):
+        record.set_d_features(expanded=expanded)
+
+    assert record.n_sig == 1
+    assert record.sig_len == 7
+    assert record.init_value is None
+    assert record.checksum is None
+
+
 def test_model_prepares_digital_features_and_defaults(tmp_path, monkeypatch):
     """Modern writes use model preparation and retain 5.17.0 header values."""
 
