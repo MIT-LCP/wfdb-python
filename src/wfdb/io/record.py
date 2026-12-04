@@ -4118,6 +4118,17 @@ def _rdrecord(
 
     # A single segment record
     elif isinstance(record, Record):
+        if not ignore_skew and any(
+            record.fmt[channel] == "8"
+            and sampto + (record.skew[channel] or 0) > record.sig_len
+            for channel in channels
+        ):
+            raise ValueError(
+                "Cannot represent the skewed tail of a format 8 signal in a "
+                "legacy Record: format 8 has no missing-sample marker. "
+                "Use read_signals for masked digital values or physical NaNs, "
+                "or set ignore_skew=True."
+            )
         values = _signal._rd_segment(
             file_name=record.file_name,
             dir_name=dir_name,

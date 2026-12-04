@@ -382,6 +382,15 @@ def read_single_segment(
                 )
                 for index, (signal, checksum) in enumerate(zip(selected, checksums))
             )
+    # A format-8 file has no reserved integer marker for the samples beyond a
+    # skewed channel's end. The decoder uses zero in those positions; the view
+    # must identify them independently of their value.
+    missing_tail = [
+        min(stop - start, max(0, stop + (signal.skew or 0) - length))
+        if signal.fmt == "8" and signal_alignment == "aligned"
+        else 0
+        for signal in selected
+    ]
     if kind == "physical":
         values = _dac_values(
             digital,
@@ -393,6 +402,14 @@ def read_single_segment(
         )
         if expanded:
             values = tuple(values)
+        for index, frames in enumerate(missing_tail):
+            if frames:
+                if expanded:
+                    values[index][
+                        -frames * (selected[index].samps_per_frame or 1) :
+                    ] = np.nan
+                else:
+                    values[-frames:, index] = np.nan
         mask = None
     else:
         dtype = f"int{resolution}"
@@ -409,6 +426,27 @@ def read_single_segment(
             converted.append(array)
         values = tuple(converted) if expanded else converted[0]
         mask = _digital_mask(values, selected, expanded)
+        if any(missing_tail):
+            if expanded:
+                mask = [
+                    np.zeros(len(array), dtype=bool)
+                    if mask is None or mask[index] is np.ma.nomask
+                    else mask[index].copy()
+                    for index, array in enumerate(values)
+                ]
+                for index, frames in enumerate(missing_tail):
+                    if frames:
+                        mask[index][
+                            -frames * (selected[index].samps_per_frame or 1) :
+                        ] = True
+                mask = tuple(mask)
+            else:
+                mask = (
+                    np.zeros(values.shape, dtype=bool) if mask is None else mask.copy()
+                )
+                for index, frames in enumerate(missing_tail):
+                    if frames:
+                        mask[-frames:, index] = True
     base_date, base_time = _adjust_time(
         fields.base_date, fields.base_time, fields.fs, start
     )
