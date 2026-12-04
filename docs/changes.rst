@@ -17,7 +17,8 @@ fixed metadata, and source provenance, instead of a mutable ``Record`` or
 and ``read_segments`` when segment boundaries must be retained. The modern
 ``read_signals`` function and public ``SignalRead`` aliases are removed. The
 legacy API remains available. See :doc:`migration` for replacement calls and
-field names.
+field names. ``RecordData.plot(...)`` now plots this result directly, with
+optional annotations.
 
 Header reading now preserves Unicode and comment text across local, remote,
 and archive sources. Some previously decoded text can therefore change;
@@ -31,6 +32,13 @@ signal values and file formats are unchanged by the API switch.
   pickles. Errors for removed names and the old ``combine_segments`` argument
   name their replacements. The mutable ``Record`` and ``MultiRecord`` remain
   available through ``rdrecord``. See the migration guide for code changes.
+
+**Plot RecordData directly**
+  ``RecordData.plot(...)`` now plots selected physical or digital values and
+  optional annotations without converting to a legacy ``Record``. The existing
+  ``plot_wfdb`` function also accepts ``RecordData``. Masked digital samples
+  appear as gaps, including for format 8. Channel labels retain their unit
+  separator when annotations name additional channels.
 
 **Preserve Unicode and comment text in WFDB headers**
   Header reads now decode each whole file as UTF-8, falling back to Latin-1
