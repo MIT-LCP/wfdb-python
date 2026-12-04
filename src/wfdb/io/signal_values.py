@@ -2,7 +2,7 @@
 
 import copy
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 
 import numpy as np
@@ -84,8 +84,9 @@ class RecordData:
     flattened multi-segment read, ``source_segments`` identifies the source
     segments. Conversions return another ``RecordData`` and leave this one
     unchanged. Use ``write`` to save the selected values.
-    Construct results through ``read_signals``; ``dataclasses.replace``
-    cannot construct one because it lacks the record needed for conversions.
+    Construct results through ``read_signals`` or ``read_segments``. Use
+    ``select`` and ``with_values`` for validated edits; ``dataclasses.replace``
+    cannot construct a complete result with source provenance.
     """
 
     signals: UniformSignals | ExpandedSignals
@@ -138,7 +139,9 @@ class RecordData:
 
     def __init__(self, *args, **kwargs) -> None:
         """Reserve construction for the reader, which supplies calibration."""
-        raise TypeError("RecordData objects are returned by read_signals")
+        raise TypeError(
+            "RecordData objects are returned by read_signals or read_segments"
+        )
 
     def __setstate__(self, state: dict) -> None:
         """Load saved reads that predate the private reader model."""
@@ -161,6 +164,7 @@ class RecordData:
         object.__setattr__(result, "_record_adapter", record)
         object.__setattr__(result, "_model", model)
         object.__setattr__(result, "_write_formats", write_formats)
+        object.__setattr__(result, "_edited_values", False)
         return result
 
     def to_physical(self, resolution: int = 64) -> "RecordData":
@@ -261,6 +265,70 @@ class RecordData:
         )
         return copy.deepcopy(source)
 
+    def select(
+        self,
+        *,
+        start: int = 0,
+        stop: int | None = None,
+        channels: list[int] | tuple[int, ...] | None = None,
+        channel_names: list[str] | tuple[str, ...] | None = None,
+    ) -> "RecordData":
+        """Return a copy of selected frames and channels from current values.
+
+        ``start`` and exclusive ``stop`` are relative to this loaded view;
+        channel indices also refer to this view. Source provenance remains in
+        the original record's coordinates. The result does not share signal
+        arrays or masks with this object.
+
+        Parameters
+        ----------
+        start, stop : int, optional
+            First and exclusive last frame in the current loaded view.
+        channels : sequence of int, optional
+            Distinct channel indices in the current loaded view.
+        channel_names : sequence of str, optional
+            Names that uniquely identify loaded channels. Cannot be combined
+            with ``channels``.
+
+        Returns
+        -------
+        RecordData
+            An independent selected result.
+        """
+        from wfdb.io._record_data_edits import select_record_data
+
+        return select_record_data(self, start, stop, channels, channel_names)
+
+    def with_values(self, values, *, missing: str | None = None) -> "RecordData":
+        """Return a copy with replacement values of the same kind and layout.
+
+        Replacement arrays must match the current frame and channel shape.
+        Physical values must be floating arrays, with NaN for missing samples.
+        Digital values must be integer masked arrays, or plain integer arrays
+        with ``missing="none"``. The result copies the arrays and masks.
+        Digital values are checked against each channel's known format;
+        channels without one target format are checked when written.
+        Calibration and source provenance are retained; header checksums and
+        initial values are cleared because they describe previous samples.
+
+        Parameters
+        ----------
+        values : ndarray or sequence of ndarray
+            Replacement array for uniform layout, or one array per channel
+            for expanded layout.
+        missing : {"none"}, optional
+            Required for plain digital arrays to declare that no samples are
+            missing. Omit for physical or masked digital arrays.
+
+        Returns
+        -------
+        RecordData
+            An independent result with the replacement samples.
+        """
+        from wfdb.io._record_data_edits import replace_record_values
+
+        return replace_record_values(self, values, missing)
+
     def write(
         self,
         path: str | os.PathLike,
@@ -329,7 +397,11 @@ class RecordData:
             source, field, "expanded" if expanded else "uniform", signal_alignment
         )
         model.write(
-            name, directory, destination if archive else None, derive_features=False
+            name,
+            directory,
+            destination if archive else None,
+            derive_features=False,
+            refresh_features=getattr(self, "_edited_values", False),
         )
 
 
@@ -622,6 +694,31 @@ def _converted_read(
     read: RecordData, values, kind: SignalKind, mask=None
 ) -> RecordData:
     """Build a converted view without changing the original record or arrays."""
+    if read._model is not None:
+        from wfdb.io._read_model import _metadata_for_view
+
+        model = read._model
+        expanded = isinstance(read.signals, ExpandedSignals)
+        if expanded:
+            arrays = tuple(values)
+            if kind == "digital":
+                arrays = tuple(np.ma.getdata(array) for array in arrays)
+        else:
+            arrays = np.ma.getdata(values) if kind == "digital" else values
+        metadata = _metadata_for_view(
+            model.selected_header.record_fields,
+            model.selected_header.signals,
+            model.selected_header.comments,
+            kind,
+            "expanded" if expanded else "uniform",
+        )
+        converted = _from_read_model(
+            replace(model, values=arrays, kind=kind, mask=mask, metadata=metadata)
+        )
+        object.__setattr__(
+            converted, "_edited_values", getattr(read, "_edited_values", False)
+        )
+        return converted
     from wfdb.io.record import _LoadedSignalValues
 
     record = copy.copy(read._record)
@@ -630,9 +727,13 @@ def _converted_read(
             setattr(record, name, value.copy())
     expanded = isinstance(read.signals, ExpandedSignals)
     _LoadedSignalValues(values, kind == "physical", expanded).set_on_record(record)
-    return _from_record(
+    converted = _from_record(
         record, kind, expanded, mask=mask, write_formats=read._write_formats
     )
+    object.__setattr__(
+        converted, "_edited_values", getattr(read, "_edited_values", False)
+    )
+    return converted
 
 
 def _from_record(

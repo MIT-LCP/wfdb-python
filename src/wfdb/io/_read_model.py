@@ -40,6 +40,7 @@ class _ReadModel:
     write_formats: tuple[str | None, ...] | None = None
     source_layout: str | None = None
     unset_signal_fields: tuple[str, ...] = ()
+    segment_headers: tuple[tuple[str, _header._ParsedSingleSegmentHeader], ...] = ()
 
     def to_record(self, current_values):
         """Project current values to a legacy Record only when requested."""
