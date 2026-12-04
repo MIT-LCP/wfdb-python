@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import contextlib
+import datetime
 import os
 from dataclasses import dataclass, replace
+from typing import Literal
 
 import numpy as np
 
@@ -18,7 +20,43 @@ from wfdb.io._read_model import (
 from wfdb.io.archive import WFDBArchive, is_archive_path
 from wfdb.io.headers import MultiSegmentHeader, SingleSegmentHeader, _from_parsed_header
 from wfdb.io.record import SourceSelection
-from wfdb.io.signal_values import RecordData, _from_read_model
+from wfdb.io.signal_values import ExpandedSignals, RecordData, _from_read_model
+
+
+@dataclass(frozen=True)
+class SegmentedRecordMetadata:
+    """Describe the selected master view, apart from its source header.
+
+    ``channel_names`` and ``samples_per_frame`` describe the requested
+    channels in master order. ``kind`` and ``signal_layout`` describe the
+    loaded values, while ``SegmentedRecordData.layout`` is fixed or variable.
+    The source header retains its original fields.
+    """
+
+    record_name: str
+    n_frames: int
+    fs: float | int
+    channel_names: tuple[str | None, ...]
+    samples_per_frame: tuple[int, ...]
+    kind: Literal["physical", "digital"]
+    signal_layout: Literal["uniform", "expanded"]
+    counter_frequency: float | None
+    base_counter: float | None
+    base_date: datetime.date | None
+    base_time: datetime.time | None
+    comments: tuple[str, ...]
+
+    @property
+    def n_signals(self) -> int:
+        """Return the number of selected master channels."""
+        return len(self.channel_names)
+
+    @property
+    def base_datetime(self) -> datetime.datetime | None:
+        """Return the selected start when both a date and time exist."""
+        if self.base_date is None or self.base_time is None:
+            return None
+        return datetime.datetime.combine(self.base_date, self.base_time)
 
 
 @dataclass(frozen=True, eq=False)
@@ -49,13 +87,15 @@ class SegmentedRecordData:
     ``source_header`` describes the master file. ``channel_header`` is the
     variable-layout header or the first non-gap header for fixed layout.
     Segment ranges are clipped to ``source_selection`` but use absolute
-    master-record frame offsets.
+    master-record frame offsets. ``metadata`` describes the selected master
+    view, including its shifted start time and requested channels.
     """
 
     source_header: MultiSegmentHeader
     channel_header: SingleSegmentHeader
     source_selection: SourceSelection
     segments: tuple[SegmentData, ...]
+    metadata: SegmentedRecordMetadata
 
     @property
     def layout(self) -> str:
@@ -65,7 +105,116 @@ class SegmentedRecordData:
     @property
     def n_frames(self) -> int:
         """Return the number of selected master-record frames."""
-        return self.source_selection.stop - self.source_selection.start
+        return self.metadata.n_frames
+
+    def with_segment(self, index: int, data: RecordData) -> SegmentedRecordData:
+        """Return a container with one real segment's data replaced.
+
+        The replacement must have the same frame count, sampling frequency,
+        signal kind, and signal layout. A fixed-layout segment must retain
+        every selected channel in master order and its samples per frame.
+        A variable-layout segment may contain any subset of the selected
+        master channels in any order. Gaps cannot be replaced by this method.
+        The replacement ``RecordData`` is kept by reference; use its
+        ``with_values`` method first when independent sample arrays are needed.
+
+        Parameters
+        ----------
+        index : int
+            Position of a real segment in ``segments``.
+        data : RecordData
+            Replacement selected segment data.
+
+        Returns
+        -------
+        SegmentedRecordData
+            A new container with the validated replacement.
+        """
+        if isinstance(index, bool) or not isinstance(index, int):
+            raise TypeError("index must be an integer segment position")
+        segment = self.segments[index]
+        if segment.data is None:
+            raise ValueError("Cannot replace a gap with segment data")
+        if not isinstance(data, RecordData):
+            raise TypeError("data must be a RecordData")
+        if data.metadata.n_frames != segment.n_frames:
+            raise ValueError("Replacement segment frame count must match its range")
+        if data.metadata.fs != self.metadata.fs:
+            raise ValueError("Replacement segment sampling frequency must match master")
+        if data.signals.kind != self.metadata.kind:
+            raise ValueError("Replacement segment signal kind must match master")
+        expanded = isinstance(data.signals, ExpandedSignals)
+        if expanded != (self.metadata.signal_layout == "expanded"):
+            raise ValueError("Replacement segment signal layout must match master")
+
+        names = tuple(signal.name for signal in data.metadata.signals)
+        if expanded:
+            if len(data.signals.values) != len(names) or any(
+                len(values) != segment.n_frames * spf
+                for values, spf in zip(
+                    data.signals.values, data.signals.samples_per_frame
+                )
+            ):
+                raise ValueError("Replacement segment values must match its metadata")
+        elif data.signals.values.shape != (segment.n_frames, len(names)):
+            raise ValueError("Replacement segment values must match its metadata")
+        if self.layout == "fixed":
+            if names != self.metadata.channel_names:
+                raise ValueError(
+                    "Fixed-layout segment channels must match master order"
+                )
+            samples_per_frame = (
+                data.signals.samples_per_frame if expanded else (1,) * len(names)
+            )
+            if samples_per_frame != self.metadata.samples_per_frame:
+                raise ValueError(
+                    "Fixed-layout segment samples per frame must match master"
+                )
+        elif any(name not in self.metadata.channel_names for name in names):
+            raise ValueError("Variable-layout segment channels must be in master")
+
+        entries = list(self.segments)
+        entries[index] = replace(segment, data=data)
+        return replace(self, segments=tuple(entries))
+
+    def shift_time(self, delta: datetime.timedelta) -> SegmentedRecordData:
+        """Shift the selected master start and each segment's stated time.
+
+        Source headers remain unchanged as provenance. A segment without a
+        stated date or time remains without one; the future writer derives
+        its output time from the selected master start and segment offset.
+        This does not change comments or annotations.
+
+        Parameters
+        ----------
+        delta : datetime.timedelta
+            Signed amount to add to stated dates and times.
+
+        Returns
+        -------
+        SegmentedRecordData
+            A new container with shifted selected times.
+        """
+        from wfdb.io._record_data_edits import _shift_base_time
+
+        date, time = _shift_base_time(
+            self.metadata.base_date, self.metadata.base_time, delta
+        )
+        entries = tuple(
+            replace(segment, data=segment.data.shift_time(delta))
+            if segment.data is not None
+            and (
+                segment.data.metadata.base_date is not None
+                or segment.data.metadata.base_time is not None
+            )
+            else segment
+            for segment in self.segments
+        )
+        return replace(
+            self,
+            metadata=replace(self.metadata, base_date=date, base_time=time),
+            segments=entries,
+        )
 
     def plot(
         self,
@@ -345,9 +494,42 @@ def read_segments(
                     data = _from_read_model(model)
                 entries.append(SegmentData(segment.seg_name, first, last, data))
             offset = end
+        selected_date, selected_time = _adjust_time(
+            fields.base_date, fields.base_time, fields.fs, start
+        )
         return SegmentedRecordData(
             source_header=_from_parsed_header(parsed),
             channel_header=_from_parsed_header(channel_parsed),
             source_selection=SourceSelection(start, stop, tuple(channels)),
             segments=tuple(entries),
+            metadata=SegmentedRecordMetadata(
+                record_name=fields.record_name,
+                n_frames=stop - start,
+                fs=fields.fs,
+                channel_names=tuple(wanted_names),
+                samples_per_frame=tuple(
+                    (channel_parsed.signals[channel].samps_per_frame or 1)
+                    if layout == "expanded"
+                    else 1
+                    for channel in channels
+                ),
+                kind=kind,
+                signal_layout=layout,
+                counter_frequency=fields.counter_freq,
+                base_counter=(
+                    fields.base_counter
+                    + start
+                    * (
+                        fields.counter_freq
+                        if fields.counter_freq is not None
+                        else fields.fs
+                    )
+                    / fields.fs
+                    if fields.base_counter is not None
+                    else None
+                ),
+                base_date=selected_date,
+                base_time=selected_time,
+                comments=parsed.comments,
+            ),
         )

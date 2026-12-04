@@ -801,7 +801,9 @@ provenance. A preserved segment sequence is available through
 ``read_segments`` reads the selected window eagerly and returns a
 ``SegmentedRecordData``. Its ``source_header`` is the master header, and
 ``channel_header`` is the variable-layout header or the first non-gap fixed
-segment header. Each entry has a name and ``master_start``/``master_stop``:
+segment header. Its ``metadata`` describes the selected master view, including
+the selected start time and channels, separately from the source headers.
+Each entry has a name and ``master_start``/``master_stop``:
 absolute, clipped master-record frame positions. In contrast,
 ``RecordData.source_segments`` uses offsets in the returned combined view.
 A ``~`` gap has ``data=None``. A real entry contains a ``RecordData``
@@ -810,10 +812,17 @@ there. A real entry can therefore have zero channels. The layout header is
 never an entry, and selected channels are not padded across segments. A
 segment with values can be written on its own with ``data.write(path)``;
 writing a zero-channel entry raises ``ValueError``.
+``with_segment(index, data)`` replaces a real segment after checking its
+frame count, signal kind and layout, sampling frequency, and channel mapping.
+``shift_time(delta)`` moves the selected master start and stated segment
+times together, while keeping source headers as provenance.
 Call ``segments.plot()`` to show all loaded entries on one master-record
 timeline, with segment boundaries marked and gaps shaded.
 
 .. autoclass:: wfdb.io.SegmentedRecordData
+    :no-index:
+
+.. autoclass:: wfdb.io.SegmentedRecordMetadata
     :no-index:
 
 .. autoclass:: wfdb.io.SegmentData
