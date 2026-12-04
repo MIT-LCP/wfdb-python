@@ -174,6 +174,26 @@ class RecordData:
             raise AttributeError(f"RecordData has no attribute {name!r}; {hint}")
         raise AttributeError(f"RecordData has no attribute {name!r}")
 
+    def plot(self, annotation=None, **kwargs):
+        """Plot this record and optional annotations.
+
+        Parameters
+        ----------
+        annotation : Annotation, optional
+            Annotations to overlay on the signal channels.
+        **kwargs
+            Plot options accepted by ``plot_wfdb``, including
+            ``time_units``, ``title``, and ``return_fig``.
+
+        Returns
+        -------
+        matplotlib.figure.Figure or None
+            The figure when ``return_fig=True``; otherwise show the plot.
+        """
+        from wfdb.plot.plot import plot_wfdb
+
+        return plot_wfdb(record=self, annotation=annotation, **kwargs)
+
     def __setstate__(self, state: dict) -> None:
         """Load saved reads that predate the private reader model."""
         restored = dict(state)

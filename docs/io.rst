@@ -23,6 +23,9 @@ physical or digital values. The required ``layout`` is ``"uniform"`` to
 average multiple samples per frame or ``"expanded"`` to retain every sample.
 Multi-segment records are combined. Use ``read_segments`` for uncombined
 segments, or ``rdrecord`` for the mutable legacy ``Record`` or ``MultiRecord``.
+Call ``record.plot(annotation=..., return_fig=True)`` to plot a ``RecordData``
+directly. ``plot_wfdb`` also accepts it alongside legacy ``Record`` objects.
+Masked digital samples appear as gaps in the plot.
 
 When selecting channels by name, ``read_record`` raises
 an error if any requested name is absent from the source header. Use

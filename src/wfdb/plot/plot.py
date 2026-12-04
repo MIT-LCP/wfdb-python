@@ -4,6 +4,7 @@ import warnings
 import numpy as np
 
 from wfdb.io.record import rdrecord
+from wfdb.io.signal_values import ExpandedSignals, RecordData
 from wfdb.io.util import downround, upround
 
 
@@ -879,12 +880,10 @@ def plot_wfdb(
     This function implements the base functionality of the `plot_items`
     function, while allowing direct input of WFDB objects.
 
-    If the record object is input, the function will extract from it:
-      - signal values, from the `e_p_signal`, `e_d_signal`, `p_signal`, or
-        `d_signal` attribute (in that order of priority.)
-      - frame frequency, from the `fs` attribute
-      - signal names, from the `sig_name` attribute
-      - signal units, from the `units` attribute
+    If a ``Record`` or ``RecordData`` is input, the function extracts:
+      - loaded signal values, from the selected form on ``RecordData`` or
+        the first available signal array on ``Record``
+      - frame frequency, channel names, and units from the record metadata
 
     If the annotation object is input, the function will extract from it:
       - sample locations, from the `sample` attribute
@@ -896,8 +895,8 @@ def plot_wfdb(
 
     Parameters
     ----------
-    record : WFDB Record, optional
-        The Record object to be plotted.
+    record : Record or RecordData, optional
+        The loaded record to be plotted.
     annotation : WFDB Annotation, optional
         The Annotation object to be plotted.
     plot_sym : bool, optional
@@ -974,7 +973,14 @@ def plot_wfdb(
     )
 
     if record:
-        if record.e_p_signal is not None or record.e_d_signal is not None:
+        if isinstance(record, RecordData):
+            if isinstance(record.signals, ExpandedSignals):
+                sampling_freq = [
+                    spf * record.metadata.fs for spf in record.signals.samples_per_frame
+                ]
+            else:
+                sampling_freq = record.metadata.fs
+        elif record.e_p_signal is not None or record.e_d_signal is not None:
             sampling_freq = [spf * record.fs for spf in record.samps_per_frame]
         else:
             sampling_freq = record.fs
@@ -999,7 +1005,7 @@ def plot_wfdb(
     if annotation and annotation.fs is not None:
         ann_freq = annotation.fs
     elif record:
-        ann_freq = record.fs
+        ann_freq = fs
     else:
         ann_freq = None
 
@@ -1025,13 +1031,29 @@ def plot_wfdb(
     )
 
 
+def _record_data_plot_values(record):
+    """Replace masked digital samples with gaps in a plotting-only view."""
+    values = record.signals.values
+    if record.signals.kind != "digital":
+        return values
+
+    def visible(array):
+        if np.ma.isMaskedArray(array) and np.ma.is_masked(array):
+            return array.astype("float64").filled(np.nan)
+        return array
+
+    if isinstance(record.signals, ExpandedSignals):
+        return tuple(visible(array) for array in values)
+    return visible(values)
+
+
 def _get_wfdb_plot_items(record, annotation, plot_sym, plot_aux=False):
     """Get items to plot from WFDB objects.
 
     Parameters
     ----------
-    record : WFDB Record
-        The Record object to be plotted
+    record : Record or RecordData
+        The loaded record to be plotted
     annotation : WFDB Annotation
         The Annotation object to be plotted
     plot_sym : bool
@@ -1085,7 +1107,25 @@ def _get_wfdb_plot_items(record, annotation, plot_sym, plot_aux=False):
     """
     # Get record attributes
     if record:
-        if record.e_p_signal is not None:
+        if isinstance(record, RecordData):
+            signal = _record_data_plot_values(record)
+            n_sig = (
+                len(signal)
+                if isinstance(record.signals, ExpandedSignals)
+                else signal.shape[1]
+            )
+            if n_sig == 0:
+                raise ValueError("The record has no signal to plot")
+            fs = record.metadata.fs
+            sig_name = [str(s.name) for s in record.metadata.signals]
+            sig_units = (
+                [str(s.units) for s in record.metadata.signals]
+                if record.signals.kind == "physical"
+                else ["adu"] * n_sig
+            )
+            record_name = "Record: %s" % record.metadata.record_name
+            ylabel = ["/".join(pair) for pair in zip(sig_name, sig_units)]
+        elif record.e_p_signal is not None:
             signal = record.e_p_signal
             n_sig = len(signal)
             physical = True
@@ -1104,14 +1144,15 @@ def _get_wfdb_plot_items(record, annotation, plot_sym, plot_aux=False):
         else:
             raise ValueError("The record has no signal to plot")
 
-        fs = record.fs
-        sig_name = [str(s) for s in record.sig_name]
-        if physical:
-            sig_units = [str(s) for s in record.units]
-        else:
-            sig_units = ["adu"] * n_sig
-        record_name = "Record: %s" % record.record_name
-        ylabel = ["/".join(pair) for pair in zip(sig_name, sig_units)]
+        if not isinstance(record, RecordData):
+            fs = record.fs
+            sig_name = [str(s) for s in record.sig_name]
+            if physical:
+                sig_units = [str(s) for s in record.units]
+            else:
+                sig_units = ["adu"] * n_sig
+            record_name = "Record: %s" % record.record_name
+            ylabel = ["/".join(pair) for pair in zip(sig_name, sig_units)]
     else:
         signal = fs = ylabel = record_name = sig_units = None
 
@@ -1180,7 +1221,7 @@ def _get_wfdb_plot_items(record, annotation, plot_sym, plot_aux=False):
                 if compact_ann_aux is not None:
                     compact_ann_aux.append(ann_aux[ch] if ch in ann_chans else None)
                 if ch in sig_chans:
-                    ylabel.append("".join([sig_name[ch], sig_units[ch]]))
+                    ylabel.append("/".join([sig_name[ch], sig_units[ch]]))
                 else:
                     ylabel.append("ch_%d/NU" % ch)
             ann_samp = compact_ann_samp
