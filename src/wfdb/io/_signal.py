@@ -2034,7 +2034,11 @@ def _skew_sig(sig, skew, n_sig, read_len, fmt, nan_replace, samps_per_frame=None
             # Insert nans where skewed signal overran dat file
             for ch in range(n_sig):
                 if nan_replace[ch] > 0:
-                    sig[ch][-nan_replace[ch] :] = _digi_nan(fmt)
+                    count = nan_replace[ch] * samps_per_frame[ch]
+                    # Format 8 has no reserved missing value. The modern reader
+                    # carries this tail in its mask; zero is only a placeholder.
+                    marker = _digi_nan(fmt)
+                    sig[ch][-count:] = 0 if marker is None else marker
         # Uniform array
         else:
             # Shift the channel samples
@@ -2047,7 +2051,8 @@ def _skew_sig(sig, skew, n_sig, read_len, fmt, nan_replace, samps_per_frame=None
             # Insert nans where skewed signal overran dat file
             for ch in range(n_sig):
                 if nan_replace[ch] > 0:
-                    sig[-nan_replace[ch] :, ch] = _digi_nan(fmt)
+                    marker = _digi_nan(fmt)
+                    sig[-nan_replace[ch] :, ch] = 0 if marker is None else marker
 
     return sig
 

@@ -4118,6 +4118,22 @@ def _rdrecord(
 
     # A single segment record
     elif isinstance(record, Record):
+        markerless_tails = [
+            min(
+                sampto - sampfrom,
+                max(0, sampto + (record.skew[channel] or 0) - record.sig_len),
+            )
+            if not ignore_skew and record.fmt[channel] == "8"
+            else 0
+            for channel in channels
+        ]
+        if not physical and any(markerless_tails):
+            raise ValueError(
+                "Cannot represent the skewed tail of a format 8 signal in a "
+                "digital legacy Record: format 8 has no missing-sample marker. "
+                "Use read_signals for masked digital values, read physical "
+                "values, or set ignore_skew=True."
+            )
         values = _signal._rd_segment(
             file_name=record.file_name,
             dir_name=dir_name,
@@ -4151,6 +4167,14 @@ def _rdrecord(
                 return_res=return_res,
             )
         )
+        if physical:
+            for channel, frames in enumerate(markerless_tails):
+                if frames:
+                    if smooth_frames:
+                        record.p_signal[-frames:, channel] = np.nan
+                    else:
+                        factor = record.samps_per_frame[channel] or 1
+                        record.e_p_signal[channel][-frames * factor :] = np.nan
 
     # A multi segment record
     else:
