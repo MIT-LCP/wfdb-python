@@ -426,7 +426,7 @@ def _digital_values_for_write(values, formats, expanded):
             return data
         if marker is None:
             raise ValueError(
-                f"format {fmt} has no missing-sample marker; "
+                f"format {fmt} is not writable and has no missing-sample marker; "
                 "choose a writable format that can store missing samples"
             )
         dtype = np.promote_types(data.dtype, np.min_scalar_type(marker))

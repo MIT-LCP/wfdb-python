@@ -164,3 +164,10 @@ def test_legacy_adc_rejects_format8_nan_clearly():
     record.p_signal[2, 0] = np.nan
     with pytest.raises(ValueError, match="without a missing-sample marker"):
         record.adc()
+
+
+def test_legacy_adc_converts_format8_without_gaps():
+    """Legacy Record.adc can convert format 8 values without missing samples."""
+    physical = wfdb.rdrecord("sample-data/binformats", physical=True, sampto=8)
+    digital = wfdb.rdrecord("sample-data/binformats", physical=False, sampto=8)
+    np.testing.assert_array_equal(physical.adc(), digital.d_signal)
