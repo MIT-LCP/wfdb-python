@@ -827,6 +827,13 @@ start time, while source headers remain provenance. This writer accepts local
 record stems, supported writable cloud URIs, and local ``.wfdb`` archives.
 It stages every file before replacing a local destination.
 
+For example, write a selected window while keeping its segment boundaries::
+
+    segments = wfdb.read_segments(
+        "path/to/multi-segment-record", layout="uniform", start=0, stop=1000
+    )
+    segments.write("selected-segments")
+
 .. autoclass:: wfdb.io.SegmentedRecordData
     :no-index:
 

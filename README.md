@@ -96,6 +96,17 @@ selected = record.select(start=0, stop=1000)
 wfdb.write_record("selected", selected)
 ```
 
+To keep the boundaries of a multi-segment record, read and write its
+segments instead. This also preserves gaps between segments:
+
+```python
+segments = wfdb.read_segments(
+    "path/to/multi-segment-record", layout="uniform", start=0, stop=1000
+)
+segments.write("selected-segments")
+# Equivalent: wfdb.write_segments("selected-segments", segments)
+```
+
 Use `write_signals` to create a single-segment record from arrays. In that
 case, supply the sampling frequency, value kind, storage format, channel
 names, and units:
