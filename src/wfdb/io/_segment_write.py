@@ -72,6 +72,39 @@ def _validate_selected_segments(data: SegmentedRecordData) -> None:
             data.with_segment(index, segment.data)
     if offset != data.source_selection.stop:
         raise ValueError("Segment ranges must cover the selected master")
+    if data.layout == "fixed" and not any(
+        segment.data is not None and segment.data.metadata.n_signals
+        for segment in data.segments
+    ):
+        raise ValueError(
+            "Cannot write a fixed-layout record without a data segment to define "
+            "its channels; select a window that includes one"
+        )
+
+
+def _master_formats(data: SegmentedRecordData, formats):
+    """Validate a format choice given for all channels or in master order."""
+    if formats is None or isinstance(formats, str):
+        return formats
+    if not isinstance(formats, (list, tuple)):
+        raise TypeError("formats must be a string or a sequence of strings")
+    if len(formats) != data.metadata.n_signals:
+        raise ValueError(
+            "formats must contain one value per selected channel, in master order"
+        )
+    if any(not isinstance(fmt, str) for fmt in formats):
+        raise TypeError("formats must contain strings")
+    return tuple(formats)
+
+
+def _segment_formats(data: SegmentedRecordData, formats, segment_data):
+    """Map master-order formats to one segment's own channels."""
+    if formats is None or isinstance(formats, str):
+        return formats
+    names = data.metadata.channel_names
+    return [
+        formats[names.index(signal.name)] for signal in segment_data.metadata.signals
+    ]
 
 
 def _selected_master_time(data: SegmentedRecordData):
@@ -168,7 +201,7 @@ def _write_master_header(staging, name, data, segments, date, time):
     _header._write_header_lines(name, lines, staging, None)
 
 
-def _write_staged_files(staging, name, data, signal_alignment):
+def _write_staged_files(staging, name, data, signal_alignment, formats):
     """Encode every segment, then its layout and master headers in staging."""
     date, time = _selected_master_time(data)
     width = max(4, len(str(len(data.segments))))
@@ -197,6 +230,7 @@ def _write_staged_files(staging, name, data, signal_alignment):
         current.write(
             os.path.join(staging, segment_name),
             signal_alignment=signal_alignment,
+            formats=_segment_formats(data, formats, current),
         )
     if data.layout == "variable":
         layout_name = f"{name}_layout"
@@ -224,7 +258,9 @@ def _warn_overwrites(directory, names):
         )
 
 
-def write_segments(path, data: SegmentedRecordData, *, signal_alignment=None) -> None:
+def write_segments(
+    path, data: SegmentedRecordData, *, signal_alignment=None, formats=None
+) -> None:
     """Write a selected segmented view under a new multi-segment record name.
 
     Every real segment is encoded through ``RecordData.write``. A zero-channel
@@ -241,12 +277,24 @@ def write_segments(path, data: SegmentedRecordData, *, signal_alignment=None) ->
         Selected segmented result to write.
     signal_alignment : {"aligned", "raw"}, optional
         Required if a written segment has nonzero skew.
+    formats : str or sequence of str, optional
+        Target storage format for every channel, or one format per selected
+        channel in master order. Each segment receives the formats of the
+        channels it contains. Required when a source format cannot be
+        written or loaded segments do not establish one format.
+
+    Raises
+    ------
+    ValueError
+        If the selection cannot form a valid record, such as a fixed-layout
+        window containing only ``~`` gaps.
     """
     if not isinstance(data, SegmentedRecordData):
         raise TypeError("data must be a SegmentedRecordData")
     if signal_alignment not in (None, "aligned", "raw"):
         raise ValueError("signal_alignment must be 'aligned' or 'raw'")
     _validate_selected_segments(data)
+    formats = _master_formats(data, formats)
     destination = os.fspath(path)
     archive = is_archive_path(destination)
     if archive and is_cloud_path(destination):
@@ -262,7 +310,7 @@ def write_segments(path, data: SegmentedRecordData, *, signal_alignment=None) ->
     check_cloud_write(directory, destination if archive else None)
     if archive:
         with tempfile.TemporaryDirectory(prefix="wfdb-segments-") as staging:
-            _write_staged_files(staging, name, data, signal_alignment)
+            _write_staged_files(staging, name, data, signal_alignment, formats)
             if os.path.exists(destination):
                 warnings.warn(
                     f"Writing segmented record replaces {destination!r}",
@@ -274,13 +322,13 @@ def write_segments(path, data: SegmentedRecordData, *, signal_alignment=None) ->
                         output.write(file_name, source.read())
     elif is_cloud_path(directory):
         with staged_cloud_write(directory, f"{name}.hea") as staging:
-            _write_staged_files(staging, name, data, signal_alignment)
+            _write_staged_files(staging, name, data, signal_alignment, formats)
             _warn_overwrites(directory, os.listdir(staging))
     else:
         directory = directory or os.curdir
         with tempfile.TemporaryDirectory(
             dir=directory, prefix=".wfdb-segments-"
         ) as staging:
-            _write_staged_files(staging, name, data, signal_alignment)
+            _write_staged_files(staging, name, data, signal_alignment, formats)
             _warn_overwrites(directory, os.listdir(staging))
             _move_files_into_place(staging, directory)

@@ -230,3 +230,84 @@ def test_skewed_segment_requires_alignment(tmp_path):
     _assert_signal_values(
         copied.signals.values, original.signals.values, "physical", "uniform"
     )
+
+
+def _fixed_record_with_gap(directory, signal_file, fmt, line):
+    """Create a fixed-layout record with one data segment followed by a gap."""
+    shutil.copy(f"sample-data/{signal_file}", directory / signal_file)
+    (directory / "part.hea").write_text(f"part 1 200 499\n{signal_file} {line}\n")
+    (directory / "gapped.hea").write_text("gapped/2 1 200 998\npart 499\n~ 499\n")
+    return directory / "gapped"
+
+
+def test_fixed_gap_only_window_is_rejected_before_writing(tmp_path):
+    """A fixed-layout output needs a data segment to define its channels."""
+    source = _fixed_record_with_gap(
+        tmp_path, "binformats.d1", "16", "16 200/mV 16 0 -32766 -750 0 sig"
+    )
+    gaps = wfdb.read_segments(source, layout="uniform", start=600, stop=700)
+    assert [segment.data for segment in gaps.segments] == [None]
+    output = tmp_path / "out"
+    output.mkdir()
+
+    with pytest.raises(ValueError, match="without a data segment"):
+        wfdb.write_segments(output / "copy", gaps)
+    assert list(output.iterdir()) == []
+
+
+@pytest.mark.parametrize("kind", ["physical", "digital"])
+@pytest.mark.parametrize("layout", ["uniform", "expanded"])
+def test_unwritable_source_format_uses_formats_option(tmp_path, kind, layout):
+    """Format 8 segments can be written by choosing a writable format."""
+    source = _fixed_record_with_gap(
+        tmp_path, "binformats.d0", "8", "8 200/mV 12 0 -2047 -31143 0 sig"
+    )
+    parts = wfdb.read_segments(source, kind=kind, layout=layout, stop=700)
+    output = tmp_path / "out"
+    output.mkdir()
+
+    with pytest.raises(ValueError, match="only supports writing"):
+        wfdb.write_segments(output / "copy", parts)
+    assert list(output.iterdir()) == []
+
+    parts.write(output / "copy", formats="16")
+    copied = wfdb.read_segments(output / "copy", kind=kind, layout=layout)
+    assert [segment.name for segment in copied.segments] == ["copy_0001", "~"]
+    assert copied.segments[0].data.metadata.channels[0].storage.format == "16"
+    _assert_signal_values(
+        copied.segments[0].data.signals.values,
+        parts.segments[0].data.signals.values,
+        kind,
+        layout,
+    )
+
+
+def test_per_channel_formats_follow_master_order(tmp_path):
+    """Each variable-layout segment receives its own channels' formats."""
+    parts = wfdb.read_segments(
+        VARIABLE, layout="uniform", start=25000, stop=55000, channels=[2, 0]
+    )
+    names = parts.metadata.channel_names
+    chosen = dict(zip(names, ["16", "212"]))
+
+    wfdb.write_segments(tmp_path / "copy", parts, formats=[chosen[n] for n in names])
+
+    copied = wfdb.read_segments(tmp_path / "copy", layout="uniform")
+    checked = 0
+    for segment in copied.segments:
+        if segment.data is None:
+            continue
+        for signal, channel in zip(
+            segment.data.metadata.signals, segment.data.metadata.channels
+        ):
+            assert channel.storage.format == chosen[signal.name]
+            checked += 1
+    assert checked > 1
+
+
+def test_formats_length_is_checked_before_writing(tmp_path):
+    """A per-channel format list must match the selected master channels."""
+    parts = wfdb.read_segments(FIXED, layout="uniform", start=74996, stop=75004)
+    with pytest.raises(ValueError, match="one value per selected channel"):
+        wfdb.write_segments(tmp_path / "copy", parts, formats=["16"])
+    assert list(tmp_path.iterdir()) == []

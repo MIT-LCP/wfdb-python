@@ -304,7 +304,7 @@ class SegmentedRecordData:
             segments=entries,
         )
 
-    def write(self, path, *, signal_alignment=None) -> None:
+    def write(self, path, *, signal_alignment=None, formats=None) -> None:
         """Write the selected segments as a multi-segment WFDB record.
 
         The destination is a local record stem, a supported cloud URI, or a
@@ -320,10 +320,13 @@ class SegmentedRecordData:
         signal_alignment : {"aligned", "raw"}, optional
             Required when any written segment has nonzero skew, with the
             same meaning as for ``RecordData.write``.
+        formats : str or sequence of str, optional
+            Target storage format for every channel, or one format per
+            selected channel in master order, as for ``write_segments``.
         """
         from wfdb.io._segment_write import write_segments
 
-        write_segments(path, self, signal_alignment=signal_alignment)
+        write_segments(path, self, signal_alignment=signal_alignment, formats=formats)
 
     def plot(
         self,

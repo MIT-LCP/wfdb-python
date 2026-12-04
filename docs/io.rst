@@ -825,7 +825,13 @@ boundaries and ``~`` gaps; a real segment with no selected channels becomes a
 ``~`` gap of the same length. The selected master metadata supplies the output
 start time, while source headers remain provenance. This writer accepts local
 record stems, supported writable cloud URIs, and local ``.wfdb`` archives.
-It stages every file before replacing a local destination.
+It stages every file before replacing a local destination. Segment and layout
+headers take their start times, including dates, from the selected master.
+Pass ``formats="16"`` for every channel, or one format per selected channel in
+master order, when a source format cannot be written or loaded segments do not
+establish one format; each segment receives its own channels' formats. A
+fixed-layout selection containing only ``~`` gaps is rejected because no data
+segment would define its channels.
 
 For example, write a selected window while keeping its segment boundaries::
 
