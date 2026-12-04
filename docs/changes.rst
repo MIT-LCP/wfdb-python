@@ -7,6 +7,165 @@ This page lists recent changes in the `wfdb` package (since version 4.0.0) that 
 
 .. towncrier release notes start
 
+Version 5.18.0 (Dec 2026)
+-------------------------
+
+This release adds validated edits to ``RecordData``, a segment-preserving
+``read_segments`` reader, and support for passing ``RecordData`` to
+``write_record``. ``read_signals`` now returns the same class under its
+``RecordData`` name; ``SignalRead`` is a deprecated alias. The newer
+``read_record`` still returns mutable ``Record`` or ``MultiRecord`` in 5.x.
+
+Selected-record writes now derive initial values and signed checksums from
+the encoded samples, so some headers change while signal data bytes remain
+the same. Format-8 partial reads now reconstruct samples from preceding
+differences, correcting values returned by earlier releases. See
+:doc:`migration` for examples of the new edit methods and writer pair.
+
+**Leave Record feature counts unchanged when an empty signal fails**
+  ``Record.set_d_features`` no longer changes ``sig_len`` or ``n_sig`` before
+  raising on an empty digital signal.
+
+**Report missing channel names on empty headers**
+  ``read_signals`` now gives a clear ``ValueError`` when
+  ``missing_channels="ignore"`` selects no channel from a header with no
+  signal lines, instead of raising an internal ``TypeError``.
+
+**Read fixed-layout records with empty segments**
+  ``read_signals`` now returns missing samples for ``~`` gaps in fixed-layout
+  multi-segment records, including windows entirely inside a gap. A record
+  containing only gaps raises a clear ``ValueError`` because it has no signal
+  header to define its channels.
+
+**Choose calibration when writing physical RecordData**
+  ``RecordData.write`` and ``write_record`` now accept paired ``adc_gain`` and
+  ``baseline`` options for physical ``RecordData``. The options are validated
+  before files are created and leave the loaded data unchanged. Explicit
+  calibration and format changes that recode missing samples regenerate
+  sample-dependent header fields, including initial values and checksums.
+
+**Read multi-segment records without combining them**
+  New ``read_segments`` returns a ``SegmentedRecordData`` with the master and
+  channel-defining headers plus ordered, clipped segment entries. Real
+  segments contain ``RecordData`` values with only their present selected
+  channels; ``~`` gaps have ``data=None``. The selected segments are loaded
+  eagerly, and data segments with selected channels can be written on their
+  own.
+
+**Clarify multi-segment read errors**
+  ``read_signals`` now raises ``ValueError`` when a variable-layout selection
+  has no channels in the requested range. Previously a uniform read printed a
+  message and returned an empty result, while an expanded read raised
+  ``IndexError``. It also identifies the channel and differing field when
+  segment calibration or storage fields prevent a combined digital read.
+
+**Use modern range names in multi-segment signal-read errors**
+  ``read_signals`` now reports ``start`` and ``stop`` when a multi-segment
+  selection is out of bounds. ``read_signals`` and ``read_record`` also use
+  accurate record-length wording consistent with ``read_segments``.
+
+**Edit digital calibration with an explicit meaning**
+  ``RecordData.with_calibration(adc_gain=..., baseline=..., mode=...)`` now
+  validates a complete per-channel calibration. ``mode="reinterpret"`` keeps
+  the digital samples; ``mode="rescale"`` adjusts them using the existing ADC
+  rounding rule to preserve physical values as closely as possible. Rescaling
+  rejects unknown current calibration and values outside the target format's
+  valid range. Physical values continue to choose calibration when written.
+
+**Select and replace loaded RecordData values**
+  ``RecordData.select`` copies a frame and channel selection from the current
+  arrays, preserving source provenance. ``RecordData.with_values`` validates
+  replacement arrays of the same kind and layout, including an explicit
+  missing-sample policy for plain digital arrays. Both return independent
+  results. ``select`` recomputes sample-dependent header fields when the
+  selected data has enough calibration information. Writing a result of
+  either edit method derives initial values and checksums from the values
+  being saved.
+
+**Edit RecordData channel labels and comments**
+  ``RecordData.with_channels(names=..., units=...)`` and
+  ``RecordData.with_comments(...)`` return independent results with validated
+  printable ASCII header text. Comments cannot begin or end with spaces or
+  ``#`` because the current reader strips them. Names may contain internal
+  spaces; uniqueness is checked only when names are supplied, so unit
+  corrections work on records with duplicate source names. The selected view
+  changes while source provenance stays unchanged. Changing units corrects the
+  label without rescaling samples or changing calibration.
+
+**Name selected signal records RecordData**
+  ``read_signals`` now returns a ``RecordData`` object. ``SignalRead`` remains
+  a deprecated alias for the same class in this release; accessing the alias
+  through ``wfdb`` or ``wfdb.io`` warns, while reading records does not. Old
+  pickles still load through their historical class path, and new pickles
+  store the ``RecordData`` class name.
+
+**Shift the selected start time of RecordData**
+  ``RecordData.shift_time(datetime.timedelta(...))`` returns an independent
+  result with a shifted start date and time. Complete timestamps move
+  together, time-only values wrap within the day, and date-only values accept
+  whole-day shifts and gain midnight so they can be written. The source
+  header retains its original timestamp; writing uses the shifted selected
+  timestamp. Comments, annotations, and counter fields are unchanged.
+
+**Write accurate initial values and checksums from RecordData**
+  ``RecordData.write`` and ``write_record(path, RecordData)`` now derive
+  ``init_value`` and ``checksum`` from the encoded samples on every write.
+  This corrects stale source declarations after frame smoothing or skew
+  alignment. Derived checksums use WFDB's signed 16-bit form. Headers that
+  omitted ADC fields may gain ``adc_res`` and ``adc_zero`` when the derived
+  declarations require them. Signal data bytes are unchanged. The mutable
+  ``Record`` writer keeps its existing behavior.
+
+**Keep source provenance when pickling signal reads**
+  Pickling and restoring a ``RecordData`` now preserves its source header and
+  selected frame and channel coordinates for single- and multi-segment reads.
+
+**Fill required ADC fields when writing derived signal declarations**
+  Writing a selected or edited record whose source header omits ``adc_res``
+  or ``adc_zero`` now fills those fields when a derived initial value or
+  checksum requires them on the output signal line. This also fixes legacy
+  partial writes of such records.
+
+**Write RecordData with write_record**
+  ``write_record(path, data)`` now accepts ``RecordData`` and produces the
+  same files as ``data.write(path)``. Both forms accept ``signal_alignment``
+  and ``formats`` for this type. ``kind`` and ``layout`` continue to select
+  loaded forms only for mutable ``Record`` objects. Existing ``Record``
+  writing behavior is unchanged.
+
+**Read gaps in format 8 signals**
+  ``read_signals`` now represents gaps in format 8 multi-segment records with
+  masked digital samples or physical NaNs. Conversions preserve those gaps.
+  Physical-to-digital conversion also works for format 8 reads without gaps.
+  The legacy ``Record.adc()`` method now also works for format 8 records
+  without gaps.
+  Legacy ADC conversion now raises a clear ``ValueError`` for a format 8 NaN.
+  A masked format 8 digital read cannot be projected to a legacy ``Record``
+  because format 8 has no missing-sample marker. Writing such a read requires
+  a writable target format with a marker, such as ``formats="16"``.
+
+**Read skewed format-8 signals to the record end**
+  Aligned ``read_signals`` values now identify the unavailable tail of a
+  skewed format-8 signal with a digital mask or physical NaNs. This also
+  works in expanded and multi-segment reads. Legacy ``rdrecord`` returns
+  physical NaNs, or raises a clear ``ValueError`` for digital values because
+  format 8 has no digital missing-sample marker; ``ignore_skew=True`` can
+  read the raw values.
+
+  Expanded reads of skewed signals with more than one sample per frame
+  previously returned some samples beyond the end of the signal as zero
+  instead of missing. Every sample of each missing frame is now marked, in
+  ``rdrecord`` as well as the modern readers, for all signal formats.
+
+**Correct partial reads of format-8 signals**
+  Windowed reads beginning after frame zero now include preceding stored
+  differences when reconstructing format-8 samples. This fixes incorrect
+  values in ``read_signals``, ``read_record``, ``rdrecord``, and multi-segment
+  reads. These windowed values now differ from earlier wfdb-python releases
+  and the WFDB C ``rdsamp``, which restarts from the header's initial value
+  when seeking into format 8. A late window must process all preceding bytes;
+  this uses bounded memory but can take about as long as a full read.
+
 Version 5.17.0 (Dec 2026)
 -------------------------
 

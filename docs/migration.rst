@@ -22,8 +22,9 @@ The older names keep working, so you can switch one call at a time. Calling a
 legacy function, such as ``rdrecord`` or ``Record.wrsamp``, emits a
 ``DeprecationWarning`` that names its replacement. Python shows these
 warnings in scripts, notebooks and test suites, but not by default when the
-call comes from another installed package. The legacy names will be removed
-in a future major release. Names whose replacement does not yet cover every
+call comes from another installed package. The legacy names will remain
+available in 6.0; their eventual removal has not been scheduled. Names whose
+replacement does not yet cover every
 use do not warn: ``rdheader``, the module-level ``wrsamp`` and ``wrann``,
 ``mrgann``, ``dl_files`` and ``MultiRecord.wrsamp``. Nor do the legacy
 attribute and argument names. Legacy readers still accept ``pn_dir`` with a
@@ -83,6 +84,38 @@ masked array per channel. ``np.asarray`` and ``.data`` discard the mask, so
 handle gaps before passing digital values to code that expects plain arrays.
 ``RecordData.write`` preserves masked gaps and may require ``formats=`` when
 the loaded segments disagree about a channel's storage format.
+
+``RecordData`` also supports validated edits. ``select`` chooses frames and
+channels from the loaded view; ``with_values`` replaces samples without
+changing its shape. ``with_channels`` corrects names or units,
+``with_comments`` replaces comments, and ``shift_time`` moves the selected
+start date or time. Each returns an independent result and retains the source
+header as provenance. For digital values, ``with_calibration`` requires an
+explicit choice: ``mode="rescale"`` changes the stored integers to preserve
+physical values, while ``mode="reinterpret"`` keeps the integers and changes
+their physical meaning. For physical values, choose ``adc_gain`` and
+``baseline`` together when calling ``write_record`` or ``RecordData.write``.
+The writer derives initial values and signed checksums from the encoded
+samples, so those header declarations can differ from the source after an
+edit, smoothing, or skew alignment.
+
+For example::
+
+    data = wfdb.read_signals("100", kind="physical", layout="uniform")
+    data = data.select(start=100, stop=1100)
+    data = data.with_channels(names=["Lead II", "Lead V5"])
+    wfdb.write_record("output/copy", data)
+
+``read_segments`` returns a ``SegmentedRecordData`` when the original segment
+boundaries matter. Its entries retain their order and frame positions;
+``~`` gaps have no data, and real segments contain ``RecordData`` values.
+The segments are loaded eagerly. In 5.x, ``read_record`` still returns the
+mutable ``Record`` or ``MultiRecord``; its 6.0 return-type change has not
+landed in this release.
+
+``shift_time`` leaves the source header, comments, annotations, and counter
+fields unchanged. Check those separately when preparing de-identified data.
+
 For new arrays, use ``write_signals``. It requires ``kind`` and ``formats``
 explicitly and writes one single-segment record. A plain digital array must
 declare ``missing="none"``; a masked array carries its missing positions.
