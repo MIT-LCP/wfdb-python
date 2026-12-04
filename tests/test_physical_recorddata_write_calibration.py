@@ -227,3 +227,59 @@ def test_old_physical_pickle_accepts_write_calibration(tmp_path):
     read.write(target, adc_gain=gain, baseline=baseline)
     restored = wfdb.read_signals(target, kind="digital", layout="uniform")
     assert [signal.adc_gain for signal in restored.metadata.signals] == gain
+
+
+@pytest.mark.parametrize("edit", ["partial", "select", "values"])
+def test_missing_adc_fields_are_filled_for_derived_declarations(tmp_path, edit):
+    """The n8 header can be written after selecting or editing its samples."""
+    source = "sample-data/n8_evoked_raw_95_F1_R9"
+    read = wfdb.read_signals(source, kind="physical", layout="uniform", stop=100)
+    if edit == "select":
+        read = read.select(start=1, stop=100)
+    elif edit == "values":
+        read = read.with_values(read.signals.values.copy())
+    destination = tmp_path / edit
+    read.write(destination)
+    header = wfdb.rdheader(str(destination))
+    assert header.adc_res == [24, 24]
+    assert header.adc_zero == [0, 0]
+    assert read.source_header.signals[0].adc_res is None
+
+
+def test_full_n8_write_accepts_explicit_format(tmp_path):
+    """A full read with formats= can write a header lacking ADC declarations."""
+    read = wfdb.read_signals(
+        "sample-data/n8_evoked_raw_95_F1_R9", kind="physical", layout="uniform"
+    )
+    destination = tmp_path / "full"
+    read.write(destination, formats="32")
+    header = wfdb.rdheader(str(destination))
+    assert header.adc_res == [32, 32]
+    assert header.adc_zero == [0, 0]
+
+
+def test_legacy_partial_n8_write_fills_required_adc_fields(tmp_path):
+    """The shared header writer also repairs a legacy partial write."""
+    record = wfdb.rdrecord(
+        "sample-data/n8_evoked_raw_95_F1_R9", physical=False, sampto=100
+    )
+    record.record_name = "legacy"
+    record.file_name = ["legacy.dat"] * record.n_sig
+    record.wrsamp(write_dir=str(tmp_path))
+    header = wfdb.rdheader(str(tmp_path / "legacy"))
+    assert header.adc_res == [24, 24]
+    assert header.adc_zero == [0, 0]
+
+
+def test_explicit_source_formats_do_not_change_bytes(tmp_path):
+    """Repeating the source formats does not refresh otherwise unchanged data."""
+    read = wfdb.read_signals("sample-data/100", kind="digital", layout="uniform")
+    implicit = tmp_path / "implicit"
+    explicit = tmp_path / "explicit"
+    implicit.mkdir()
+    explicit.mkdir()
+    read.write(implicit / "copy")
+    read.write(explicit / "copy", formats=["212", "212"])
+    assert {file.name: file.read_bytes() for file in implicit.iterdir()} == {
+        file.name: file.read_bytes() for file in explicit.iterdir()
+    }
