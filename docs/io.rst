@@ -697,6 +697,11 @@ The supported writable signal formats are those of ``Record.wrsamp``: 80,
 groupings fail through the existing writer. Encoding can allocate converted
 arrays, so large writes may use substantial memory.
 
+Every ``RecordData`` write derives the output header's initial values and
+checksums from the samples actually encoded. They can differ from the source
+header after skew alignment, frame smoothing, or a channel selection.
+Checksums may be written in an equivalent unsigned form.
+
 For physical values, pass ``adc_gain`` and ``baseline`` together to control
 the conversion to stored integers. Each must contain one value per selected
 channel. Gains must be positive and finite; baselines must be signed 32-bit
