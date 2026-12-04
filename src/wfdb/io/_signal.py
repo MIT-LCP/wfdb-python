@@ -12,6 +12,7 @@ MAX_I32 = 2147483647
 MIN_I32 = -2147483648
 
 CHECKSUM_MODULUS = 65536
+_FORMAT8_PREFIX_CHUNK_BYTES = 8 * 1024 * 1024
 
 # Formats in which all samples align with integer (power-of-two) boundaries
 ALIGNED_FMTS = ["8", "16", "32", "61", "80", "160"]
@@ -1187,6 +1188,39 @@ def _rd_segment(
     return signals
 
 
+def _format8_prefix_sums(
+    file_name,
+    dir_name,
+    pn_dir,
+    byte_offset,
+    samps_per_frame,
+    sampfrom,
+    wfdb_archive,
+):
+    """Sum preceding format-8 differences with bounded memory use."""
+    tsamps_per_frame = sum(samps_per_frame)
+    chunk_frames = max(1, _FORMAT8_PREFIX_CHUNK_BYTES // tsamps_per_frame)
+    sums = np.zeros(len(samps_per_frame), dtype="int64")
+    for first in range(0, sampfrom, chunk_frames):
+        count = min(chunk_frames, sampfrom - first)
+        differences = _rd_dat_file(
+            file_name,
+            dir_name,
+            pn_dir,
+            "8",
+            byte_offset + first * tsamps_per_frame,
+            count * tsamps_per_frame,
+            wfdb_archive=wfdb_archive,
+        ).reshape(count, tsamps_per_frame)
+        offset = 0
+        for channel, width in enumerate(samps_per_frame):
+            sums[channel] += np.sum(
+                differences[:, offset : offset + width], dtype="int64"
+            )
+            offset += width
+    return sums
+
+
 def _rd_dat_signals(
     file_name,
     dir_name,
@@ -1264,6 +1298,23 @@ def _rd_dat_signals(
     tsamps_per_frame = sum(samps_per_frame)
     # The signal length to read (per channel)
     read_len = sampto - sampfrom
+    # Format 8 stores differences, so a window needs their sum before its
+    # first frame. The WFDB C rdsamp seeks directly and restarts from initval
+    # for a later window; that differs from slicing a full read. We retain the
+    # actual samples by reading the prefix in bounded chunks.
+    prefix_sums = (
+        _format8_prefix_sums(
+            file_name,
+            dir_name,
+            pn_dir,
+            byte_offset,
+            samps_per_frame,
+            sampfrom,
+            wfdb_archive,
+        )
+        if fmt == "8" and sampfrom > 0 and not no_file
+        else None
+    )
 
     # Calculate parameters used to read and process the dat file
     (
@@ -1355,15 +1406,8 @@ def _rd_dat_signals(
         elif fmt == "160":
             sig_data = (sig_data.astype("int32") - 32768).astype("int16")
 
-    # For format 8, convert sample differences to absolute samples.  Note
-    # that if sampfrom is not 0, the results will be wrong, since we can't
-    # know the starting value without reading the entire record from the
-    # beginning - an inherent limitation of the format, and the use of
-    # format 8 is discouraged for this reason!  However, the following is
-    # consistent with the behavior of the WFDB library: the initial value
-    # specified by the header file is used as the starting sample value,
-    # regardless of where in the record we begin reading.  Therefore, the
-    # following should give the same results as rdsamp.
+    # For format 8, convert sample differences to absolute samples using the
+    # initial value and the sum of preceding differences in each channel.
     if fmt == "8":
         dif_frames = sig_data.reshape(-1, tsamps_per_frame)
         abs_frames = np.empty(dif_frames.shape, dtype="int32")
@@ -1374,7 +1418,9 @@ def _rd_dat_signals(
             ch_dif_signal = dif_frames[:, ch_start:ch_end]
             # Convert to a 1D array of absolute samples
             ch_abs_signal = ch_dif_signal.cumsum(dtype=abs_frames.dtype)
-            ch_abs_signal += init_value[ch]
+            ch_abs_signal += init_value[ch] + (
+                0 if prefix_sums is None else prefix_sums[ch]
+            )
             # Transfer to the output array
             ch_abs_signal = ch_abs_signal.reshape(ch_dif_signal.shape)
             abs_frames[:, ch_start:ch_end] = ch_abs_signal
