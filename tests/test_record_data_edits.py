@@ -92,6 +92,35 @@ def test_select_rebases_flattened_segments():
     np.testing.assert_array_equal(selected.signals.values, direct.signals.values)
 
 
+def test_flattened_physical_selection_keeps_absent_digital_declarations():
+    """Flattened physical metadata matches the direct multi-segment read."""
+    path = "sample-data/multi-segment/041s/041s"
+    selected = wfdb.read_signals(
+        path, layout="uniform", kind="physical", start=10, stop=20
+    ).select(start=2, stop=6)
+    direct = wfdb.read_signals(
+        path, layout="uniform", kind="physical", start=12, stop=16
+    )
+    assert selected.metadata == direct.metadata
+    assert selected.metadata.channels[0].storage.checksum is None
+    assert selected.to_digital().metadata == direct.to_digital().metadata
+
+
+def test_fixed_layout_selection_updates_source_signal_header():
+    """A selection starting in a later segment names that segment's header."""
+    path = "sample-data/multi-segment/fixed1/v102s"
+    read = wfdb.read_signals(
+        path, layout="uniform", kind="digital", start=74996, stop=75004
+    )
+    selected = read.select(start=5, stop=8)
+    direct = wfdb.read_signals(
+        path, layout="uniform", kind="digital", start=75001, stop=75004
+    )
+    assert selected.source_signal_header == direct.source_signal_header
+    assert selected.source_signal_header.record_name == "v102s_2"
+    assert selected.metadata == direct.metadata
+
+
 @pytest.mark.parametrize("kind", ["physical", "digital"])
 @pytest.mark.parametrize("layout", ["uniform", "expanded"])
 def test_select_matches_direct_read_metadata_and_values(tmp_path, kind, layout):

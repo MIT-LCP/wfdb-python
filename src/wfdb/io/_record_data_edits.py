@@ -20,6 +20,12 @@ def _selection_signals(read, arrays, indices, expanded):
     """Derive sample declarations from the selected current values."""
     from wfdb.io import _signal
 
+    if read.source_segments and read.signals.kind == "physical":
+        # The flattened physical reader has no one digital declaration for
+        # the assembled samples; preserve that contract after selection.
+        return _clean_signals(
+            read._model.selected_header.signals[index] for index in indices
+        )
     selected = []
     for output_index, source_index in enumerate(indices):
         signal = read._model.selected_header.signals[source_index]
@@ -124,10 +130,20 @@ def _selected_model(read, values, mask, selected, start, stop, channels):
         for segment in model.source_segments
         if segment.start < stop and segment.stop > start
     )
+    signal_header = model.source_signal_header
+    if model.source_layout == "fixed":
+        first_name = next(
+            (segment.name for segment in segments if segment.name != "~"), None
+        )
+        if first_name is not None:
+            signal_header = dict(getattr(model, "segment_headers", ())).get(
+                first_name, signal_header
+            )
     skewed = any(signal.skew not in (None, 0) for signal in selected)
     return replace(
         model,
         selected_header=selected_header,
+        source_signal_header=signal_header,
         source_segments=segments,
         source_start=model.source_start + start,
         source_stop=model.source_start + stop,

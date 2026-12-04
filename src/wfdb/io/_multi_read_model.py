@@ -308,6 +308,7 @@ def read_multi_segment(
         write_formats=write_formats,
         source_layout="variable" if variable else "fixed",
         unset_signal_fields=unset_signal_fields,
+        segment_headers=tuple(headers.items()),
     )
 
 
