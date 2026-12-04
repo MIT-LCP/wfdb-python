@@ -3675,11 +3675,22 @@ def _check_new_read_range(start, stop):
             raise ValueError("stop must be greater than start")
 
 
+class _RemovedCombineSegments:
+    """Show the migration-only argument clearly in help and signatures."""
+
+    def __repr__(self):
+        """Identify the removed option in the public signature."""
+        return "<removed in 6.0>"
+
+
+_REMOVED_COMBINE_SEGMENTS = _RemovedCombineSegments()
+
+
 def read_record(
     path: str | os.PathLike[str],
     *,
     layout,
-    combine_segments=Ellipsis,
+    combine_segments=_REMOVED_COMBINE_SEGMENTS,
     start=0,
     stop=None,
     channels=None,
@@ -3711,9 +3722,9 @@ def read_record(
     layout : {"uniform", "expanded"}
         Required choice between one value per channel per frame and every
         channel sample. Uniform layout averages multi-frequency channels.
-    combine_segments : bool, optional
-        Removed in 6.0. Supplying it raises ``TypeError`` with migration
-        guidance; use ``read_segments`` for uncombined segments.
+    combine_segments : removed
+        Accepted only to give migration guidance. Omit it for combined data;
+        use ``read_segments`` for uncombined segments.
     signal_alignment : {"aligned", "raw"}, optional
         Whether returned values have channel skew applied (the default) or
         retain the alignment of the stored file.
@@ -3738,7 +3749,12 @@ def read_record(
     """
     from wfdb.io.signal_values import _from_read_model
 
-    if combine_segments is not Ellipsis:
+    if combine_segments is True:
+        raise TypeError(
+            "read_record no longer accepts combine_segments in 6.0; "
+            "remove the argument because read_record always combines segments"
+        )
+    if combine_segments is not _REMOVED_COMBINE_SEGMENTS:
         raise TypeError(
             "read_record no longer accepts combine_segments in 6.0; use "
             "read_segments(...) for uncombined segments, or "

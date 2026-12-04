@@ -68,11 +68,25 @@ def test_read_record_requires_layout():
         wfdb.read_record("sample-data/100")
 
 
-@pytest.mark.parametrize("value", [False, True, None])
-def test_read_record_rejects_legacy_segment_option(value):
-    """An explicit old segment option names both replacements."""
+@pytest.mark.parametrize("value", [False, None])
+def test_read_record_rejects_uncombined_segment_option(value):
+    """An old uncombined segment option names both replacements."""
     with pytest.raises(TypeError, match="read_segments.*rdrecord"):
         wfdb.read_record("sample-data/100", layout="uniform", combine_segments=value)
+
+
+def test_read_record_rejects_combined_segment_option():
+    """The old combined default tells callers to omit the argument."""
+    with pytest.raises(TypeError, match="remove the argument.*always combines"):
+        wfdb.read_record("sample-data/100", layout="uniform", combine_segments=True)
+
+
+def test_read_record_removed_option_is_clear_in_signature():
+    """The migration-only option does not look like a useful default."""
+    import inspect
+
+    signature = str(inspect.signature(wfdb.read_record))
+    assert "combine_segments=<removed in 6.0>" in signature
 
 
 def test_signal_alignment_names_the_returned_view():
