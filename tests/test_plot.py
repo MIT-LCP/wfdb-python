@@ -200,6 +200,89 @@ def test_record_data_plot_keeps_masked_samples_as_gaps(tmp_path, layout):
     assert values.dtype.kind == "i"
 
 
+def test_segmented_plot_keeps_master_positions_and_boundaries():
+    """One figure shows both selected segments at their original positions."""
+    parts = wfdb.read_segments(
+        "sample-data/multi-segment/fixed1/v102s",
+        layout="uniform",
+        start=74996,
+        stop=75004,
+        channels=[3, 0],
+    )
+
+    fig = parts.plot(return_fig=True)
+    plt.close(fig)
+
+    assert len(fig.axes) == 2
+    for axis in fig.axes:
+        assert len(axis.lines) == 3  # two data segments and one boundary
+        np.testing.assert_array_equal(
+            axis.lines[0].get_xdata(), np.arange(74996, 75000)
+        )
+        np.testing.assert_array_equal(
+            axis.lines[1].get_xdata(), np.arange(75000, 75004)
+        )
+        assert axis.lines[2].get_xdata()[0] == 75000
+        assert axis.get_xlim() == (74996, 75004)
+
+
+def test_segmented_plot_shows_gaps_and_absent_channels():
+    """A gap is shaded, while an absent channel has no invented samples."""
+    parts = wfdb.read_segments(
+        "sample-data/multi-segment/s25047/s25047-2704-05-04-10-44",
+        layout="expanded",
+        start=25735,
+        stop=25750,
+        channel_names=["ABP", "II"],
+    )
+
+    fig = parts.plot(time_units="seconds", return_fig=True)
+    plt.close(fig)
+
+    assert len(fig.axes) == 2
+    assert all(len(axis.patches) == 1 for axis in fig.axes)
+    assert len(fig.axes[0].lines) == 1  # boundary only; ABP is absent
+    assert len(fig.axes[1].lines) == 2
+    expected = np.arange(25740, 25750) / parts.source_header.fs
+    np.testing.assert_allclose(fig.axes[1].lines[0].get_xdata(), expected)
+
+
+def test_segmented_plot_expanded_samples_use_frame_positions():
+    """Four samples per frame occupy quarter-frame positions on the plot."""
+    parts = wfdb.read_segments(
+        "sample-data/multi-segment/041s/041s",
+        layout="expanded",
+        stop=4,
+        channels=[0],
+    )
+
+    fig = parts.plot(return_fig=True)
+    plt.close(fig)
+
+    np.testing.assert_allclose(fig.axes[0].lines[0].get_xdata(), np.arange(16) / 4)
+    np.testing.assert_array_equal(
+        fig.axes[0].lines[0].get_ydata(), parts.segments[0].data.signals.values[0]
+    )
+
+
+def test_segmented_plot_keeps_digital_masked_samples_as_gaps(tmp_path):
+    """Plotting segments does not turn missing digital values into markers."""
+    shutil.copy("sample-data/binformats.d0", tmp_path / "part.dat")
+    (tmp_path / "part.hea").write_text(
+        "part 1 200 8\npart.dat 8 200/mV 12 0 -2047 -31143 0 I\n"
+    )
+    (tmp_path / "multi.hea").write_text("multi/2 1 200 12\npart 8\n~ 4\n")
+    parts = wfdb.read_segments(tmp_path / "multi", kind="digital", layout="uniform")
+
+    fig = parts.plot(return_fig=True)
+    plt.close(fig)
+
+    plotted = fig.axes[0].lines[0].get_ydata()
+    mask = np.ma.getmaskarray(parts.segments[0].data.signals.values)[:, 0]
+    np.testing.assert_array_equal(np.isnan(plotted), mask)
+    assert fig.axes[0].patches[0].get_x() == 8
+
+
 def test_annotations_outside_signal():
     """Plot annotations before and after the signal at zero"""
     signal = np.arange(1, 101, dtype="float64")

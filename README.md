@@ -78,6 +78,13 @@ For a local annotation, pass its filename, such as
 `"path/to/record.atr"`. `plot_wfdb` also accepts `RecordData` directly, while
 continuing to support legacy `Record` objects.
 
+For a multi-segment record, plot the original pieces and gaps together:
+
+```python
+segments = wfdb.read_segments("path/to/record", layout="uniform")
+segments.plot()  # one figure with segment boundaries and shaded gaps
+```
+
 ## Write records
 
 Use `write_record` to save a loaded or edited `RecordData`; it already has

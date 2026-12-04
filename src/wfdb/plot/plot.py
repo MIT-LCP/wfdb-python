@@ -1047,6 +1047,112 @@ def _record_data_plot_values(record):
     return visible(values)
 
 
+def _plot_segmented_record(
+    record, *, time_units="samples", title=None, figsize=None, return_fig=False
+):
+    """Plot loaded segments on one master-record timeline without rereading."""
+    import matplotlib.pyplot as plt
+
+    factors = {"samples": 1, "seconds": 1, "minutes": 60, "hours": 3600}
+    if time_units not in factors:
+        raise ValueError("time_units must be samples, seconds, minutes, or hours")
+    channels = record.source_selection.channels
+    if not channels:
+        raise ValueError("The record has no signal to plot")
+    headers = [record.channel_header.signals[channel] for channel in channels]
+    names = [header.name for header in headers]
+    kinds = {
+        segment.data.signals.kind
+        for segment in record.segments
+        if segment.data is not None and segment.data.metadata.n_signals
+    }
+    kind = next(iter(kinds), "physical")
+    if len(kinds) > 1:
+        raise ValueError("All segments must have the same signal kind to plot")
+
+    fs = record.source_header.fs
+    scale = factors[time_units] * (1 if time_units == "samples" else fs)
+    fig, axes = _create_figure(len(channels), True, False, figsize)
+    try:
+        units = ["adu" if kind == "digital" else header.units for header in headers]
+        for segment in record.segments:
+            if segment.data is None:
+                for axis in axes:
+                    axis.axvspan(
+                        segment.master_start / scale,
+                        segment.master_stop / scale,
+                        color="0.9",
+                        zorder=0,
+                    )
+                continue
+
+            data = segment.data
+            values = _record_data_plot_values(data)
+            present = [signal.name for signal in data.metadata.signals]
+            used = set()
+            for local, name in enumerate(present):
+                if record.layout == "fixed":
+                    channel = local
+                else:
+                    matches = (
+                        channel
+                        for channel, wanted in enumerate(names)
+                        if wanted == name and channel not in used
+                    )
+                    channel = next(matches, None)
+                if channel is None:
+                    continue
+                used.add(channel)
+                if kind == "physical":
+                    segment_units = data.metadata.signals[local].units
+                    if units[channel] is None:
+                        units[channel] = segment_units
+                    elif segment_units != units[channel]:
+                        raise ValueError(
+                            f"Channel {name!r} has different units across segments"
+                        )
+                signal = (
+                    values[local]
+                    if isinstance(data.signals, ExpandedSignals)
+                    else values[:, local]
+                )
+                samples_per_frame = (
+                    data.signals.samples_per_frame[local]
+                    if isinstance(data.signals, ExpandedSignals)
+                    else 1
+                )
+                x = (
+                    segment.master_start + np.arange(len(signal)) / samples_per_frame
+                ) / scale
+                axes[channel].plot(x, signal, color=f"C{channel % 10}", zorder=3)
+
+        for segment in record.segments[1:]:
+            boundary = segment.master_start / scale
+            for axis in axes:
+                axis.axvline(boundary, color="0.5", linestyle="--", linewidth=0.8)
+        for axis in axes:
+            axis.set_xlim(
+                record.source_selection.start / scale,
+                record.source_selection.stop / scale,
+            )
+        _label_figure(
+            axes,
+            len(channels),
+            time_units,
+            [str(name) for name in names],
+            [str(unit) for unit in units],
+            None,
+            None,
+            title or f"Record: {record.source_header.record_name}",
+        )
+    except BaseException:
+        plt.close(fig)
+        raise
+    if return_fig:
+        return fig
+    plt.show()
+
+
 def _get_wfdb_plot_items(record, annotation, plot_sym, plot_aux=False):
     """Get items to plot from WFDB objects.
 
