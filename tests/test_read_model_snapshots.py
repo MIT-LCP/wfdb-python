@@ -112,6 +112,42 @@ def _array_snapshot(array):
     }
 
 
+def _metadata_snapshot(metadata):
+    """Keep useful fields readable while hashing the complete metadata."""
+    return {
+        "record_name": metadata.record_name,
+        "n_frames": metadata.n_frames,
+        "n_signals": metadata.n_signals,
+        "fs": _plain(metadata.fs),
+        "channel_names": [channel.name for channel in metadata.signals],
+        "loaded_forms": list(metadata.loaded_forms),
+        "all_fields_sha256": _digest(metadata),
+    }
+
+
+def _provenance_snapshot(read):
+    """Keep source coordinates readable and hash every source field."""
+    source = (
+        read.source_header,
+        read.source_signal_header,
+        read.source_selection,
+        read.source_segments,
+    )
+    return {
+        "source_record_name": (
+            None if read.source_header is None else read.source_header.record_name
+        ),
+        "source_signal_record_name": (
+            None
+            if read.source_signal_header is None
+            else read.source_signal_header.record_name
+        ),
+        "selection": _plain(read.source_selection),
+        "segments": _plain(read.source_segments),
+        "all_fields_sha256": _digest(source),
+    }
+
+
 def snapshot(case, kind, layout):
     """Fingerprint one read without creating a legacy Record for comparison."""
     path, options = CASES[case]
@@ -129,11 +165,8 @@ def snapshot(case, kind, layout):
             arrays = arrays if isinstance(arrays, tuple) else (arrays,)
             result = {
                 "arrays": [_array_snapshot(array) for array in arrays],
-                "metadata": _plain(read.metadata),
-                "source_header": _plain(read.source_header),
-                "source_signal_header": _plain(read.source_signal_header),
-                "source_selection": _plain(read.source_selection),
-                "source_segments": _plain(read.source_segments),
+                "metadata": _metadata_snapshot(read.metadata),
+                "provenance": _provenance_snapshot(read),
             }
     result["stdout"] = output.getvalue()
     return result
