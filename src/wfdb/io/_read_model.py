@@ -40,23 +40,12 @@ class _SingleReadModel:
             "p_signal" if self.kind == "physical" else "d_signal"
         )
         if self.kind == "digital":
+            # Share the decoded integers as the reader's Record did. Callers that
+            # need legacy markers fill them from the current mask themselves.
             if self.expanded:
-                # The legacy representation uses format-specific integer markers.
-                values = [
-                    array.filled(_signal._digi_nan(signal.fmt))
-                    for array, signal in zip(
-                        current_values, self.selected_header.signals
-                    )
-                ]
+                values = [np.ma.getdata(array) for array in current_values]
             else:
-                values = np.asarray(current_values)
-                current_mask = np.ma.getmaskarray(current_values)
-                if np.any(current_mask):
-                    values = values.copy()
-                    for channel, signal in enumerate(self.selected_header.signals):
-                        values[current_mask[:, channel], channel] = _signal._digi_nan(
-                            signal.fmt
-                        )
+                values = np.ma.getdata(current_values)
         else:
             values = list(current_values) if self.expanded else current_values
         setattr(record, field, values)

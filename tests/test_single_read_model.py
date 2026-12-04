@@ -122,3 +122,39 @@ def test_expanded_digital_read_reuses_decoded_arrays(monkeypatch):
     assert len(decoded) == len(read.signals.values)
     for source, result in zip(decoded, read.signals.values):
         assert np.shares_memory(source, np.asarray(result))
+
+
+def test_direct_read_pickle_keeps_source_provenance():
+    """Pickling keeps the source header and selection of a direct read."""
+    read = wfdb.read_signals(
+        "sample-data/100", kind="digital", layout="uniform", start=5, stop=8
+    )
+    restored = pickle.loads(pickle.dumps(read))
+    assert restored.source_header == read.source_header
+    assert restored.source_signal_header == read.source_signal_header
+    assert restored.source_selection == read.source_selection
+    assert restored.source_selection.start == 5
+
+
+@pytest.mark.parametrize("layout", ["uniform", "expanded"])
+def test_masked_sample_without_format_marker(tmp_path, layout):
+    """A masked format 8 sample has no marker but still converts and validates."""
+    read = wfdb.read_signals(
+        "sample-data/binformats", kind="digital", layout=layout, channels=[0]
+    )
+    values = read.signals.values
+    if layout == "uniform":
+        values[2, 0] = np.ma.masked
+    else:
+        values[0][2] = np.ma.masked
+
+    converted = read.to_digital()
+    converted_values = converted.signals.values
+    if layout == "expanded":
+        converted_values = converted_values[0]
+    else:
+        converted_values = converted_values[:, 0]
+    assert converted_values.mask[2]
+
+    with pytest.raises(ValueError, match="format 80's valid range"):
+        read.write(tmp_path / "out", formats="80")
