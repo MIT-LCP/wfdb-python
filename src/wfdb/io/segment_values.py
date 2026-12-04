@@ -67,6 +67,45 @@ class SegmentedRecordData:
         """Return the number of selected master-record frames."""
         return self.source_selection.stop - self.source_selection.start
 
+    def plot(
+        self,
+        *,
+        time_units="samples",
+        title=None,
+        figsize=None,
+        return_fig=False,
+    ):
+        """Plot all selected segments on their master-record timeline.
+
+        Segment boundaries are marked, and ``~`` gaps are shaded. Time starts
+        at the beginning of the master record, including for a selected window.
+
+        Parameters
+        ----------
+        time_units : {"samples", "seconds", "minutes", "hours"}, optional
+            Units for the master-record time axis.
+        title : str, optional
+            Figure title. Defaults to the master record name.
+        figsize : tuple, optional
+            Figure width and height in inches.
+        return_fig : bool, optional
+            Return the figure instead of showing it.
+
+        Returns
+        -------
+        matplotlib.figure.Figure or None
+            The figure when ``return_fig=True``; otherwise show the plot.
+        """
+        from wfdb.plot.plot import _plot_segmented_record
+
+        return _plot_segmented_record(
+            self,
+            time_units=time_units,
+            title=title,
+            figsize=figsize,
+            return_fig=return_fig,
+        )
+
 
 def _empty_segment_model(parsed, start, stop, kind, layout, resolution):
     """Describe a real segment with no selected channels without reading data."""

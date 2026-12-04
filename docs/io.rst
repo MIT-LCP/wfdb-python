@@ -810,6 +810,8 @@ there. A real entry can therefore have zero channels. The layout header is
 never an entry, and selected channels are not padded across segments. A
 segment with values can be written on its own with ``data.write(path)``;
 writing a zero-channel entry raises ``ValueError``.
+Call ``segments.plot()`` to show all loaded entries on one master-record
+timeline, with segment boundaries marked and gaps shaded.
 
 .. autoclass:: wfdb.io.SegmentedRecordData
     :no-index:
