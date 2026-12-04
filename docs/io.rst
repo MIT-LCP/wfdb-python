@@ -612,8 +612,11 @@ channel labels. Supply a complete sequence for each field being changed.
 Names must be unique when supplied; they may contain internal spaces. WFDB's
 signal description is the channel name, so there is no separate description
 field. ``RecordData.with_comments([...])`` replaces the record comments.
-These methods validate the supplied text immediately and return independent
-arrays. They update the selected view and leave ``source_header`` unchanged.
+These methods accept printable ASCII text that the current header reader can
+return unchanged. Comments cannot begin or end with spaces or ``#`` because
+the current parser strips them. They validate supplied text immediately and
+return independent arrays. They update the selected view and leave
+``source_header`` unchanged.
 Changing a unit label does not rescale the samples or change gain and
 baseline; use it to correct a mislabeled header, not to convert units.
 

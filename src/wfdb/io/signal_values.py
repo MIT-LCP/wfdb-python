@@ -347,9 +347,10 @@ class RecordData:
         Parameters
         ----------
         names : sequence of str, optional
-            Complete, unique channel names. Internal spaces are allowed.
+            Complete, unique channel names in printable ASCII. Internal
+            spaces are allowed.
         units : sequence of str, optional
-            Complete unit labels with no whitespace.
+            Complete unit labels in printable ASCII, with no whitespace.
 
         Returns
         -------
@@ -369,7 +370,8 @@ class RecordData:
         Parameters
         ----------
         comments : sequence of str
-            Complete replacement comments, without line breaks or tabs.
+            Complete replacement comments in printable ASCII, without line
+            breaks, tabs, or leading or trailing spaces or ``#`` characters.
 
         Returns
         -------

@@ -112,6 +112,70 @@ def test_invalid_metadata_edits_fail_when_called():
         read.with_comments("one comment")
 
 
+@pytest.mark.parametrize(
+    ("field", "text"),
+    [
+        ("names", "ECG lead II"),
+        ("names", "a:b"),
+        ("names", "#x"),
+        ("names", "200/mV"),
+        ("names", "A" * 300),
+        ("units", "mV/s"),
+        ("units", "uV(x)"),
+        ("units", "%"),
+        ("units", "a:b"),
+        ("units", "m#V"),
+        ("units", "("),
+        ("units", "mV)"),
+    ],
+)
+def test_printable_header_text_round_trips(tmp_path, field, text):
+    """Accepted punctuation and internal spaces survive writing and reading."""
+    read = wfdb.read_signals("sample-data/100", layout="uniform", stop=4)
+    other = "V5" if field == "names" else "mV"
+    edited = read.with_channels(**{field: [text, other]})
+    edited.write(tmp_path / "edited")
+    restored = wfdb.read_signals(tmp_path / "edited", layout="uniform")
+    actual = (
+        restored.metadata.signals[0].name
+        if field == "names"
+        else restored.metadata.signals[0].units
+    )
+    assert actual == text
+
+
+def test_comment_with_internal_hash_round_trips(tmp_path):
+    """An internal hash is preserved even though edge hashes are stripped."""
+    read = wfdb.read_signals("sample-data/100", layout="uniform", stop=4)
+    read.with_comments(["Reviewed #1"]).write(tmp_path / "edited")
+    restored = wfdb.read_signals(tmp_path / "edited", layout="uniform")
+    assert restored.metadata.comments == ("Reviewed #1",)
+
+
+@pytest.mark.parametrize(
+    ("method", "value", "message"),
+    [
+        ("names", "é ü", "printable ASCII"),
+        ("names", "a\u00a0b", "printable ASCII"),
+        ("units", "°C", "printable ASCII"),
+        ("comments", "é unicode", "printable ASCII"),
+        ("comments", "  leading space", "start or end"),
+        ("comments", "#hash", "start or end"),
+        ("comments", "trailing space ", "start or end"),
+        ("comments", "trailing#", "start or end"),
+    ],
+)
+def test_text_lost_by_reader_is_rejected(method, value, message):
+    """Validation does not accept text that the current parser changes."""
+    read = wfdb.read_signals("sample-data/100", layout="uniform", stop=4)
+    with pytest.raises(ValueError, match=message):
+        if method == "comments":
+            read.with_comments([value])
+        else:
+            other = "V5" if method == "names" else "mV"
+            read.with_channels(**{method: [value, other]})
+
+
 def test_metadata_edits_keep_segment_provenance_and_prior_value_edits(tmp_path):
     """Metadata-only edits preserve segment mappings and edit state."""
     read = wfdb.read_signals(

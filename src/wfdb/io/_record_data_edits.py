@@ -320,6 +320,12 @@ def _text_sequence(values, field, count=None):
     return tuple(values)
 
 
+def _require_printable_ascii(values):
+    """Reject header text that the current reader would silently change."""
+    if any(not value.isascii() or not value.isprintable() for value in values):
+        raise ValueError("WFDB header text must be printable ASCII")
+
+
 def replace_record_channel_metadata(read, names, units):
     """Correct selected channel labels without changing sample calibration."""
     if names is None and units is None:
@@ -337,10 +343,12 @@ def replace_record_channel_metadata(read, names, units):
             )
         if len(set(names)) != len(names):
             raise ValueError("channel names must be unique")
+        _require_printable_ascii(names)
     if units is not None:
         units = _text_sequence(units, "units", count)
         if any(not unit or re.search(r"\s", unit) for unit in units):
             raise ValueError("units must be nonempty and contain no whitespace")
+        _require_printable_ascii(units)
     return _replace_record_text(read, names=names, units=units)
 
 
@@ -349,6 +357,9 @@ def replace_record_comments(read, comments):
     comments = _text_sequence(comments, "comments")
     if any(re.search(r"[\t\n\r\f\v]", comment) for comment in comments):
         raise ValueError("comments may not contain tabs or line breaks")
+    if any(comment != comment.strip(" #") for comment in comments):
+        raise ValueError("comments must not start or end with spaces or '#'")
+    _require_printable_ascii(comments)
     return _replace_record_text(read, comments=comments)
 
 
