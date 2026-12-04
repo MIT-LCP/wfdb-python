@@ -54,6 +54,7 @@ record = wfdb.read_record("path/to/record", layout="uniform")
 | Inspect a header without loading samples | `read_header` |
 | Keep a multi-segment record's boundaries | `read_segments` |
 | Read an annotation file | `read_annotations` |
+| Plot signals and annotations | `record.plot(annotation=...)` |
 | Write a loaded record or an array | `write_record` or `write_signals` |
 | Check files before sharing | `wfdb check` |
 
@@ -66,17 +67,16 @@ annotations = wfdb.read_annotations("physionet://mitdb/1.0.0/100.atr", stop=3600
 print(annotations.sample_indices[:5])
 print(annotations.symbols[:5])
 
-wfdb.plot_wfdb(
-    record=record.to_legacy_record(),
+record.plot(
     annotation=annotations,
     plot_sym=True,
     title="MIT-BIH record 100",
 )
 ```
 
-`plot_wfdb` currently takes the legacy `Record` type, so the example converts
-at the plotting call. For a local annotation, pass its filename, such as
-`"path/to/record.atr"`.
+For a local annotation, pass its filename, such as
+`"path/to/record.atr"`. `plot_wfdb` also accepts `RecordData` directly, while
+continuing to support legacy `Record` objects.
 
 ## Write records
 
