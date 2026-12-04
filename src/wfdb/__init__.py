@@ -82,7 +82,9 @@ def __getattr__(name: str):
     """Warn when the historical name for a loaded record is requested."""
     if name == "SignalRead":
         warnings.warn(
-            "wfdb.SignalRead is deprecated; use wfdb.RecordData",
+            "wfdb.SignalRead is deprecated; use wfdb.RecordData instead (see "
+            "the migration guide). The legacy name will be removed in a "
+            "future major release.",
             DeprecationWarning,
             stacklevel=2,
         )

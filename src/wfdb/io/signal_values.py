@@ -331,8 +331,8 @@ class RecordData:
         )
 
 
-# Keep the historical class path available for pickles saved by wfdb 5.17.0.
-# The public wfdb and wfdb.io names warn; unpickling this module path does not.
+# Keep this historical class path after the public aliases are removed in 6.0.
+# Pickles saved before the rename use it, and unpickling must stay warning-free.
 SignalRead = RecordData
 
 

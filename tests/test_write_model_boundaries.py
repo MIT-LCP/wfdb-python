@@ -36,7 +36,7 @@ def test_write_record_does_not_create_a_record_adapter(tmp_path, monkeypatch):
 
 
 def test_signal_read_write_does_not_call_record_writer(tmp_path, monkeypatch):
-    """SignalRead writes selected values through private state."""
+    """RecordData writes selected values through private state."""
     source = wfdb.read_signals(
         "sample-data/100", stop=8, kind="digital", layout="uniform"
     )

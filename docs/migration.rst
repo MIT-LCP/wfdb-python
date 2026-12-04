@@ -15,7 +15,8 @@ completed.
 
 ``read_signals`` now returns ``RecordData``. The former ``SignalRead`` name is
 a deprecated alias for the same class. Accessing it through ``wfdb`` or
-``wfdb.io`` warns; reading a record does not. The alias will be removed in 6.0.
+``wfdb.io`` warns; reading a record does not. These two public aliases will be
+removed in 6.0. The internal class path remains so older pickles keep loading.
 
 The older names keep working, so you can switch one call at a time. Calling a
 legacy function, such as ``rdrecord`` or ``Record.wrsamp``, emits a
