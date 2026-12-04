@@ -364,6 +364,115 @@ def replace_record_comments(read, comments):
     return _replace_record_metadata(read, comments=comments)
 
 
+def _calibration_fields(values, field, count):
+    """Require one calibration value for each loaded channel."""
+    if not isinstance(values, (list, tuple)) or len(values) != count:
+        raise ValueError(f"{field} must contain one value per loaded channel")
+    return tuple(values)
+
+
+def replace_record_calibration(read, adc_gain, baseline, mode):
+    """Change digital calibration while preserving one chosen signal meaning."""
+    if read.signals.kind != "digital":
+        raise ValueError(
+            "with_calibration applies only to digital values; choose calibration "
+            "with write options for physical values"
+        )
+    if mode not in ("rescale", "reinterpret"):
+        raise ValueError("mode must be 'rescale' or 'reinterpret'")
+    count = read.metadata.n_signals
+    adc_gain = _calibration_fields(adc_gain, "adc_gain", count)
+    baseline = _calibration_fields(baseline, "baseline", count)
+    gains = []
+    offsets = []
+    for index, (gain, offset) in enumerate(zip(adc_gain, baseline, strict=True)):
+        if isinstance(gain, (bool, np.bool_)) or not isinstance(
+            gain, (int, float, np.integer, np.floating)
+        ):
+            raise ValueError(f"adc_gain[{index}] must be a positive finite number")
+        try:
+            gain = float(gain)
+        except OverflowError as error:
+            raise ValueError(
+                f"adc_gain[{index}] must be a positive finite number"
+            ) from error
+        if not np.isfinite(gain) or gain <= 0:
+            raise ValueError(f"adc_gain[{index}] must be a positive finite number")
+        if isinstance(offset, (bool, np.bool_)):
+            raise ValueError(f"baseline[{index}] must be a signed 32-bit integer")
+        try:
+            offset = operator.index(offset)
+        except TypeError as error:
+            raise ValueError(
+                f"baseline[{index}] must be a signed 32-bit integer"
+            ) from error
+        if not -(2**31) <= offset <= 2**31 - 1:
+            raise ValueError(f"baseline[{index}] must be a signed 32-bit integer")
+        gains.append(gain)
+        offsets.append(int(offset))
+    calibration = (tuple(gains), tuple(offsets))
+    if mode == "reinterpret":
+        return _replace_record_metadata(read, calibration=calibration)
+
+    old = read.metadata.signals
+    missing = [
+        index
+        for index, signal in enumerate(old)
+        if signal.adc_gain is None
+        or signal.baseline is None
+        or not np.isfinite(signal.adc_gain)
+        or signal.adc_gain <= 0
+    ]
+    if missing:
+        raise ValueError(
+            "Cannot rescale channels without current adc_gain and baseline: "
+            + ", ".join(map(str, missing))
+        )
+    expanded = isinstance(read.signals, ExpandedSignals)
+    channels = read.signals.values if expanded else tuple(read.signals.values.T)
+    output = []
+    for index, channel in enumerate(channels):
+        mask = np.ma.getmaskarray(channel)
+        source = np.ma.getdata(channel)
+        converted = np.zeros(source.shape, dtype=np.int64)
+        valid = ~mask
+        if np.any(valid):
+            physical = (source[valid].astype(np.float64) - old[index].baseline) / old[
+                index
+            ].adc_gain
+            rounded = np.rint(physical * gains[index] + offsets[index])
+            limits = np.iinfo(np.int64)
+            if (
+                not np.all(np.isfinite(rounded))
+                or np.any(rounded < limits.min)
+                or np.any(rounded >= -float(limits.min))
+            ):
+                raise ValueError(f"rescaled channel {index} exceeds integer range")
+            converted[valid] = rounded.astype(np.int64)
+        output.append(np.ma.array(converted, mask=mask, copy=False))
+    _validate_digital_ranges(read, output)
+    casted = []
+    for index, (source, converted) in enumerate(zip(channels, output, strict=True)):
+        bounds = np.iinfo(source.dtype)
+        valid = np.ma.getdata(converted)[~np.ma.getmaskarray(converted)]
+        if valid.size and (np.min(valid) < bounds.min or np.max(valid) > bounds.max):
+            raise ValueError(
+                f"rescaled channel {index} exceeds loaded {source.dtype} "
+                "resolution; reread with a higher resolution"
+            )
+        casted.append(
+            np.ma.array(
+                np.ma.getdata(converted).astype(source.dtype),
+                mask=np.ma.getmaskarray(converted),
+                copy=False,
+            )
+        )
+    arrays = tuple(casted) if expanded else np.ma.column_stack(casted)
+    return _replace_record_metadata(
+        read, calibration=calibration, replacement_values=arrays
+    )
+
+
 def shift_record_time(read, delta):
     """Shift the selected start date or time without changing its source."""
     if not isinstance(delta, datetime.timedelta):
@@ -406,15 +515,22 @@ def shift_record_time(read, delta):
 
 
 def _replace_record_metadata(
-    read, *, names=None, units=None, comments=None, timing=None
+    read,
+    *,
+    names=None,
+    units=None,
+    comments=None,
+    timing=None,
+    calibration=None,
+    replacement_values=None,
 ):
     """Copy arrays and change only the selected view's header metadata."""
     model = read._model
     expanded = isinstance(read.signals, ExpandedSignals)
+    current = read.signals.values if replacement_values is None else replacement_values
     if read.signals.kind == "digital":
-        values, mask = _copy_digital(read.signals.values, expanded)
+        values, mask = _copy_digital(current, expanded)
     else:
-        current = read.signals.values
         values = (
             tuple(value.copy() for value in current) if expanded else current.copy()
         )
@@ -434,6 +550,12 @@ def _replace_record_metadata(
             record.comments = list(comments)
         if timing is not None:
             record.base_date, record.base_time = timing
+        if calibration is not None:
+            record.adc_gain = list(calibration[0])
+            record.baseline = list(calibration[1])
+        if replacement_values is not None:
+            record.init_value = [None] * read.metadata.n_signals
+            record.checksum = [None] * read.metadata.n_signals
         field = ("e_" if expanded else "") + (
             "p_signal" if read.signals.kind == "physical" else "d_signal"
         )
@@ -451,9 +573,17 @@ def _replace_record_metadata(
                 signal,
                 sig_name=signal.sig_name if names is None else names[index],
                 units=signal.units if units is None else units[index],
+                adc_gain=signal.adc_gain
+                if calibration is None
+                else calibration[0][index],
+                baseline=signal.baseline
+                if calibration is None
+                else calibration[1][index],
             )
             for index, signal in enumerate(model.selected_header.signals)
         )
+        if replacement_values is not None:
+            selected = _clean_signals(selected)
         selected_comments = (
             model.selected_header.comments if comments is None else comments
         )
@@ -482,7 +612,11 @@ def _replace_record_metadata(
                 metadata=metadata,
             )
         )
-    object.__setattr__(result, "_edited_values", getattr(read, "_edited_values", False))
+    object.__setattr__(
+        result,
+        "_edited_values",
+        replacement_values is not None or getattr(read, "_edited_values", False),
+    )
     return result
 
 
