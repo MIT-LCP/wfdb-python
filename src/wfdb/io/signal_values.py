@@ -305,6 +305,8 @@ class RecordData:
             its reserved missing-sample marker. Masked values require a target
             format that has a missing-sample marker.
         """
+        if self.metadata.n_signals == 0:
+            raise ValueError("Cannot write a RecordData with no selected channels")
         (
             destination,
             directory,
