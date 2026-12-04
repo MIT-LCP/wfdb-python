@@ -3684,11 +3684,27 @@ def read_record(
             missing_channels=missing_channels,
         )
     except (TypeError, ValueError) as error:
-        message = str(error)
-        if message.startswith(("sampfrom ", "sampto ")):
-            message = message.replace("sampfrom", "start").replace("sampto", "stop")
+        if message := _modern_read_range_message(error, start, stop):
             raise type(error)(message) from error
         raise
+
+
+def _modern_read_range_message(error, start, stop):
+    """Translate legacy frame-range errors to precise modern argument names."""
+    message = str(error)
+    if message.startswith("sampto must be greater than sampfrom"):
+        return (
+            "start must be shorter than the record length"
+            if stop is None and start > 0
+            else "stop must be greater than start"
+        )
+    if message.startswith("sampfrom must be shorter than the signal length"):
+        return "start must be shorter than the record length"
+    if message.startswith("sampto must be shorter than the signal length"):
+        return "stop must not exceed the record length"
+    if message.startswith(("sampfrom ", "sampto ")):
+        return message.replace("sampfrom", "start").replace("sampto", "stop")
+    return None
 
 
 def _normalize_modern_channel_selection(channels, channel_names, missing_channels):
@@ -3852,11 +3868,7 @@ def read_signals(
                     resolution=resolution,
                 )
             except (TypeError, ValueError) as error:
-                message = str(error)
-                if message.startswith(("sampfrom ", "sampto ")):
-                    message = message.replace("sampfrom", "start").replace(
-                        "sampto", "stop"
-                    )
+                if message := _modern_read_range_message(error, start, stop):
                     raise type(error)(message) from error
                 raise
             return _from_read_model(model)
@@ -3866,20 +3878,25 @@ def read_signals(
             dir_name, _ = _split_path(normalized_path)
             if not any(dir_name.startswith(proto) for proto in READ_URI_PROTOCOLS):
                 dir_name = os.path.abspath(dir_name)
-            model = read_multi_segment(
-                parsed,
-                dir_name=dir_name,
-                wfdb_archive=archive,
-                start=start,
-                stop=stop,
-                channels=channels,
-                channel_names=channel_names,
-                missing_channels=missing_channels,
-                kind=kind,
-                layout=layout,
-                resolution=resolution,
-                force_channels=force_channels,
-            )
+            try:
+                model = read_multi_segment(
+                    parsed,
+                    dir_name=dir_name,
+                    wfdb_archive=archive,
+                    start=start,
+                    stop=stop,
+                    channels=channels,
+                    channel_names=channel_names,
+                    missing_channels=missing_channels,
+                    kind=kind,
+                    layout=layout,
+                    resolution=resolution,
+                    force_channels=force_channels,
+                )
+            except (TypeError, ValueError) as error:
+                if message := _modern_read_range_message(error, start, stop):
+                    raise type(error)(message) from error
+                raise
             return _from_read_model(model)
 
 

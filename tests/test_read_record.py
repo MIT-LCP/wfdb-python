@@ -357,7 +357,7 @@ def test_range_errors_use_new_argument_names(reader, extra):
         reader("missing", start=-1, **extra)
     with pytest.raises(TypeError, match="stop must be an integer"):
         reader("missing", stop="five", **extra)
-    with pytest.raises(ValueError, match="stop must be shorter than"):
+    with pytest.raises(ValueError, match="stop must not exceed the record length"):
         reader("sample-data/100", stop=650001, **extra)
 
 
