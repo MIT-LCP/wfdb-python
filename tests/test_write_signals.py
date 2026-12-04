@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 import wfdb
+from tests._legacy_reader import read_mutable_record
 
 
 def _write(path, values, *, kind="digital", formats="16", **kwargs):
@@ -46,7 +47,7 @@ def test_digital_masked_round_trip_with_per_channel_formats(tmp_path):
     )
     assert (tmp_path / "mixed_0.dat").exists()
     assert (tmp_path / "mixed_1.dat").exists()
-    read = wfdb.read_signals(path, kind="digital", layout="uniform")
+    read = wfdb.read_record(path, kind="digital", layout="uniform")
     np.testing.assert_array_equal(read.signals.values.mask, values.mask)
     np.testing.assert_array_equal(read.signals.values.compressed(), values.compressed())
     np.testing.assert_array_equal(values.data, original.data)
@@ -69,7 +70,7 @@ def test_expanded_masked_round_trip(tmp_path):
         adc_gain=[200.0, 200.0],
         baseline=[0, 0],
     )
-    read = wfdb.read_signals(path, kind="digital", layout="expanded")
+    read = wfdb.read_record(path, kind="digital", layout="expanded")
     assert read.signals.samples_per_frame == (1, 2)
     for actual, expected in zip(read.signals.values, values, strict=True):
         np.testing.assert_array_equal(actual.mask, expected.mask)
@@ -91,7 +92,7 @@ def test_expanded_mixed_masked_and_plain_channels(tmp_path):
         adc_gain=[200.0, 200.0],
         baseline=[0, 0],
     )
-    read = wfdb.read_signals(path, kind="digital", layout="expanded")
+    read = wfdb.read_record(path, kind="digital", layout="expanded")
     assert read.signals.values[0].mask.tolist() == [False, True, False]
     assert not np.any(np.ma.getmaskarray(read.signals.values[1]))
 
@@ -102,7 +103,7 @@ def test_physical_nan_round_trip(tmp_path):
     original = values.copy()
     path = tmp_path / "physical"
     _write(path, values, kind="physical", formats="16")
-    read = wfdb.read_signals(path, kind="physical", layout="uniform")
+    read = wfdb.read_record(path, kind="physical", layout="uniform")
     np.testing.assert_array_equal(np.isnan(read.signals.values), np.isnan(values))
     np.testing.assert_allclose(
         read.signals.values[~np.isnan(values)], values[~np.isnan(values)], atol=1e-4
@@ -117,7 +118,7 @@ def test_physical_with_per_channel_formats_uses_separate_files(tmp_path):
     _write(path, values, kind="physical", formats=["16", "212"])
     assert (tmp_path / "physical_mixed_0.dat").exists()
     assert (tmp_path / "physical_mixed_1.dat").exists()
-    record = wfdb.read_record(path, kind="physical", layout="uniform")
+    record = read_mutable_record(path, kind="physical", layout="uniform")
     assert record.fmt == ["16", "212"]
     np.testing.assert_allclose(record.p_signal, values, atol=1e-3)
 
@@ -134,7 +135,7 @@ def test_physical_range_error_matches_signal_read_write(tmp_path):
         adc_gain=gain,
         baseline=baseline,
     )
-    read = wfdb.read_signals(tmp_path / "source", kind="physical", layout="uniform")
+    read = wfdb.read_record(tmp_path / "source", kind="physical", layout="uniform")
     read.signals.values[0, 0] = 1e6
     with pytest.raises(ValueError, match="valid range -32767 to 32767") as from_read:
         read.write(tmp_path / "from_read")
@@ -161,7 +162,7 @@ def test_local_archive_target(tmp_path):
         adc_gain=[200.0, 200.0],
         baseline=[0, 0],
     )
-    read = wfdb.read_signals(path, kind="digital", layout="uniform")
+    read = wfdb.read_record(path, kind="digital", layout="uniform")
     np.testing.assert_array_equal(read.signals.values, [[1, 2], [3, 4]])
 
 
@@ -175,7 +176,7 @@ def test_memory_cloud_target():
         adc_gain=[200.0, 200.0],
         baseline=[0, 0],
     )
-    read = wfdb.read_signals(path, kind="digital", layout="uniform")
+    read = wfdb.read_record(path, kind="digital", layout="uniform")
     np.testing.assert_array_equal(read.signals.values, [[1, 2], [3, 4]])
 
 
@@ -295,7 +296,7 @@ def test_flattened_mixed_format_read_keeps_mask(tmp_path):
             baseline=[0],
         )
     (tmp_path / "mixed.hea").write_text("mixed/2 1 100 6\npart16 3\npart212 3\n")
-    source = wfdb.read_signals(
+    source = wfdb.read_record(
         tmp_path / "mixed",
         kind="digital",
         layout="uniform",
@@ -314,7 +315,7 @@ def test_flattened_mixed_format_read_keeps_mask(tmp_path):
         adc_gain=[200.0] * values.shape[1],
         baseline=[0] * values.shape[1],
     )
-    read = wfdb.read_signals(tmp_path / "flattened", kind="digital", layout="uniform")
+    read = wfdb.read_record(tmp_path / "flattened", kind="digital", layout="uniform")
     np.testing.assert_array_equal(
         np.ma.getmaskarray(read.signals.values), np.ma.getmaskarray(values)
     )

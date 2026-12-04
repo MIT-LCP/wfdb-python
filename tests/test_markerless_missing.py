@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 import wfdb
+from tests._legacy_reader import read_mutable_record
 
 
 def _format8_gap(tmp_path, gap_first):
@@ -28,7 +29,7 @@ def _channel_values(read, layout):
 def test_format8_gap_is_masked_and_converts(tmp_path, gap_first, layout):
     """Modern arrays carry gaps without inventing a format 8 marker."""
     path = _format8_gap(tmp_path, gap_first)
-    digital = wfdb.read_signals(path, kind="digital", layout=layout)
+    digital = wfdb.read_record(path, kind="digital", layout=layout)
     values = _channel_values(digital, layout)
     original_data = np.asarray(values).copy()
     expected_mask = [True] * 4 + [False] * 8 if gap_first else [False] * 8 + [True] * 4
@@ -39,7 +40,7 @@ def test_format8_gap_is_masked_and_converts(tmp_path, gap_first, layout):
     np.testing.assert_array_equal(
         np.isnan(_channel_values(physical, layout)), expected_mask
     )
-    direct_physical = wfdb.read_signals(path, kind="physical", layout=layout)
+    direct_physical = wfdb.read_record(path, kind="physical", layout=layout)
     original_physical = np.asarray(_channel_values(direct_physical, layout)).copy()
     np.testing.assert_array_equal(
         np.isnan(_channel_values(direct_physical, layout)), expected_mask
@@ -74,7 +75,7 @@ def test_format8_gap_is_masked_and_converts(tmp_path, gap_first, layout):
     assert not destination.with_suffix(".dat").exists()
 
     digital.write(tmp_path / "copy", formats="16")
-    reread = wfdb.read_signals(tmp_path / "copy", kind="digital", layout=layout)
+    reread = wfdb.read_record(tmp_path / "copy", kind="digital", layout=layout)
     np.testing.assert_array_equal(
         np.ma.getmaskarray(_channel_values(reread, layout)), expected_mask
     )
@@ -84,7 +85,7 @@ def test_format8_gap_is_masked_and_converts(tmp_path, gap_first, layout):
     np.testing.assert_array_equal(np.asarray(values), original_data)
 
     direct_physical.write(tmp_path / "physical_copy", formats="16")
-    physical_reread = wfdb.read_signals(
+    physical_reread = wfdb.read_record(
         tmp_path / "physical_copy", kind="physical", layout=layout
     )
     np.testing.assert_array_equal(
@@ -96,7 +97,7 @@ def test_format8_gap_is_masked_and_converts(tmp_path, gap_first, layout):
 def test_all_gap_format8_window_and_legacy_error(tmp_path, layout):
     """A gap-only window has a mask and no fabricated legacy sample value."""
     path = _format8_gap(tmp_path, gap_first=False)
-    read = wfdb.read_signals(path, kind="digital", layout=layout, start=9, stop=11)
+    read = wfdb.read_record(path, kind="digital", layout=layout, start=9, stop=11)
     assert np.ma.getmaskarray(_channel_values(read, layout)).all()
     with pytest.raises(ValueError, match="format 8.*no missing-sample marker"):
         read.to_legacy_record()
@@ -104,7 +105,7 @@ def test_all_gap_format8_window_and_legacy_error(tmp_path, layout):
 
 def test_unmasked_format8_legacy_projection_stays_valid():
     """A format 8 read with no gap still projects to a legacy Record."""
-    read = wfdb.read_signals(
+    read = wfdb.read_record(
         "sample-data/binformats",
         kind="digital",
         layout="expanded",
@@ -114,7 +115,7 @@ def test_unmasked_format8_legacy_projection_stays_valid():
     legacy = read.to_legacy_record()
     np.testing.assert_array_equal(legacy.e_d_signal[0], read.signals.values[0])
 
-    physical = wfdb.read_signals(
+    physical = wfdb.read_record(
         "sample-data/binformats",
         kind="physical",
         layout="expanded",
@@ -138,10 +139,10 @@ def test_format8_and_16_gap_convert_together(tmp_path, layout):
     )
     (tmp_path / "multi.hea").write_text("multi/2 2 200 12\npart 8\n~ 4\n")
     path = tmp_path / "multi"
-    digital = wfdb.read_signals(path, kind="digital", layout=layout)
+    digital = wfdb.read_record(path, kind="digital", layout=layout)
     physical = digital.to_physical()
     restored = physical.to_digital()
-    direct = wfdb.read_signals(path, kind="physical", layout=layout).to_digital()
+    direct = wfdb.read_record(path, kind="physical", layout=layout).to_digital()
     for original, converted, from_physical in zip(
         digital.signals.values if layout == "expanded" else digital.signals.values.T,
         restored.signals.values if layout == "expanded" else restored.signals.values.T,
@@ -154,7 +155,7 @@ def test_format8_and_16_gap_convert_together(tmp_path, layout):
 
 def test_legacy_adc_rejects_format8_nan_clearly():
     """The shared ADC helper rejects a NaN with no digital marker."""
-    record = wfdb.read_record(
+    record = read_mutable_record(
         "sample-data/binformats",
         kind="physical",
         layout="uniform",

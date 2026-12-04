@@ -16,7 +16,7 @@ def _encoded_channels(path):
 
 def test_derived_checksums_use_signed_wfdb_form(tmp_path):
     """An unedited full write retains the signed checksums of record 100."""
-    read = wfdb.read_signals("sample-data/100", kind="digital", layout="uniform")
+    read = wfdb.read_record("sample-data/100", kind="digital", layout="uniform")
     destination = tmp_path / "copy"
     read.write(destination)
     header = wfdb.rdheader(str(destination))
@@ -27,7 +27,7 @@ def test_derived_checksums_use_signed_wfdb_form(tmp_path):
 @pytest.mark.parametrize("layout", ["uniform", "expanded"])
 def test_full_skewed_multifrequency_write_uses_written_samples(tmp_path, kind, layout):
     """Initial values and checksums describe smoothed or aligned output."""
-    read = wfdb.read_signals("sample-data/03700181", kind=kind, layout=layout)
+    read = wfdb.read_record("sample-data/03700181", kind=kind, layout=layout)
     destination = tmp_path / "copy"
     read.write(destination, signal_alignment="aligned")
     header = wfdb.rdheader(str(destination))
@@ -57,7 +57,7 @@ def test_full_skewed_multifrequency_write_uses_written_samples(tmp_path, kind, l
 @pytest.mark.parametrize("kind", ["physical", "digital"])
 def test_explicit_source_formats_match_implicit_write(tmp_path, kind):
     """Repeating the source format cannot change modern write declarations."""
-    read = wfdb.read_signals(
+    read = wfdb.read_record(
         "sample-data/03700181", kind=kind, layout="uniform", stop=40
     )
     implicit_dir = tmp_path / "implicit"
@@ -80,7 +80,7 @@ def test_explicit_source_formats_match_implicit_write(tmp_path, kind):
 @pytest.mark.parametrize("layout", ["uniform", "expanded"])
 def test_selected_window_and_mask_declarations(tmp_path, kind, layout):
     """Windowed and masked reads declare their first encoded sample and sum."""
-    read = wfdb.read_signals(
+    read = wfdb.read_record(
         "sample-data/test01_00s_frame",
         kind=kind,
         layout=layout,
@@ -101,7 +101,7 @@ def test_selected_window_and_mask_declarations(tmp_path, kind, layout):
 
 def test_header_without_adc_fields_still_writes(tmp_path):
     """Derived declarations can add their required ADC fields."""
-    read = wfdb.read_signals(
+    read = wfdb.read_record(
         "sample-data/n8_evoked_raw_95_F1_R9",
         kind="physical",
         layout="uniform",
@@ -118,7 +118,7 @@ def test_header_without_adc_fields_still_writes(tmp_path):
 
 def test_full_n8_write_adds_derived_declarations(tmp_path):
     """A full read also gets truthful declarations without changing its data."""
-    read = wfdb.read_signals(
+    read = wfdb.read_record(
         "sample-data/n8_evoked_raw_95_F1_R9", kind="digital", layout="uniform"
     )
     destination = tmp_path / "n8_full"

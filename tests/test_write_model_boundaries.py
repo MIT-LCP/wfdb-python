@@ -3,12 +3,13 @@
 import numpy as np
 
 import wfdb
+from tests._legacy_reader import read_mutable_record
 from wfdb.io import record as record_module
 
 
 def test_modern_write_does_not_call_record_checksum_method(tmp_path, monkeypatch):
     """Checksum calculation uses explicit digital arrays."""
-    source = wfdb.read_record(
+    source = read_mutable_record(
         "sample-data/100", stop=8, kind="digital", layout="uniform"
     )
 
@@ -22,7 +23,7 @@ def test_modern_write_does_not_call_record_checksum_method(tmp_path, monkeypatch
 
 def test_write_record_does_not_create_a_record_adapter(tmp_path, monkeypatch):
     """write_record converts current fields at the private write boundary."""
-    source = wfdb.read_record(
+    source = read_mutable_record(
         "sample-data/100", stop=8, kind="digital", layout="uniform"
     )
 
@@ -37,7 +38,7 @@ def test_write_record_does_not_create_a_record_adapter(tmp_path, monkeypatch):
 
 def test_signal_read_write_does_not_call_record_writer(tmp_path, monkeypatch):
     """RecordData writes selected values through private state."""
-    source = wfdb.read_signals(
+    source = wfdb.read_record(
         "sample-data/100", stop=8, kind="digital", layout="uniform"
     )
 

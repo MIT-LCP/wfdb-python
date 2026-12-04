@@ -3,12 +3,13 @@
 import pytest
 
 import wfdb
+from tests._legacy_reader import read_mutable_record
 from wfdb.io import _header
 
 
 def test_current_channel_view_reflects_in_place_edits():
     """A later view sees a list edit without retaining an earlier copy."""
-    record = wfdb.read_record(
+    record = read_mutable_record(
         "sample-data/100skew", layout="uniform", stop=8, kind="digital"
     )
     before = _header._capture_signal_fields(record, _header.SIGNAL_SPECS.index)
@@ -23,7 +24,7 @@ def test_current_channel_view_reflects_in_place_edits():
 
 def test_current_channel_view_rejects_misaligned_fields():
     """A channel view cannot silently drop a shortened parallel field."""
-    record = wfdb.read_record(
+    record = read_mutable_record(
         "sample-data/100", layout="uniform", stop=8, kind="digital"
     )
     record.sig_name = record.sig_name[:1]
@@ -34,7 +35,7 @@ def test_current_channel_view_rejects_misaligned_fields():
 
 def test_selection_keeps_shared_file_and_skew_with_each_channel():
     """Reordering channels carries their file references and skew together."""
-    selected = wfdb.read_record(
+    selected = read_mutable_record(
         "sample-data/100skew", layout="uniform", stop=8, channels=[1, 0], kind="digital"
     )
 
@@ -46,7 +47,7 @@ def test_selection_keeps_shared_file_and_skew_with_each_channel():
 
 def test_expanded_selection_keeps_samples_per_frame_with_each_channel():
     """Reordering expanded channels preserves their different frame widths."""
-    selected = wfdb.read_record(
+    selected = read_mutable_record(
         "sample-data/test01_00s_frame",
         stop=4,
         channels=[1, 0],
@@ -61,7 +62,7 @@ def test_expanded_selection_keeps_samples_per_frame_with_each_channel():
 
 def test_variable_layout_selection_projects_layout_header_channels():
     """The selected layout segment retains aligned null-signal fields."""
-    selected = wfdb.read_record(
+    selected = read_mutable_record(
         "sample-data/multi-segment/p000878/p000878-2137-10-26-16-57",
         layout="uniform",
         stop=100,

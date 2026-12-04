@@ -59,7 +59,7 @@ def test_digital_chunks_preserve_mixed_format_gaps(tmp_path):
     frame = pd.concat(chunks)
     assert str(frame["I"].dtype) == "Int64"
     _assert_nullable_values(frame["I"], [-2048, pd.NA, 3, 4, pd.NA, 6])
-    read = wfdb.read_signals(path, kind="digital", layout="uniform")
+    read = wfdb.read_record(path, kind="digital", layout="uniform")
     np.testing.assert_array_equal(frame["I"].isna(), read.signals.values.mask[:, 0])
 
 
@@ -82,7 +82,7 @@ def test_variable_layout_chunks_match_masked_signal_read():
     options = {"kind": "digital", "channels": [1, 0], "stop": 7500}
     chunks = list(wfdb.iter_dataframes(path, chunk_size=700, **options))
     frame = pd.concat(chunks)
-    read = wfdb.read_signals(path, layout="uniform", **options)
+    read = wfdb.read_record(path, layout="uniform", **options)
     values = read.signals.values
 
     assert list(frame.columns) == read._record.sig_name

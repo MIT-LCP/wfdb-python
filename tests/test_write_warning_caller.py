@@ -6,6 +6,7 @@ import warnings
 import pytest
 
 import wfdb
+from tests._legacy_reader import read_mutable_record
 
 
 @pytest.mark.parametrize(
@@ -27,9 +28,9 @@ def test_overwrite_warning_points_to_caller(tmp_path, writer):
             if writer == "flattened_signal_read_write"
             else "sample-data/100"
         )
-        source = wfdb.read_signals(path, stop=10, kind="digital", layout="uniform")
+        source = wfdb.read_record(path, stop=10, kind="digital", layout="uniform")
     else:
-        source = wfdb.read_record(
+        source = read_mutable_record(
             "sample-data/100", stop=10, kind="digital", layout="uniform"
         )
 

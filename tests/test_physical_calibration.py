@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 
 import wfdb
+from tests._legacy_reader import read_mutable_record
 
 
 @pytest.mark.parametrize("writer", ["wrsamp", "write_record"])
@@ -35,7 +36,7 @@ def test_calibration_ignores_missing_samples(tmp_path, writer, layout):
         assert record.fmt is None
         assert record.adc_gain is None
 
-    written = wfdb.read_record(tmp_path / "x", layout=layout)
+    written = read_mutable_record(tmp_path / "x", layout=layout)
     actual = written.p_signal[:, 0] if layout == "uniform" else written.e_p_signal[0]
     expected = values[:, 0] if layout == "uniform" else values
     np.testing.assert_allclose(actual, expected, atol=0.01, rtol=0, equal_nan=True)
@@ -57,7 +58,7 @@ def test_all_missing_channel_can_be_calibrated(tmp_path, layout):
     wfdb.wrsamp(
         "x", fs=100, units=["mV"], sig_name=["I"], write_dir=tmp_path, **signals
     )
-    written = wfdb.read_record(tmp_path / "x", layout=layout)
+    written = read_mutable_record(tmp_path / "x", layout=layout)
     actual = written.p_signal if layout == "uniform" else written.e_p_signal[0]
     assert np.isnan(actual).all()
 

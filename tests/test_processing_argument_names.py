@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 
 import wfdb
+from tests._legacy_reader import read_mutable_record
 from wfdb import processing
 from wfdb.processing.basic import smooth
 from wfdb.processing.peaks import shift_peaks
@@ -81,7 +82,7 @@ def test_positional_signal_and_signal_keyword_conflict_names_both_spellings():
 
 
 def test_qrs_detectors_accept_signal_keyword():
-    signal = wfdb.read_record(
+    signal = read_mutable_record(
         "sample-data/100", layout="uniform", stop=4000, channels=[0]
     ).p_signal[:, 0]
     xqrs = processing.XQRS(signal=signal, fs=360)
@@ -112,7 +113,7 @@ def test_qrs_detectors_accept_signal_keyword():
 
 
 def test_gqrs_accepts_digital_signal_keyword():
-    record = wfdb.read_record(
+    record = read_mutable_record(
         "sample-data/100", layout="uniform", stop=4000, channels=[0], kind="digital"
     )
     kwargs = {
@@ -131,7 +132,7 @@ def test_gqrs_accepts_digital_signal_keyword():
 
 
 def test_xqrs_qrs_indices_shares_legacy_array_after_detection():
-    signal = wfdb.read_record(
+    signal = read_mutable_record(
         "sample-data/100", layout="uniform", stop=4000, channels=[0]
     ).p_signal[:, 0]
     detector = processing.XQRS(signal=signal, fs=360)

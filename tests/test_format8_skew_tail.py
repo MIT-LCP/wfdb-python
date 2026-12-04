@@ -27,7 +27,7 @@ def _channel(read, layout):
 def test_modern_skew_tail_has_mask_and_nan(tmp_path, samples_per_frame, layout):
     """Aligned format-8 tails remain missing through read and conversion."""
     path = _record(tmp_path, samples_per_frame)
-    digital = wfdb.read_signals(path, kind="digital", layout=layout)
+    digital = wfdb.read_record(path, kind="digital", layout=layout)
     values = _channel(digital, layout)
     factor = 1 if layout == "uniform" else samples_per_frame
     expected_mask = [False] * (6 * factor) + [True] * (2 * factor)
@@ -39,7 +39,7 @@ def test_modern_skew_tail_has_mask_and_nan(tmp_path, samples_per_frame, layout):
     )
     np.testing.assert_array_equal(values.compressed(), expected_values)
 
-    physical = wfdb.read_signals(path, kind="physical", layout=layout)
+    physical = wfdb.read_record(path, kind="physical", layout=layout)
     np.testing.assert_array_equal(np.isnan(_channel(physical, layout)), expected_mask)
     np.testing.assert_array_equal(
         np.isnan(_channel(digital.to_physical(), layout)), expected_mask
@@ -50,9 +50,9 @@ def test_modern_skew_tail_has_mask_and_nan(tmp_path, samples_per_frame, layout):
     with pytest.raises(ValueError, match="format 8.*no missing-sample marker"):
         digital.to_legacy_record()
 
-    raw = wfdb.read_signals(path, kind="digital", layout=layout, signal_alignment="raw")
+    raw = wfdb.read_record(path, kind="digital", layout=layout, signal_alignment="raw")
     assert not np.ma.getmaskarray(_channel(raw, layout)).any()
-    unskewed = wfdb.read_signals(path, kind="digital", layout=layout, stop=6)
+    unskewed = wfdb.read_record(path, kind="digital", layout=layout, stop=6)
     assert not np.ma.getmaskarray(_channel(unskewed, layout)).any()
 
 
@@ -60,7 +60,7 @@ def test_modern_skew_tail_has_mask_and_nan(tmp_path, samples_per_frame, layout):
 def test_windowed_tail_marks_only_missing_frames(tmp_path, kind):
     """A window that partly overlaps the tail retains valid samples."""
     path = _record(tmp_path, 1)
-    read = wfdb.read_signals(path, kind=kind, layout="uniform", start=4, stop=7)
+    read = wfdb.read_record(path, kind=kind, layout="uniform", start=4, stop=7)
     if kind == "digital":
         np.testing.assert_array_equal(read.signals.values.mask[:, 0], [0, 0, 1])
         np.testing.assert_array_equal(read.signals.values[:2, 0], [7, 8])
@@ -72,9 +72,9 @@ def test_windowed_tail_marks_only_missing_frames(tmp_path, kind):
 def test_skewed_format8_can_write_with_missing_marker(tmp_path):
     """A masked skew tail can be stored using a format with a marker."""
     path = _record(tmp_path, 1)
-    read = wfdb.read_signals(path, kind="digital", layout="uniform")
+    read = wfdb.read_record(path, kind="digital", layout="uniform")
     read.write(tmp_path / "copy", formats="16", signal_alignment="aligned")
-    reread = wfdb.read_signals(tmp_path / "copy", kind="digital", layout="uniform")
+    reread = wfdb.read_record(tmp_path / "copy", kind="digital", layout="uniform")
     np.testing.assert_array_equal(reread.signals.values.mask, read.signals.values.mask)
     np.testing.assert_array_equal(
         reread.signals.values.compressed(), read.signals.values.compressed()
@@ -112,7 +112,7 @@ def test_multisegment_read_keeps_each_skewed_tail(tmp_path):
     """Flattening and segment reads preserve the per-segment masks."""
     _record(tmp_path, 1)
     (tmp_path / "multi.hea").write_text("multi/2 1 125 16\nskew1 8\nskew1 8\n")
-    combined = wfdb.read_signals(tmp_path / "multi", kind="digital", layout="uniform")
+    combined = wfdb.read_record(tmp_path / "multi", kind="digital", layout="uniform")
     np.testing.assert_array_equal(
         combined.signals.values.mask[:, 0],
         [False] * 6 + [True] * 2 + [False] * 6 + [True] * 2,
@@ -142,7 +142,7 @@ def test_expanded_skew_marks_every_sample_in_missing_frames(tmp_path):
     (tmp_path / "other.hea").write_text(
         "other 1 125 8\nother.dat 16x2:2 200/mV 16 0 0 0 0 I\n"
     )
-    read = wfdb.read_signals(tmp_path / "other", kind="digital", layout="expanded")
+    read = wfdb.read_record(tmp_path / "other", kind="digital", layout="expanded")
     np.testing.assert_array_equal(
         read.signals.values[0].mask,
         [False] * 12 + [True] * 4,
@@ -158,7 +158,7 @@ def test_selected_channels_keep_their_own_tail_masks(tmp_path):
         "skew1.dat 8:2 200/mV 12 0 0 0 0 I\n"
         "plain.dat 16 200/mV 16 0 0 0 0 II\n"
     )
-    read = wfdb.read_signals(
+    read = wfdb.read_record(
         tmp_path / "mixed",
         kind="digital",
         layout="uniform",

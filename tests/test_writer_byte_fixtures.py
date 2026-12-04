@@ -12,6 +12,7 @@ import numpy as np
 import pytest
 
 import wfdb
+from tests._legacy_reader import read_mutable_record
 
 FIXTURE_ROOT = Path(__file__).parent / "fixtures" / "writer_bytes"
 
@@ -165,7 +166,7 @@ def _raw_skew(path):
 
 
 def _aligned_skew(path):
-    read = wfdb.read_signals(
+    read = wfdb.read_record(
         "sample-data/100skew",
         kind="physical",
         layout="uniform",
@@ -176,7 +177,7 @@ def _aligned_skew(path):
 
 
 def _flattened_multisegment(path):
-    record = wfdb.read_record(
+    record = read_mutable_record(
         "sample-data/multi-segment/041s/041s",
         kind="digital",
         layout="uniform",
@@ -193,9 +194,7 @@ def _variable_master(path):
 
 
 def _archive(path):
-    read = wfdb.read_signals(
-        "sample-data/100", kind="digital", layout="uniform", stop=5
-    )
+    read = wfdb.read_record("sample-data/100", kind="digital", layout="uniform", stop=5)
     read.write(path.with_suffix(".wfdb"))
 
 

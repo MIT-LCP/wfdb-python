@@ -10,6 +10,7 @@ import requests
 
 import wfdb
 import wfdb.io._url
+from tests._legacy_reader import read_mutable_record
 
 
 class TestNetFiles:
@@ -439,10 +440,10 @@ def test_explicit_http_record_path_reads_files_from_one_server():
     }
     with DummyHTTPServer(files, allow_gzip=False) as server:
         stem = server.url("db/100")
-        record = wfdb.read_record(stem, layout="uniform", stop=4, kind="digital")
+        record = read_mutable_record(stem, layout="uniform", stop=4, kind="digital")
         annotation = wfdb.read_annotations(stem + ".atr", stop=100)
 
-    local = wfdb.read_record(
+    local = read_mutable_record(
         "sample-data/100", layout="uniform", stop=4, kind="digital"
     )
     np.testing.assert_array_equal(record.digital_signals, local.digital_signals)
@@ -457,7 +458,7 @@ def test_explicit_http_record_path_uses_uncompressed_byte_ranges():
         for name in ("100-no-len.hea", "100.dat")
     }
     with DummyHTTPServer(files, allow_gzip=True) as server:
-        record = wfdb.read_record(
+        record = read_mutable_record(
             server.url("db/100-no-len"),
             layout="uniform",
             start=649990,
@@ -465,7 +466,7 @@ def test_explicit_http_record_path_uses_uncompressed_byte_ranges():
             kind="digital",
         )
 
-    expected = wfdb.read_record(
+    expected = read_mutable_record(
         "sample-data/100-no-len",
         layout="uniform",
         start=649990,

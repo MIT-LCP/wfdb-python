@@ -28,7 +28,7 @@ def _same_written_bytes(tmp_path, data, **options):
 @pytest.mark.parametrize("layout", ["uniform", "expanded"])
 def test_function_matches_method_for_single_segment(tmp_path, kind, layout):
     """The same selected values produce byte-identical files."""
-    data = wfdb.read_signals(
+    data = wfdb.read_record(
         "sample-data/100", kind=kind, layout=layout, start=10, stop=18
     )
     _same_written_bytes(tmp_path, data)
@@ -51,7 +51,7 @@ def _dated_data(tmp_path):
         base_date=datetime.date(2020, 5, 6),
         base_time=datetime.time(12, 0),
     )
-    return wfdb.read_signals(path, kind="digital", layout="uniform")
+    return wfdb.read_record(path, kind="digital", layout="uniform")
 
 
 @pytest.mark.parametrize("edit", ["select", "values", "channels", "comments", "time"])
@@ -84,7 +84,7 @@ def test_function_matches_method_after_conversion(tmp_path, conversion):
 @pytest.mark.parametrize("alignment", ["aligned", "raw"])
 def test_function_matches_method_for_skew(tmp_path, alignment):
     """Both entry points require the same explicit alignment choice."""
-    data = wfdb.read_signals(
+    data = wfdb.read_record(
         "sample-data/test01_00s_skew",
         kind="digital",
         layout="uniform",
@@ -99,7 +99,7 @@ def test_function_matches_method_for_skew(tmp_path, alignment):
 
 def test_function_matches_method_for_flattened_segments(tmp_path):
     """A combined multi-segment view is written as one record."""
-    data = wfdb.read_signals(
+    data = wfdb.read_record(
         "sample-data/multi-segment/fixed1/v102s",
         kind="digital",
         layout="uniform",
@@ -137,9 +137,9 @@ def test_formats_and_missing_mask_use_same_validation(tmp_path):
         adc_gain=[200],
         baseline=[0],
     )
-    data = wfdb.read_signals(source, kind="digital", layout="uniform")
+    data = wfdb.read_record(source, kind="digital", layout="uniform")
     written = _same_written_bytes(tmp_path, data, formats="24")
-    restored = wfdb.read_signals(written, kind="digital", layout="uniform")
+    restored = wfdb.read_record(written, kind="digital", layout="uniform")
     np.testing.assert_array_equal(
         restored.signals.values.mask, data.signals.values.mask
     )
@@ -150,7 +150,7 @@ def test_formats_and_missing_mask_use_same_validation(tmp_path):
 
 def test_future_read_record_write_record_round_trip(tmp_path):
     """The 6.0 pair will preserve selected digital values and logical metadata."""
-    original = wfdb.read_signals(
+    original = wfdb.read_record(
         "sample-data/100",
         kind="digital",
         layout="uniform",
@@ -159,7 +159,7 @@ def test_future_read_record_write_record_round_trip(tmp_path):
     )
     destination = tmp_path / "copy"
     wfdb.write_record(destination, original)
-    restored = wfdb.read_signals(destination, kind="digital", layout="uniform")
+    restored = wfdb.read_record(destination, kind="digital", layout="uniform")
     np.testing.assert_array_equal(restored.signals.values, original.signals.values)
     np.testing.assert_array_equal(
         np.ma.getmaskarray(restored.signals.values),
@@ -178,9 +178,7 @@ def test_future_read_record_write_record_round_trip(tmp_path):
 
 def test_record_data_rejects_record_only_options_before_writing(tmp_path):
     """kind and layout choose a form only when writing a mutable Record."""
-    data = wfdb.read_signals(
-        "sample-data/100", kind="digital", layout="uniform", stop=4
-    )
+    data = wfdb.read_record("sample-data/100", kind="digital", layout="uniform", stop=4)
     for option in ({"kind": "digital"}, {"layout": "uniform"}):
         with pytest.raises(ValueError, match="apply only to Record"):
             wfdb.write_record(tmp_path / "wrong", data, **option)

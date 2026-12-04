@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 
 import wfdb
+from tests._legacy_reader import read_mutable_record
 
 
 def test_selected_record_metadata_is_a_fresh_immutable_snapshot():
@@ -49,7 +50,9 @@ def test_selected_record_metadata_is_a_fresh_immutable_snapshot():
 
 def test_grouped_channel_metadata_tracks_current_fields_not_source():
     """A grouped snapshot follows edits while source provenance stays fixed."""
-    record = wfdb.read_record("sample-data/100", layout="uniform", stop=4, channels=[1])
+    record = read_mutable_record(
+        "sample-data/100", layout="uniform", stop=4, channels=[1]
+    )
     first = record.metadata
 
     assert len(first.channels) == 1
@@ -88,7 +91,7 @@ def test_grouped_channels_are_unavailable_during_storage_list_edit():
 @pytest.mark.parametrize("alignment", ["aligned", "raw"])
 def test_grouped_storage_omits_ambiguous_skew(alignment):
     """The source skew is not misrepresented as loaded-value alignment."""
-    record = wfdb.read_record(
+    record = read_mutable_record(
         "sample-data/100skew", layout="uniform", stop=10, signal_alignment=alignment
     )
 
@@ -114,7 +117,7 @@ def test_grouped_storage_has_plain_integers_after_flattening():
 
 def test_grouped_storage_frame_size_is_declaration_not_array_shape():
     """A uniform array can represent a higher-rate stored channel."""
-    record = wfdb.read_record(
+    record = read_mutable_record(
         "sample-data/multi-segment/041s/041s01", stop=4, layout="uniform"
     )
 

@@ -13,7 +13,7 @@ import wfdb
 @pytest.mark.parametrize("layout", ["uniform", "expanded"])
 def test_channel_and_comment_edits_round_trip(tmp_path, kind, layout):
     """Edited text is written while values and source provenance are retained."""
-    original = wfdb.read_signals("sample-data/100", kind=kind, layout=layout, stop=8)
+    original = wfdb.read_record("sample-data/100", kind=kind, layout=layout, stop=8)
     edited = original.with_channels(
         names=["ECG lead II", "ECG lead V5"], units=["uV", "uV"]
     ).with_comments(["Reviewed for release", "Units corrected"])
@@ -60,7 +60,7 @@ def test_channel_and_comment_edits_round_trip(tmp_path, kind, layout):
     assert converted.metadata.signals[0].units == "uV"
 
     edited.write(tmp_path / "edited")
-    restored = wfdb.read_signals(tmp_path / "edited", kind=kind, layout=layout)
+    restored = wfdb.read_record(tmp_path / "edited", kind=kind, layout=layout)
     assert [signal.name for signal in restored.metadata.signals] == [
         "ECG lead II",
         "ECG lead V5",
@@ -78,7 +78,7 @@ def test_units_can_be_fixed_when_source_names_are_duplicate(tmp_path):
         "duplicate.dat 16 200/mV 16 0 0 0 0 same\n"
         "duplicate.dat 16 200/mV 16 0 0 0 0 same\n"
     )
-    read = wfdb.read_signals(tmp_path / "duplicate", kind="digital", layout="uniform")
+    read = wfdb.read_record(tmp_path / "duplicate", kind="digital", layout="uniform")
     corrected = read.with_channels(units=["uV", "mV"])
     assert [signal.name for signal in corrected.metadata.signals] == ["same", "same"]
     assert [signal.units for signal in corrected.metadata.signals] == ["uV", "mV"]
@@ -91,7 +91,7 @@ def test_units_can_be_fixed_when_source_names_are_duplicate(tmp_path):
 
 def test_invalid_metadata_edits_fail_when_called():
     """Bad header text is rejected before any write is attempted."""
-    read = wfdb.read_signals("sample-data/100", layout="uniform", stop=4)
+    read = wfdb.read_record("sample-data/100", layout="uniform", stop=4)
     for kwargs, message in (
         ({}, "Pass names or units"),
         ({"names": ["only one"]}, "one value per loaded channel"),
@@ -131,11 +131,11 @@ def test_invalid_metadata_edits_fail_when_called():
 )
 def test_printable_header_text_round_trips(tmp_path, field, text):
     """Accepted punctuation and internal spaces survive writing and reading."""
-    read = wfdb.read_signals("sample-data/100", layout="uniform", stop=4)
+    read = wfdb.read_record("sample-data/100", layout="uniform", stop=4)
     other = "V5" if field == "names" else "mV"
     edited = read.with_channels(**{field: [text, other]})
     edited.write(tmp_path / "edited")
-    restored = wfdb.read_signals(tmp_path / "edited", layout="uniform")
+    restored = wfdb.read_record(tmp_path / "edited", layout="uniform")
     actual = (
         restored.metadata.signals[0].name
         if field == "names"
@@ -146,9 +146,9 @@ def test_printable_header_text_round_trips(tmp_path, field, text):
 
 def test_comment_with_internal_hash_round_trips(tmp_path):
     """An internal hash is preserved even though edge hashes are stripped."""
-    read = wfdb.read_signals("sample-data/100", layout="uniform", stop=4)
+    read = wfdb.read_record("sample-data/100", layout="uniform", stop=4)
     read.with_comments(["Reviewed #1"]).write(tmp_path / "edited")
-    restored = wfdb.read_signals(tmp_path / "edited", layout="uniform")
+    restored = wfdb.read_record(tmp_path / "edited", layout="uniform")
     assert restored.metadata.comments == ("Reviewed #1",)
 
 
@@ -162,7 +162,7 @@ def test_comment_with_internal_hash_round_trips(tmp_path):
 )
 def test_nonprintable_header_text_is_rejected(method, value, message):
     """Validation rejects control characters and line separators."""
-    read = wfdb.read_signals("sample-data/100", layout="uniform", stop=4)
+    read = wfdb.read_record("sample-data/100", layout="uniform", stop=4)
     with pytest.raises(ValueError, match=message):
         if method == "comments":
             read.with_comments([value])
@@ -173,7 +173,7 @@ def test_nonprintable_header_text_is_rejected(method, value, message):
 
 def test_metadata_edits_keep_segment_provenance_and_prior_value_edits(tmp_path):
     """Metadata-only edits preserve segment mappings and edit state."""
-    read = wfdb.read_signals(
+    read = wfdb.read_record(
         "sample-data/multi-segment/fixed1/v102s",
         kind="digital",
         layout="uniform",
@@ -191,7 +191,7 @@ def test_metadata_edits_keep_segment_provenance_and_prior_value_edits(tmp_path):
         selected.metadata.channels[0].storage.checksum
     )
     edited.write(tmp_path / "flattened")
-    restored = wfdb.read_signals(
+    restored = wfdb.read_record(
         tmp_path / "flattened", kind="digital", layout="uniform"
     )
     assert [signal.name for signal in restored.metadata.signals] == names

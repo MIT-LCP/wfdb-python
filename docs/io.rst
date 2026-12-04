@@ -12,34 +12,31 @@ WFDB Records
     :members: rdrecord, read_record, write_record, write_signals, find_record,
               wfdb_search_path, rdheader, read_header,
               read_multi_segment_headers, read_channel_header,
-              read_signals, read_segments, iter_dataframes,
+              read_segments, iter_dataframes,
               rdsamp, wrsamp, sampfreq, signame, wfdbdesc,
               wfdbtime
 
-``read_record(path, layout="uniform")`` returns the same mutable ``Record``
-or ``MultiRecord`` as ``rdrecord``. It names the selected frame range
-``start`` and ``stop``
-(exclusive), uses ``kind`` and ``layout`` for the loaded signal values, and
-spells out ``combine_segments`` and ``resolution``. The caller must choose
-``layout="uniform"`` or ``layout="expanded"``. Uniform layout averages
-samples when a channel has more than one sample per frame; expanded layout
-keeps every sample. Other defaults are physical values and combined segments.
-``read_signals`` also requires an explicit layout. ``rdrecord`` remains
-available with its existing arguments and behavior.
+``read_record(path, layout="uniform")`` returns ``RecordData``: one selected
+signal representation, fixed metadata, and editable signal arrays. The
+``start`` and exclusive ``stop`` arguments select frames; ``kind`` chooses
+physical or digital values. The required ``layout`` is ``"uniform"`` to
+average multiple samples per frame or ``"expanded"`` to retain every sample.
+Multi-segment records are combined. Use ``read_segments`` for uncombined
+segments, or ``rdrecord`` for the mutable legacy ``Record`` or ``MultiRecord``.
 
-When selecting channels by name, ``read_record`` and ``read_signals`` raise
+When selecting channels by name, ``read_record`` raises
 an error if any requested name is absent from the source header. Use
 ``missing_channels="ignore"`` to select only matching names. For a
 variable-layout record, a name in the layout header is valid even if no
 selected segment contains it; ``force_channels`` controls whether that
 channel remains in the returned record. If no requested names match the
-header, the new readers raise an error even in ``"ignore"`` mode.
+header, the reader raises an error even in ``"ignore"`` mode.
 Duplicate channel selections and a bare string for ``channel_names`` are
 also rejected with clear errors. ``rdrecord`` keeps its existing behavior
 of skipping unknown names.
-The newer readers no longer accept ``warn_empty`` (which was available in
+The newer reader does not accept ``warn_empty`` (which was available in
 5.10.0); invalid or empty channel-name selections give clear errors instead.
-They accept lists, tuples, ranges, and one-dimensional NumPy arrays for
+It accepts lists, tuples, ranges, and one-dimensional NumPy arrays for
 channel selection.
 
 ``Record`` and ``MultiRecord`` have a mutable ``signal_names`` alias for
@@ -126,7 +123,7 @@ in the constructor or for assignment. Both spellings share the same object;
 there is no extra copy or synchronization. Several forms can be present, and
 editing one form does not update the others. ``Record.write`` requires a
 ``kind`` or ``layout`` choice when it cannot select a unique form. For an
-explicit result containing exactly one form, use ``read_signals``.
+explicit result containing exactly one form, use ``read_record``.
 Assignments through the readable names check that uniform values are 2D
 NumPy arrays and expanded values are per-channel 1D arrays. Physical arrays
 must have a floating dtype and digital arrays an integer dtype. Expanded
@@ -138,7 +135,7 @@ names retain their existing behavior.
 
     import wfdb
 
-    record = wfdb.read_record("sample-data/100", layout="uniform", stop=10)
+    record = wfdb.rdrecord("sample-data/100", sampto=10)
     assert record.signal_names == ["MLII", "V5"]
     record.signal_names[0] = "ECG"
     assert record.sig_name[0] == "ECG"
@@ -153,7 +150,7 @@ record as its receiver.
 Before writing, it checks that ``n_sig`` (when set), the selected signal array,
 and retained per-channel header fields agree on the channel count. A mismatch
 raises ``ValueError`` listing every mismatched field and suggests using
-``read_record(..., channels=[...])`` for a subset. ``byte_offset`` is cleared;
+``rdrecord(..., channels=[...])`` for a mutable subset. ``byte_offset`` is cleared;
 ``init_value`` and ``checksum`` are regenerated from the selected values.
 When several arrays are loaded, ``kind`` and ``layout`` select the one whose
 channel count is checked. If ``n_sig`` is unset, the writer fills it on its
@@ -198,9 +195,9 @@ creating files, returns ``None``, and leaves the input arrays unchanged.
         "sample-data/100", layout="uniform", start=100, stop=200,
         kind="digital",
     )
-    assert record.d_signal.shape == (100, 2)
+    assert record.signals.values.shape == (100, 2)
 
-For a read/write round trip, pass the loaded ``Record`` to ``write_record``:
+For a read/write round trip, pass the loaded ``RecordData`` to ``write_record``:
 
 .. code-block:: python
 
@@ -217,17 +214,17 @@ For a read/write round trip, pass the loaded ``Record`` to ``write_record``:
     restored = wfdb.read_record(
         "output/100-copy", layout="uniform", kind="digital"
     )
-    np.testing.assert_array_equal(restored.digital_signals, original.digital_signals)
+    np.testing.assert_array_equal(restored.signals.values, original.signals.values)
 
 This preserves the logical digital samples and record metadata needed for
 the selected view, rather than promising identical file bytes or storage
 layout. Physical values may change slightly when encoded and read again.
 When any selected channel has nonzero skew, ``write_record`` and
-``Record.write`` require ``signal_alignment``. Use ``"aligned"`` when skew
+``Record.write`` and ``RecordData.write`` require ``signal_alignment``. Use
+``"aligned"`` when skew
 was applied during reading or values were filtered or trimmed from that
 aligned read. Use ``"raw"`` when the values still have the file's skew,
-including reads made with ``signal_alignment="raw"``. This is also required
-after replacing an aligned array with raw values:
+including a full read made with ``signal_alignment="raw"``:
 
 .. code-block:: python
 
@@ -238,8 +235,9 @@ after replacing an aligned array with raw values:
         "sample-data/100skew", layout="uniform", kind="digital",
         signal_alignment="raw",
     )
-    aligned.d_signal = raw.d_signal
-    wfdb.write_record("output/100skew-copy", aligned, signal_alignment="raw")
+    wfdb.write_record("output/100skew-aligned", aligned,
+                      signal_alignment="aligned")
+    wfdb.write_record("output/100skew-raw", raw, signal_alignment="raw")
 
 ``signal_alignment`` applies only to that write and does not shift samples.
 The error explains both choices before creating any files. ``Record.wrsamp``
@@ -384,8 +382,8 @@ including flattened multi-segment reads, but not on ``MultiRecord``.
 .. autoclass:: wfdb.io.SignalStorageMetadata
     :no-index:
 
-Records loaded with ``read_record`` or ``rdrecord``, and ``RecordData`` values
-returned by ``read_signals``, expose read-only ``source_header``,
+``RecordData`` values from ``read_record`` and mutable records from
+``rdrecord`` expose read-only ``source_header``,
 ``source_signal_header``, and ``source_selection`` views. ``source_header`` has the
 same immutable type as ``read_header`` and describes the original file before
 channel selection, range selection, or skew alignment. An omitted header
@@ -397,7 +395,7 @@ segment header already loaded by the read. ``source_selection.start`` and
 requested indices in ``source_signal_header.signals``, in requested order.
 A variable-layout read
 with ``force_channels=False`` may omit some requested channels from the
-returned view. If none remain, ``read_signals`` raises ``ValueError``. For a
+returned view. If none remain, ``read_record`` raises ``ValueError``. For a
 multi-segment read, frame offsets refer to the main
 source header. A segment within a preserved ``MultiRecord`` has its own source
 views when loaded.
@@ -451,7 +449,7 @@ array before writing:
     record.wrsamp(write_dir="output")
 
 For expanded data, call ``set_d_features(do_adc=True, expanded=True)`` and
-``wrsamp(expanded=True)``. ``read_signals`` returns one form at a time
+``wrsamp(expanded=True)``. ``read_record`` returns one form at a time
 and its conversions return independent arrays.
 
 For a flattened multi-segment record, writing may change incompatible signal
@@ -462,11 +460,10 @@ of the written data.
 Explicit signal values
 ----------------------
 
-``read_signals`` returns a ``RecordData`` with values, metadata, and source
+``read_record`` returns a ``RecordData`` with values, metadata, and source
 segment provenance.
 Legacy ``rdsamp`` continues to return a two-dimensional array and a fields
-dictionary. The new result types are provisional while the broader naming
-design in #672 is being settled. The returned ``signals`` field is either
+dictionary. The returned ``signals`` field is either
 ``UniformSignals`` (a two-dimensional array with one value per channel per
 base frame) or ``ExpandedSignals`` (one array per channel, retaining every
 sample). The ``layout`` argument is required: choose ``"uniform"`` to average
@@ -476,15 +473,15 @@ every sample. Choose ``kind="physical"`` for floating values or
 ``i`` has ``n_frames * samples_per_frame[i]`` values and a sample frequency
 of ``metadata.fs * samples_per_frame[i]``. The metadata describes the selected
 view, not necessarily the whole source header.
-The expanded arrays on a mutable ``Record`` are lists; ``read_signals`` returns
+The expanded arrays on a mutable ``Record`` are lists; ``read_record`` returns
 a tuple of arrays within ``ExpandedSignals``.
 
-Physical values use ``NaN`` for missing samples. Digital ``read_signals``
+Physical values use ``NaN`` for missing samples. Digital ``read_record``
 values are NumPy masked arrays: one 2D array for uniform layout, or one 1D
 array per channel for expanded layout. A missing sample has a true mask entry;
 the underlying integer at that position is not a valid sample. With no gaps,
 ``values.mask is np.ma.nomask``. Assigning a value to a masked position clears
-its mask. Legacy ``read_record`` and ``rdrecord`` still return integer marker
+its mask. Legacy ``rdrecord`` still returns integer marker
 values in their digital arrays.
 
 .. code-block:: python
@@ -492,7 +489,7 @@ values in their digital arrays.
     import numpy as np
     import wfdb
 
-    read = wfdb.read_signals("sample-data/100", layout="uniform", kind="digital")
+    read = wfdb.read_record("sample-data/100", layout="uniform", kind="digital")
     values = read.signals.values
     missing = np.ma.getmaskarray(values)
     valid = values.compressed()
@@ -510,12 +507,12 @@ channel's 1D values:
 
 .. code-block:: python
 
-    expanded = wfdb.read_signals(
+    expanded = wfdb.read_record(
         "sample-data/mixedsignals", channels=[0], layout="expanded"
     )
     channel = expanded.signals.values[0]
 
-    uniform = wfdb.read_signals(
+    uniform = wfdb.read_record(
         "sample-data/mixedsignals", channels=[0], layout="uniform"
     )
     channel = uniform.signals.values[:, 0]
@@ -527,7 +524,7 @@ The legacy read options map to the new reader as follows:
    :widths: 36 28 36
 
    * - ``rdrecord`` or ``rdsamp``
-     - ``read_signals``
+     - ``read_record``
      - Notes
    * - ``smooth_frames=True`` or ``False`` on ``rdrecord``
      - ``layout="uniform"`` or ``"expanded"``
@@ -543,17 +540,17 @@ The legacy read options map to the new reader as follows:
      - ``stop`` is exclusive, as ``sampto`` is.
    * - ``m2s=True`` on ``rdrecord``
      - Automatic
-     - ``read_signals`` always combines segments.
+     - ``read_record`` always combines segments.
    * - ``m2s=False`` on ``rdrecord``
-     - No equivalent
-     - Use ``read_record(path, layout="uniform", combine_segments=False)``
-       for a ``MultiRecord``.
+     - ``read_segments``
+     - Use ``read_segments`` for an immutable segment view, or
+       ``rdrecord(..., m2s=False)`` for a mutable ``MultiRecord``.
 
-``read_signals`` always returns a ``RecordData``; unlike ``rdsamp``, it does
-not return an ``(array, fields)`` pair. ``read_record`` remains available when
-the mutable ``Record`` or an uncombined ``MultiRecord`` is needed.
+``read_record`` always returns a ``RecordData``; unlike ``rdsamp``, it does
+not return an ``(array, fields)`` pair. ``rdrecord`` remains available when
+a mutable ``Record`` or ``MultiRecord`` is needed.
 ``channels`` and ``channel_names`` keep their names. For a raw read, pass
-``signal_alignment="raw"`` to ``read_record`` or ``read_signals``; the default
+``signal_alignment="raw"`` to ``read_record``; the default
 is ``"aligned"``. The legacy ``rdrecord`` keeps ``ignore_skew``.
 
 Conversions return a new result with independent arrays, even when the values
@@ -571,7 +568,7 @@ files that either reader accepts.
 
 .. code-block:: python
 
-    read = wfdb.read_signals(
+    read = wfdb.read_record(
         "sample-data/mixedsignals", kind="digital", layout="expanded"
     )
     print(read.signals.samples_per_frame)
@@ -661,13 +658,13 @@ do not share the result's source provenance if it is sensitive.
 
 .. code-block:: python
 
-    read = wfdb.read_signals("sample-data/100", layout="uniform")
+    read = wfdb.read_record("sample-data/100", layout="uniform")
     selected = read.select(start=100, stop=200, channels=[1, 0])
     edited = selected.with_values(selected.signals.values * 2)
     labeled = edited.with_channels(names=["ECG lead V5", "ECG lead II"])
     labeled = labeled.with_comments(["Reviewed for release"])
 
-    digital = wfdb.read_signals("sample-data/100", kind="digital", layout="uniform")
+    digital = wfdb.read_record("sample-data/100", kind="digital", layout="uniform")
     corrected = digital.with_calibration(
         adc_gain=[200.0, 200.0], baseline=[1024, 1024], mode="reinterpret"
     )
@@ -733,11 +730,11 @@ writing makes it a valid value.
     from pathlib import Path
 
     Path("output").mkdir(exist_ok=True)
-    selected = wfdb.read_signals(
+    selected = wfdb.read_record(
         "sample-data/100", layout="uniform", kind="digital", start=100, stop=200
     )
     selected.write("output/selected")
-    restored = wfdb.read_signals(
+    restored = wfdb.read_record(
         "output/selected", layout="uniform", kind="digital"
     )
     assert (restored.signals.values == selected.signals.values).all()
@@ -746,14 +743,12 @@ Multi-segment reads
 -------------------
 
 ``read_record`` combines a multi-segment recording into one continuous
-``Record`` by default (``combine_segments=True``). Its signal arrays contain
-the selected frames in time order. With ``combine_segments=False``, it
-returns a ``MultiRecord`` with a ``segments`` list instead. An entry is
-``None`` for a ``"~"`` gap or when a nonempty segment contains none of the
-requested channels. Its ``seg_name``
-and ``seg_len`` entries still retain that segment's name and length. In a
-variable-layout record, the zero-length first segment describes the channel
-layout and contains no samples.
+``RecordData``. Its signal arrays contain the selected frames in time order.
+``read_segments`` preserves the source boundaries in a
+``SegmentedRecordData``. The legacy ``rdrecord(..., m2s=False)`` returns a
+mutable ``MultiRecord`` with a ``segments`` list. In a variable-layout
+record, the zero-length first segment describes the channel layout and
+contains no samples.
 
 The three segment descriptors answer different questions:
 
@@ -768,22 +763,22 @@ The three segment descriptors answer different questions:
      - Full source record; each entry gives its declared ``n_frames``.
      - Every reference in the main header, including the zero-length layout
        entry and ``"~"`` gaps. No segment files are read.
-   * - ``read_record(path, layout="uniform", combine_segments=False).segment_views``:
-       ``SegmentView``
-     - Selected result; ``start`` and exclusive ``stop`` begin at zero.
-     - Every segment in the preserved result, including the layout entry,
-       gaps, and data segments whose values were not loaded.
+   * - ``read_segments(path, layout="uniform").segments``:
+       ``SegmentData``
+     - Selected result in absolute master-record frames.
+     - Gaps have ``data=None``; real segments carry ``RecordData``. The
+       zero-length layout entry stays on the container as ``channel_header``.
    * - ``read_record(path, layout="uniform").source_segments``: ``SourceSegment``
      - Combined result; ``start`` and exclusive ``stop`` begin at zero.
      - Every segment contributing frames, including gaps and data segments
        with no selected channel values. Zero-length layout entries are absent.
 
-For either loaded form, ``source_selection.start`` and ``.stop`` retain the
+For either modern form, ``source_selection.start`` and ``.stop`` retain the
 requested frame range in the *source* record. This lets you relate a selected
 view back to the unselected header. A layout entry defines channels but
 contributes no frames; a gap contributes frames but has no signal file. A
-data segment can have no loaded ``Record`` when it has none of the requested
-channels, without becoming a gap.
+data segment can have a zero-channel ``RecordData`` when it has none of the
+requested channels, without becoming a gap.
 
 To inspect channel names and calibration without loading samples, use
 ``read_channel_header(path)``. It works for single- and multi-segment records
@@ -794,12 +789,11 @@ fixed layout, it is the first non-gap segment header. Other segments can
 have different calibration; inspect their headers separately when those
 details matter.
 
-Use ``read_signals`` when only the selected signal values and metadata are
+Use ``read_record`` when only the selected signal values and metadata are
 needed. It returns a ``RecordData`` for either a single-segment source or a
 combined multi-segment source; the latter retains ``source_segments`` for
 provenance. A preserved segment sequence is available through
-``read_segments(path, layout="uniform")``. The older
-``read_record(..., combine_segments=False)`` still returns a ``MultiRecord``.
+``read_segments(path, layout="uniform")``.
 
 ``read_segments`` reads the selected window eagerly and returns a
 ``SegmentedRecordData``. Its ``source_header`` is the master header, and
@@ -848,37 +842,18 @@ segments have no samples for them.
     record = wfdb.read_record(
         path, layout="uniform", start=25735, stop=25750, force_channels=True
     )
-    assert record.n_frames == 15
+    assert record.metadata.n_frames == 15
     assert [(s.name, s.start, s.stop) for s in record.source_segments] == [
         ("~", 0, 5),
         ("3234460_0001", 5, 15),
     ]
 
-    segments = wfdb.read_record(
-        path, layout="uniform", start=25735, stop=25750,
-        force_channels=True, combine_segments=False,
+    segments = wfdb.read_segments(
+        path, layout="uniform", start=25735, stop=25750
     )
-    assert isinstance(segments, wfdb.MultiRecord)
-    assert segments.segments[1] is None
-    assert [(s.kind, s.start, s.stop) for s in segments.segment_views] == [
-        ("layout", 0, 0),
-        ("gap", 0, 5),
-        ("data", 5, 15),
-    ]
-
-    abp = wfdb.read_record(
-        path, layout="uniform", start=25740, stop=25750,
-        channel_names=["ABP"], force_channels=True,
-    )
-    assert [(s.name, s.start, s.stop) for s in abp.source_segments] == [
-        ("3234460_0001", 0, 10),
-    ]
-    abp_segments = wfdb.read_record(
-        path, layout="uniform", start=25740, stop=25750,
-        channel_names=["ABP"], force_channels=True, combine_segments=False,
-    )
-    assert abp_segments.seg_name[1] == "3234460_0001"
-    assert abp_segments.segments[1] is None  # No ABP values in this segment.
+    assert isinstance(segments, wfdb.SegmentedRecordData)
+    assert segments.segments[0].data is None  # The five-frame gap.
+    assert segments.segments[1].name == "3234460_0001"
 
 ``read_header`` returns the multi-segment header's references without loading
 segment samples. Use it when only the source layout is needed.
@@ -905,7 +880,7 @@ as ``pd.NA``. The iterator identifies them using each source segment's format,
 including when a chunk crosses a segment boundary.
 ``Record.to_dataframe()`` retains its existing integer columns and marker
 values for digital records.
-Use ``read_signals(..., layout="expanded")`` if every sample is needed.
+Use ``read_record(..., layout="expanded")`` if every sample is needed.
 For code using the previous chunked-reader signature, replace ``sampfrom``
 and ``sampto`` with ``start`` and ``stop``, ``physical=False`` with
 ``kind="digital"``, ``ignore_skew=True`` with
@@ -1063,10 +1038,10 @@ Source Locations
 
 For record and annotation reads, the first argument identifies the source.
 Legacy functions call it ``record_name``; newer readers such as
-``read_record``, ``read_signals``, ``read_annotations``, and ``read_header``
+``read_record``, ``read_segments``, ``read_annotations``, and ``read_header``
 call it ``path``.
 Pass a local record stem, a supported cloud or ``physionet://`` URI, or a
-local or remote ``.wfdb`` archive path. ``read_record``, ``read_signals``,
+local or remote ``.wfdb`` archive path. ``read_record``, ``read_segments``,
 ``read_header``, and ``read_multi_segment_headers`` also accept a complete
 ``.hea`` filename. ``read_annotations`` takes a full annotation filename
 (such as ``100.atr``), or a record stem or archive with ``annotator="atr"``.

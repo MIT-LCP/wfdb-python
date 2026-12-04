@@ -78,6 +78,28 @@ class ExpandedSignals:
                 raise ValueError("Expanded signal length does not match frame count")
 
 
+_LEGACY_RECORD_ATTRIBUTE_HINTS = {
+    "p_signal": "use data.signals.values with kind='physical' and layout='uniform'",
+    "d_signal": "use data.signals.values with kind='digital' and layout='uniform'",
+    "e_p_signal": "use data.signals.values with kind='physical' and layout='expanded'",
+    "e_d_signal": "use data.signals.values with kind='digital' and layout='expanded'",
+    "fs": "use data.metadata.fs",
+    "sig_name": "use [s.name for s in data.metadata.signals]",
+    "n_sig": "use data.metadata.n_signals",
+    "sig_len": "use data.metadata.n_frames",
+    "units": "use [s.units for s in data.metadata.signals]",
+    "adc_gain": "use [s.adc_gain for s in data.metadata.signals]",
+    "baseline": "use [s.baseline for s in data.metadata.signals]",
+    "fmt": "use [s.storage.format for s in data.metadata.channels]",
+    "comments": "use data.metadata.comments",
+    "base_date": "use data.metadata.base_date",
+    "base_time": "use data.metadata.base_time",
+    "wrsamp": "use data.write(path) or write_record(path, data)",
+    "adc": "use data.to_digital()",
+    "dac": "use data.to_physical()",
+}
+
+
 @dataclass(frozen=True, eq=False, init=False)
 class RecordData:
     """A selected record view with exactly one loaded signal representation.
@@ -86,7 +108,7 @@ class RecordData:
     flattened multi-segment read, ``source_segments`` identifies the source
     segments. Conversions return another ``RecordData`` and leave this one
     unchanged. Use ``write`` to save the selected values.
-    Construct results through ``read_signals`` or ``read_segments``. Use
+    Construct results through ``read_record`` or ``read_segments``. Use
     ``select``, ``with_values``, ``with_channels``, ``with_comments``, and
     ``shift_time`` for validated edits; ``dataclasses.replace`` cannot
     construct a complete result with source provenance.
@@ -143,8 +165,14 @@ class RecordData:
     def __init__(self, *args, **kwargs) -> None:
         """Reserve construction for the reader, which supplies calibration."""
         raise TypeError(
-            "RecordData objects are returned by read_signals or read_segments"
+            "RecordData objects are returned by read_record or read_segments"
         )
+
+    def __getattr__(self, name: str):
+        """Explain where common mutable Record fields moved in 6.0."""
+        if hint := _LEGACY_RECORD_ATTRIBUTE_HINTS.get(name):
+            raise AttributeError(f"RecordData has no attribute {name!r}; {hint}")
+        raise AttributeError(f"RecordData has no attribute {name!r}")
 
     def __setstate__(self, state: dict) -> None:
         """Load saved reads that predate the private reader model."""

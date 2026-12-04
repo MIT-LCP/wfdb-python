@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 
 import wfdb
+from tests._legacy_reader import read_mutable_record
 
 
 @pytest.mark.parametrize("scheme", ["https", "http"])
@@ -26,10 +27,12 @@ def test_explicit_http_paths_read_record_and_annotation(monkeypatch, scheme):
     monkeypatch.setattr(fsspec, "open", open_mirror)
 
     header = wfdb.read_header(base + "/100")
-    record = wfdb.read_record(base + "/100", layout="uniform", stop=4, kind="digital")
-    signal_read = wfdb.read_signals(base + "/100", stop=4, layout="uniform")
+    record = read_mutable_record(
+        base + "/100", layout="uniform", stop=4, kind="digital"
+    )
+    signal_read = wfdb.read_record(base + "/100", stop=4, layout="uniform")
     annotation = wfdb.read_annotations(base + "/100.atr", stop=100)
-    local = wfdb.read_record(
+    local = read_mutable_record(
         "sample-data/100", layout="uniform", stop=4, kind="digital"
     )
 

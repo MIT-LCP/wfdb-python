@@ -6,6 +6,7 @@ import pickle
 import pytest
 
 import wfdb
+from tests._legacy_reader import read_mutable_record
 
 
 def test_formats_constructor_and_alias_share_one_list():
@@ -69,7 +70,9 @@ def test_formats_alias_survives_copy_and_pickle():
 
 
 def test_selected_read_and_write_use_formats_alias(tmp_path):
-    record = wfdb.read_record("sample-data/100", layout="uniform", stop=4, channels=[1])
+    record = read_mutable_record(
+        "sample-data/100", layout="uniform", stop=4, channels=[1]
+    )
     assert record.formats == record.fmt == ["212"]
     assert record.source_header.signals[1].format == "212"
 
@@ -80,7 +83,7 @@ def test_selected_read_and_write_use_formats_alias(tmp_path):
 
 
 def test_multirecord_has_no_top_level_formats():
-    multi = wfdb.read_record(
+    multi = read_mutable_record(
         "sample-data/multi-segment/041s/041s",
         layout="uniform",
         stop=10,

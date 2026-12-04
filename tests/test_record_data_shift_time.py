@@ -39,7 +39,7 @@ def test_complete_timestamp_shift_round_trips_and_keeps_source(tmp_path, kind, l
     source_date = datetime.date(2020, 5, 6)
     source_time = datetime.time(23, 59, 59, 123456)
     path = _timestamped_record(tmp_path, base_date=source_date, base_time=source_time)
-    read = wfdb.read_signals(path, kind=kind, layout=layout)
+    read = wfdb.read_record(path, kind=kind, layout=layout)
     delta = datetime.timedelta(days=3, seconds=2, microseconds=654321)
     shifted = read.shift_time(delta)
     expected = datetime.datetime.combine(source_date, source_time) + delta
@@ -70,7 +70,7 @@ def test_complete_timestamp_shift_round_trips_and_keeps_source(tmp_path, kind, l
     header_text = destination.with_suffix(".hea").read_text()
     assert "06/05/2020" not in header_text
     assert "23:59:59.123456" not in header_text
-    restored = wfdb.read_signals(destination, kind=kind, layout=layout)
+    restored = wfdb.read_record(destination, kind=kind, layout=layout)
     assert restored.metadata.base_datetime == expected
 
 
@@ -79,7 +79,7 @@ def test_time_only_shift_wraps_and_ignores_whole_days(tmp_path):
     path = _timestamped_record(
         tmp_path, base_date=None, base_time=datetime.time(23, 30, 0, 123456)
     )
-    read = wfdb.read_signals(path, kind="digital", layout="uniform")
+    read = wfdb.read_record(path, kind="digital", layout="uniform")
     shifted = read.shift_time(datetime.timedelta(days=-3, hours=2))
     assert shifted.metadata.base_date is None
     assert shifted.metadata.base_time == datetime.time(1, 30, 0, 123456)
@@ -88,7 +88,7 @@ def test_time_only_shift_wraps_and_ignores_whole_days(tmp_path):
         read.metadata.base_time
     )
     shifted.write(tmp_path / "shifted")
-    restored = wfdb.read_signals(tmp_path / "shifted", kind="digital", layout="uniform")
+    restored = wfdb.read_record(tmp_path / "shifted", kind="digital", layout="uniform")
     assert restored.metadata.base_date is None
     assert restored.metadata.base_time == shifted.metadata.base_time
 
@@ -98,7 +98,7 @@ def test_shift_copies_digital_missing_mask_and_prior_edits(tmp_path):
     path = _timestamped_record(
         tmp_path, base_date=datetime.date(2020, 5, 6), base_time=datetime.time(12)
     )
-    read = wfdb.read_signals(path, kind="digital", layout="uniform")
+    read = wfdb.read_record(path, kind="digital", layout="uniform")
     mask = np.zeros(read.signals.values.shape, dtype=bool)
     mask[1, 0] = True
     edited = read.with_values(np.ma.array(read.signals.values, mask=mask))
@@ -132,13 +132,13 @@ def test_date_only_accepts_whole_days_and_checks_range(tmp_path):
     path = _timestamped_record(
         tmp_path, base_date=datetime.date(2020, 5, 6), base_time=datetime.time(0)
     )
-    read = wfdb.read_signals(path, kind="physical", layout="uniform")
+    read = wfdb.read_record(path, kind="physical", layout="uniform")
     date_only = _date_only_view(read, datetime.date(2020, 5, 6))
     shifted = date_only.shift_time(datetime.timedelta(days=-3))
     assert shifted.metadata.base_date == datetime.date(2020, 5, 3)
     assert shifted.metadata.base_time == datetime.time(0)
     shifted.write(tmp_path / "date_only")
-    restored = wfdb.read_signals(
+    restored = wfdb.read_record(
         tmp_path / "date_only", kind="physical", layout="uniform"
     )
     assert restored.metadata.base_date == datetime.date(2020, 5, 3)
@@ -152,7 +152,7 @@ def test_date_only_accepts_whole_days_and_checks_range(tmp_path):
 
 def test_missing_time_bad_delta_and_full_date_overflow(tmp_path):
     """Invalid shifts fail when called and leave the original unchanged."""
-    read = wfdb.read_signals(
+    read = wfdb.read_record(
         "sample-data/100", kind="physical", layout="uniform", stop=4
     )
     with pytest.raises(ValueError, match="without a base date or time"):
@@ -164,7 +164,7 @@ def test_missing_time_bad_delta_and_full_date_overflow(tmp_path):
         base_date=datetime.date(9999, 12, 31),
         base_time=datetime.time(23, 59, 59),
     )
-    dated = wfdb.read_signals(path, kind="physical", layout="uniform")
+    dated = wfdb.read_record(path, kind="physical", layout="uniform")
     with pytest.raises(ValueError, match="outside years 1 to 9999"):
         dated.shift_time(datetime.timedelta(seconds=2))
     assert dated.metadata.base_date == datetime.date(9999, 12, 31)
@@ -179,11 +179,11 @@ def test_shifted_distant_dates_write_and_make_dataframe_indexes(tmp_path, target
     path = _timestamped_record(
         tmp_path, base_date=source.date(), base_time=source.time()
     )
-    read = wfdb.read_signals(path, kind="digital", layout="uniform")
+    read = wfdb.read_record(path, kind="digital", layout="uniform")
     delta = datetime.datetime.combine(target, source.time()) - source
     shifted = read.shift_time(delta)
     shifted.write(tmp_path / "shifted")
-    restored = wfdb.read_signals(tmp_path / "shifted", kind="digital", layout="uniform")
+    restored = wfdb.read_record(tmp_path / "shifted", kind="digital", layout="uniform")
     assert restored.metadata.base_date == target
     chunks = list(wfdb.iter_dataframes(tmp_path / "shifted", 2))
     assert chunks[0].index[0].to_pydatetime() == datetime.datetime.combine(
@@ -199,7 +199,7 @@ def test_legacy_backed_record_data_can_shift_time(tmp_path):
     path = _timestamped_record(
         tmp_path, base_date=datetime.date(2020, 5, 6), base_time=datetime.time(12)
     )
-    modern = wfdb.read_signals(path, kind="digital", layout="uniform")
+    modern = wfdb.read_record(path, kind="digital", layout="uniform")
     legacy = _from_record(modern.to_legacy_record(), "digital", False)
     assert legacy._model is None
     shifted = legacy.shift_time(datetime.timedelta(days=1))

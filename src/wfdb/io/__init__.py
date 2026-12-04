@@ -1,6 +1,3 @@
-import warnings
-from typing import TYPE_CHECKING
-
 from wfdb.io._signal import est_res, wr_dat_file
 from wfdb.io.annotation import (
     Annotation,
@@ -62,7 +59,6 @@ from wfdb.io.record import (
     read_header,
     read_multi_segment_headers,
     read_record,
-    read_signals,
     sampfreq,
     signame,
     wfdbdesc,
@@ -74,19 +70,15 @@ from wfdb.io.segment_values import SegmentData, SegmentedRecordData, read_segmen
 from wfdb.io.signal_values import ExpandedSignals, RecordData, UniformSignals
 from wfdb.io.signal_write import write_signals
 
-if TYPE_CHECKING:
-    SignalRead = RecordData
-
 
 def __getattr__(name: str):
-    """Warn when the historical name for a loaded record is requested."""
-    if name == "SignalRead":
-        warnings.warn(
-            "wfdb.io.SignalRead is deprecated; use wfdb.io.RecordData instead "
-            "(see the migration guide). The legacy name will be removed in "
-            "a future major release.",
-            DeprecationWarning,
-            stacklevel=2,
+    """Explain the 6.0 replacements for removed selected-read names."""
+    if name == "read_signals":
+        raise AttributeError(
+            "wfdb.io.read_signals was removed in 6.0; use wfdb.io.read_record instead"
         )
-        return RecordData
+    if name == "SignalRead":
+        raise AttributeError(
+            "wfdb.io.SignalRead was removed in 6.0; use wfdb.io.RecordData instead"
+        )
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

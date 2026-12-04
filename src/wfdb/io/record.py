@@ -1530,7 +1530,7 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
         can preserve its original skew, but cannot assign a different nonzero
         skew without supplying additional samples. After manually removing
         channels, retained skew values must follow their original order; use
-        ``read_record(..., channels=[...])`` for explicit selection.
+        ``rdrecord(..., channels=[...])`` for explicit selection.
         A read with ``ignore_skew=True`` that stops before the source record's
         end cannot be written with nonzero skew because its arrays omit the
         tail samples needed to preserve alignment. Read the full record or
@@ -3591,104 +3591,6 @@ def _read_record_with_channel_policy(
         )
 
 
-def read_record(
-    path: str | os.PathLike[str],
-    *,
-    start: int = 0,
-    stop: int | None = None,
-    channels: "Sequence[int] | np.ndarray | None" = None,
-    kind: str = "physical",
-    layout: str,
-    combine_segments: bool = True,
-    signal_alignment: str = "aligned",
-    resolution: int = 64,
-    force_channels: bool = True,
-    channel_names: "Sequence[str] | np.ndarray | None" = None,
-    missing_channels: str = "error",
-):
-    """Read a WFDB record with explicit source, signal, and segment options.
-
-    This returns the same mutable ``Record`` or ``MultiRecord`` as
-    ``rdrecord``. Multi-segment records are combined into one ``Record`` by
-    default. Choose ``layout="uniform"`` to smooth multi-frequency signals
-    to one value per frame, or ``layout="expanded"`` to retain every sample.
-    ``rdrecord`` retains its existing signature and behavior.
-
-    Parameters
-    ----------
-    path : str or os.PathLike
-        Local record stem or ``.hea`` filename, HTTP URL, supported cloud or
-        ``physionet://`` URI, or ``.wfdb`` archive path or URI.
-    start, stop : int, optional
-        First and exclusive final sample frame to read.
-    channels : sequence of int or 1D ndarray, optional
-        Channel indices to read. Cannot be combined with ``channel_names``.
-    kind : {"physical", "digital"}, optional
-        Load physical values into ``p_signal`` or ``e_p_signal``, or digital
-        values into ``d_signal`` or ``e_d_signal``.
-    layout : {"uniform", "expanded"}
-        Return one value per channel per frame, or every channel sample.
-        Uniform layout averages samples within a frame when a channel has
-        more than one sample per frame.
-    combine_segments : bool, optional
-        Combine a multi-segment source into one ``Record`` (default), or
-        preserve its segments in a ``MultiRecord``.
-    signal_alignment : {"aligned", "raw"}, optional
-        Whether returned values have channel skew applied (the default) or
-        retain the alignment of the stored file.
-    resolution : {8, 16, 32, 64}, optional
-        Numeric width of loaded signal values. Physical values cannot use 8.
-    force_channels : bool, optional
-        Retain requested channels in variable-layout multi-segment records
-        even when no selected segment contains them.
-    channel_names : sequence of str or 1D ndarray, optional
-        Channel names to read. Cannot be combined with ``channels``.
-    missing_channels : {"error", "ignore"}, optional
-        What to do when a requested channel name is absent from the source
-        header. By default, raise ``ValueError`` and list missing names.
-        Set to ``"ignore"`` to skip them, as ``rdrecord`` does. A channel
-        listed in a variable-layout header is valid even if it is absent
-        from the selected segments. If no requested names remain, both modes
-        raise an error.
-
-    Returns
-    -------
-    Record or MultiRecord
-        The selected, mutable record. A selected read describes the returned
-        frames and channels; ``source_segments`` records segment provenance
-        when a multi-segment source is combined.
-
-    """
-    _check_new_read_options(kind, layout, resolution, start, stop)
-    if signal_alignment not in ("aligned", "raw"):
-        raise ValueError("signal_alignment must be 'aligned' or 'raw'")
-    channels, channel_names = _normalize_modern_channel_selection(
-        channels, channel_names, missing_channels
-    )
-    path = _normalize_header_filename(path)
-    try:
-        return _read_record_with_channel_policy(
-            record_name=path,
-            sampfrom=start,
-            sampto=stop,
-            channels=channels,
-            physical=kind == "physical",
-            pn_dir=None,
-            m2s=combine_segments,
-            smooth_frames=layout == "uniform",
-            ignore_skew=signal_alignment == "raw",
-            return_res=resolution,
-            force_channels=force_channels,
-            channel_names=channel_names,
-            warn_empty=False,
-            missing_channels=missing_channels,
-        )
-    except (TypeError, ValueError) as error:
-        if message := _modern_read_range_message(error, start, stop):
-            raise type(error)(message) from error
-        raise
-
-
 def _modern_read_range_message(error, start, stop):
     """Translate legacy frame-range errors to precise modern argument names."""
     message = str(error)
@@ -3773,10 +3675,22 @@ def _check_new_read_range(start, stop):
             raise ValueError("stop must be greater than start")
 
 
-def read_signals(
-    path,
+class _RemovedCombineSegments:
+    """Show the migration-only argument clearly in help and signatures."""
+
+    def __repr__(self):
+        """Identify the removed option in the public signature."""
+        return "<removed in 6.0>"
+
+
+_REMOVED_COMBINE_SEGMENTS = _RemovedCombineSegments()
+
+
+def read_record(
+    path: str | os.PathLike[str],
     *,
     layout,
+    combine_segments=_REMOVED_COMBINE_SEGMENTS,
     start=0,
     stop=None,
     channels=None,
@@ -3786,8 +3700,8 @@ def read_signals(
     force_channels=True,
     channel_names=None,
     missing_channels="error",
-):
-    """Read one explicit signal representation and its logical metadata.
+) -> RecordData:
+    """Read one selected record with its signal values and metadata.
 
     This reader shares the WFDB header parser and signal decoder with
     ``rdrecord``. A multi-segment source is combined into one returned view.
@@ -3808,6 +3722,9 @@ def read_signals(
     layout : {"uniform", "expanded"}
         Required choice between one value per channel per frame and every
         channel sample. Uniform layout averages multi-frequency channels.
+    combine_segments : removed
+        Accepted only to give migration guidance. Omit it for combined data;
+        use ``read_segments`` for uncombined segments.
     signal_alignment : {"aligned", "raw"}, optional
         Whether returned values have channel skew applied (the default) or
         retain the alignment of the stored file.
@@ -3832,6 +3749,17 @@ def read_signals(
     """
     from wfdb.io.signal_values import _from_read_model
 
+    if combine_segments is True:
+        raise TypeError(
+            "read_record no longer accepts combine_segments in 6.0; "
+            "remove the argument because read_record always combines segments"
+        )
+    if combine_segments is not _REMOVED_COMBINE_SEGMENTS:
+        raise TypeError(
+            "read_record no longer accepts combine_segments in 6.0; use "
+            "read_segments(...) for uncombined segments, or "
+            "rdrecord(..., m2s=False) for a mutable MultiRecord"
+        )
     _check_new_read_options(kind, layout, resolution, start, stop)
     if signal_alignment not in ("aligned", "raw"):
         raise ValueError("signal_alignment must be 'aligned' or 'raw'")
@@ -4131,7 +4059,7 @@ def _rdrecord(
             raise ValueError(
                 "Cannot represent the skewed tail of a format 8 signal in a "
                 "digital legacy Record: format 8 has no missing-sample marker. "
-                "Use read_signals for masked digital values, read physical "
+                "Use read_record for masked digital values, read physical "
                 "values, or set ignore_skew=True."
             )
         values = _signal._rd_segment(
@@ -4492,7 +4420,7 @@ def iter_dataframes(
     return chunks()
 
 
-@deprecated_legacy_name("rdsamp", "read_signals")
+@deprecated_legacy_name("rdsamp", "read_record")
 @warn_deprecated_pn_dir
 def rdsamp(
     record_name,
@@ -5276,7 +5204,7 @@ def _skew_for_write(record: Record):
                     raise ValueError(
                         "Cannot match nonzero skew to source channels after a "
                         "channel-count change; select channels with "
-                        "read_record(..., channels=[...]) or clear skew before writing."
+                        "rdrecord(..., channels=[...]) or clear skew before writing."
                     )
             elif tuple(current) != read_skew:
                 raise ValueError(
@@ -5298,7 +5226,7 @@ def _skew_for_write(record: Record):
         raise ValueError(
             "Cannot match nonzero skew to applied source channels after a "
             "channel-count change; select channels with "
-            "read_record(..., channels=[...]) or clear skew before writing."
+            "rdrecord(..., channels=[...]) or clear skew before writing."
         )
     changed = [
         index
@@ -5377,7 +5305,7 @@ def _snapshot_record_write_channels(
         raise ValueError(
             f"{field} channel count {n_channels} disagrees with: "
             + ", ".join(mismatches)
-            + ". For a channel subset, use read_record(..., channels=[...]) "
+            + ". For a channel subset, use rdrecord(..., channels=[...]) "
             "or update n_sig and per-channel fields together."
         )
 
@@ -6098,7 +6026,7 @@ def write_record(
     ``signal_alignment="raw"`` first; changing
     that read's skew is rejected because the values may lack the extra samples.
     A manually reduced channel list can retain source skew when its values
-    remain in source order; use ``read_record(..., channels=[...])`` when
+    remain in source order; use ``rdrecord(..., channels=[...])`` when
     selecting channels from a source. A short raw-aligned read cannot
     be written with nonzero skew because it lacks the extra tail samples
     needed to preserve alignment. Read the full source or clear skew first.

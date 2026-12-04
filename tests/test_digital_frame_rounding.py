@@ -48,7 +48,7 @@ def test_rdrecord_smooths_digital_frames_like_wfdb_c(tmp_path):
     raw = wfdb.rdrecord(path, physical=False, smooth_frames=False)
     smoothed = wfdb.rdrecord(path, physical=False)
     physical = wfdb.rdrecord(path)
-    selected = wfdb.read_signals(path, kind="digital", layout="uniform")
+    selected = wfdb.read_record(path, kind="digital", layout="uniform")
 
     np.testing.assert_array_equal(raw.e_d_signal[0], expanded)
     np.testing.assert_array_equal(smoothed.d_signal[:, 0], [1, 0, 2, -1])

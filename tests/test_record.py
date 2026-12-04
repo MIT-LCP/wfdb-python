@@ -8,6 +8,7 @@ import pandas as pd
 import pytest
 
 import wfdb
+from tests._legacy_reader import read_mutable_record
 
 
 class TestRecord:
@@ -2254,12 +2255,12 @@ class TestWriteAppliedSkew:
 
     def test_processed_aligned_values_can_be_written(self, tmp_path):
         """A new array derived from aligned values retains their alignment."""
-        record = wfdb.read_record("sample-data/100skew", layout="uniform", stop=100)
+        record = read_mutable_record("sample-data/100skew", layout="uniform", stop=100)
         record.p_signal = record.p_signal - record.p_signal.mean(axis=0)
 
         record.write(tmp_path / "copy", signal_alignment="aligned")
 
-        written = wfdb.read_record(tmp_path / "copy", layout="uniform")
+        written = read_mutable_record(tmp_path / "copy", layout="uniform")
         assert not any(
             signal.skew for signal in wfdb.read_header(tmp_path / "copy").signals
         )
@@ -2277,7 +2278,7 @@ class TestWriteAppliedSkew:
 
     def test_selected_signal_read_writes_without_double_skew(self, tmp_path):
         """A copied RecordData retains alignment through its write method."""
-        selected = wfdb.read_signals(
+        selected = wfdb.read_record(
             "sample-data/100skew",
             stop=100,
             channels=[1],
@@ -2285,16 +2286,14 @@ class TestWriteAppliedSkew:
             layout="expanded",
         )
         selected.write(tmp_path / "copy", signal_alignment="aligned")
-        expected = wfdb.read_signals(
+        expected = wfdb.read_record(
             "sample-data/100skew",
             stop=100,
             channels=[1],
             kind="digital",
             layout="expanded",
         )
-        written = wfdb.read_signals(
-            tmp_path / "copy", kind="digital", layout="expanded"
-        )
+        written = wfdb.read_record(tmp_path / "copy", kind="digital", layout="expanded")
         np.testing.assert_array_equal(
             written.signals.values[0], expected.signals.values[0]
         )

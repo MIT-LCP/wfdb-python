@@ -8,6 +8,7 @@ import pandas as pd
 import pytest
 
 import wfdb
+from tests._legacy_reader import read_mutable_record
 from wfdb.io.archive import create_archive
 
 
@@ -58,7 +59,7 @@ def test_uniform_table_averages_multi_frequency_channels():
     """The DataFrame contract states the smoothing it performs."""
     path = "sample-data/test01_00s_frame"
     chunks = list(wfdb.iter_dataframes(path, 2, stop=4))
-    expected = wfdb.read_record(path, layout="uniform", stop=4).to_dataframe()
+    expected = read_mutable_record(path, layout="uniform", stop=4).to_dataframe()
     pd.testing.assert_frame_equal(pd.concat(chunks), expected)
 
 
@@ -71,7 +72,7 @@ def test_chunked_skew_selection_matches_read_record(alignment):
         "channels": [1],
     }
     chunks = list(wfdb.iter_dataframes(path, 7, stop=20, **options))
-    expected = wfdb.read_record(
+    expected = read_mutable_record(
         path, layout="uniform", stop=20, **options
     ).to_dataframe()
     pd.testing.assert_frame_equal(pd.concat(chunks), expected.astype("Int64"))
@@ -131,7 +132,7 @@ def test_digital_chunks_with_absent_variable_layout_channels(return_res):
 
     assert len(chunks) == 8
     actual = pd.concat(chunks)
-    expected = wfdb.read_signals(
+    expected = wfdb.read_record(
         path, stop=7500, kind="digital", layout="uniform", resolution=return_res
     ).signals.values
     mask = np.ma.getmaskarray(expected)
