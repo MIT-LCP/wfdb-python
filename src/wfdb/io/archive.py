@@ -271,7 +271,7 @@ class WFDBArchive:
                 f"Header file '{file_name}' in archive '{self.path}' is "
                 f"larger than {MAX_HEADER_SIZE} bytes"
             )
-        return content.decode("ascii", errors="ignore")
+        return header._decode_header_bytes(content)
 
     def write(self, file_name, data):
         """Add a file to an archive opened for writing.
@@ -295,7 +295,7 @@ class WFDBArchive:
         if not self._register_file(file_name, hashlib.sha256(data).digest()):
             return
         if _HEADER_NAME.fullmatch(file_name):
-            self._headers[file_name] = bytes(data).decode("ascii", errors="ignore")
+            self._headers[file_name] = header._decode_header_bytes(bytes(data))
         # The same file information that ZipFile.writestr uses
         info = zipfile.ZipInfo(file_name, date_time=time.localtime()[:6])
         info.external_attr = 0o600 << 16
@@ -321,8 +321,8 @@ class WFDBArchive:
         file_name = os.path.basename(path)
         if self._register_file(file_name, _file_digest(path)):
             if _HEADER_NAME.fullmatch(file_name):
-                with open(path, encoding="ascii", errors="ignore") as f:
-                    self._headers[file_name] = f.read()
+                with open(path, "rb") as f:
+                    self._headers[file_name] = header._decode_header_bytes(f.read())
             self._zipfile.write(path, arcname=file_name)
 
     def close(self):

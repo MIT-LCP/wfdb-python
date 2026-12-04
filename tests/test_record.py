@@ -1066,7 +1066,7 @@ class TestRecord:
         pd.testing.assert_index_equal(chunks.index, expected.index)
 
     def test_header_with_non_utf8(self):
-        """Ignores non-utf8 characters in the header part."""
+        """Retain Latin-1 degree units from a published sample header."""
         record = wfdb.rdrecord("sample-data/test_generator_2")
         sig_units_target = [
             "uV",
@@ -1077,8 +1077,8 @@ class TestRecord:
             "uV",
             "uV",
             "uV",
-            "mV",
-            "mV",
+            "°",
+            "°",
             "uV",
             "mV",
         ]

@@ -192,7 +192,7 @@ def test_masked_sample_without_format_marker(tmp_path, layout):
             "copy 2 48000 2022144\n"
             "copy.dat 24x1 2.4011e-11(0)/nV 24 0 -793009 -8557\n"
             "copy.dat 24x1 6.8094e-14(0)/V 24 0 -357156 -18696\n"
-            "# <SPL>: 95 <Stim Freq (kHz)>: 1 <Ear>: r "
+            "# #<SPL>: 95 <Stim Freq (kHz)>: 1 <Ear>: r "
             "<Trial Length (samples)>: 2002 <Condition>: Normal\n",
             "60471d87c5945d4b562facb11c5a8d8e708a8b213694f261c1875150f03f86af",
         ),

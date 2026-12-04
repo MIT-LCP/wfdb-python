@@ -102,6 +102,27 @@ FORMAT8_CONVERSION = {
         }
     ],
 }
+FORMAT24_COMMENT_HASHES = {
+    ("physical", "uniform"): (
+        "f105d391baeae7114d8207b6a11c6bef67191e8cd9ce9670e1c9273aa9e94d80",
+        "1cde6e921b91b58242572f4dcfdbc17f6e326580ff9fac919465e32d6a5e998d",
+    ),
+    ("physical", "expanded"): (
+        "b427f0db5968dc18baf299f1121b778bfbf4d76e4c4fc973e2b49b2547b065c0",
+        "f82d7896a91186adae84a55ca79c14d8012cc79ba62de5e99ca85e7153e080d5",
+    ),
+    ("digital", "uniform"): (
+        "a5a0996f7fcb88a7bb3bd9dacb176029edae0f637445d2be748cde0d075d5139",
+        "e2dd9f5f3193ca39716012433145f998fce8bca6ff4624b4767817f127fb25fe",
+    ),
+    ("digital", "expanded"): (
+        "e6fc8f90e0b4606337e48df96da42e77e1787a79cf1e34cb7f987dc836f5b73e",
+        "50b9f324ea99548e9cc9daf6b6564900d42626d0e2496f0ec1885666452a45ba",
+    ),
+}
+FORMAT24_SOURCE_HASH = (
+    "ed8aa3c182d0a9c3cd328eb666700d85af609a839b65934efbb7c3f5ab87420a"
+)
 EMPTY_SELECTION_ERROR = {
     "error_type": "ValueError",
     "error": "No selected channels are present in the requested sample range",
@@ -255,6 +276,13 @@ def test_read_matches_v5_17_snapshot(case, kind, layout):
         # conversion fix intentionally returns these exact digital values.
         assert expected["conversion"]["error_type"] == "TypeError"
         expected["conversion"] = FORMAT8_CONVERSION[layout]
+    if case == "single_format_24":
+        # Its source comment begins with ##. The reader now removes just the
+        # comment marker, retaining the second # in metadata and provenance.
+        metadata_hash, legacy_hash = FORMAT24_COMMENT_HASHES[kind, layout]
+        expected["metadata"]["all_fields_sha256"] = metadata_hash
+        expected["provenance"]["all_fields_sha256"] = FORMAT24_SOURCE_HASH
+        expected["legacy_fields_sha256"] = legacy_hash
     if case == "multi_variable_empty_selection":
         # v5.17.0 printed to stdout, then returned an empty uniform result or
         # raised IndexError for expanded layout. Both now raise ValueError.

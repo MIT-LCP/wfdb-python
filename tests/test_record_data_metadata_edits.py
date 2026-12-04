@@ -155,18 +155,13 @@ def test_comment_with_internal_hash_round_trips(tmp_path):
 @pytest.mark.parametrize(
     ("method", "value", "message"),
     [
-        ("names", "é ü", "printable ASCII"),
-        ("names", "a\u00a0b", "printable ASCII"),
-        ("units", "°C", "printable ASCII"),
-        ("comments", "é unicode", "printable ASCII"),
-        ("comments", "  leading space", "start or end"),
-        ("comments", "#hash", "start or end"),
-        ("comments", "trailing space ", "start or end"),
-        ("comments", "trailing#", "start or end"),
+        ("names", "a\u00a0b", "printable"),
+        ("names", "a\u2028b", "printable"),
+        ("comments", "a\x85b", "printable"),
     ],
 )
-def test_text_lost_by_reader_is_rejected(method, value, message):
-    """Validation does not accept text that the current parser changes."""
+def test_nonprintable_header_text_is_rejected(method, value, message):
+    """Validation rejects control characters and line separators."""
     read = wfdb.read_signals("sample-data/100", layout="uniform", stop=4)
     with pytest.raises(ValueError, match=message):
         if method == "comments":
