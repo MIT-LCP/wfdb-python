@@ -7,6 +7,41 @@ This page lists recent changes in the `wfdb` package (since version 4.0.0) that 
 
 .. towncrier release notes start
 
+Version 6.0.0 (Dec 2026)
+------------------------
+
+This major release makes ``read_record`` the single modern reader for a
+combined record. It now returns ``RecordData`` with editable signal arrays,
+fixed metadata, and source provenance, instead of a mutable ``Record`` or
+``MultiRecord``. Use ``rdrecord`` when the legacy mutable objects are needed,
+and ``read_segments`` when segment boundaries must be retained. The modern
+``read_signals`` function and public ``SignalRead`` aliases are removed. The
+legacy API remains available. See :doc:`migration` for replacement calls and
+field names.
+
+Header reading now preserves Unicode and comment text across local, remote,
+and archive sources. Some previously decoded text can therefore change;
+signal values and file formats are unchanged by the API switch.
+
+**Make read_record return RecordData in 6.0**
+  ``read_record`` now returns a ``RecordData`` with one selected signal form,
+  fixed metadata, editable arrays, and source provenance. Use ``read_segments``
+  for uncombined segments. ``read_signals`` and the public ``SignalRead``
+  aliases are removed; ``wfdb.io.signal_values.SignalRead`` remains for old
+  pickles. Errors for removed names and the old ``combine_segments`` argument
+  name their replacements. The mutable ``Record`` and ``MultiRecord`` remain
+  available through ``rdrecord``. See the migration guide for code changes.
+
+**Preserve Unicode and comment text in WFDB headers**
+  Header reads now decode each whole file as UTF-8, falling back to Latin-1
+  when the bytes are not valid UTF-8. Local, cloud, PhysioNet, and ``.wfdb``
+  archive sources use the same rule instead of silently dropping bytes or
+  interpreting UTF-8 as Latin-1. A Latin-1 source written again uses UTF-8.
+  Comments now retain leading and trailing spaces and ``#`` characters after
+  the comment marker. ``RecordData.with_channels`` and ``with_comments``
+  accept printable Unicode and comments with edge spaces or ``#``. Existing
+  code reading non-ASCII headers or comments may now receive different text.
+
 Version 5.18.0 (Dec 2026)
 -------------------------
 
