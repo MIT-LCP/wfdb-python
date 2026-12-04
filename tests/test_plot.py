@@ -247,6 +247,29 @@ def test_segmented_plot_shows_gaps_and_absent_channels():
     np.testing.assert_allclose(fig.axes[1].lines[0].get_xdata(), expected)
 
 
+def test_segmented_plot_zero_channel_digital_segments_use_adu():
+    """A selected channel absent from every segment still has digital units."""
+    parts = wfdb.read_segments(
+        "sample-data/multi-segment/s25047/s25047-2704-05-04-10-44",
+        kind="digital",
+        layout="uniform",
+        stop=60000,
+        channel_names=["ABP"],
+    )
+    assert parts.segments
+    assert any(segment.data is not None for segment in parts.segments)
+    assert all(
+        segment.data.metadata.n_signals == 0
+        for segment in parts.segments
+        if segment.data is not None
+    )
+
+    fig = parts.plot(return_fig=True)
+    plt.close(fig)
+
+    assert fig.axes[0].get_ylabel() == "ABP/adu"
+
+
 def test_segmented_plot_expanded_samples_use_frame_positions():
     """Four samples per frame occupy quarter-frame positions on the plot."""
     parts = wfdb.read_segments(

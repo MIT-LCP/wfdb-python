@@ -1064,7 +1064,7 @@ def _plot_segmented_record(
     kinds = {
         segment.data.signals.kind
         for segment in record.segments
-        if segment.data is not None and segment.data.metadata.n_signals
+        if segment.data is not None
     }
     kind = next(iter(kinds), "physical")
     if len(kinds) > 1:
