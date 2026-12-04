@@ -86,7 +86,7 @@ class RecordData:
     flattened multi-segment read, ``source_segments`` identifies the source
     segments. Conversions return another ``RecordData`` and leave this one
     unchanged. Use ``write`` to save the selected values.
-    Construct results through ``read_signals`` or ``read_segments``. Use
+    Construct results through ``read_record`` or ``read_segments``. Use
     ``select``, ``with_values``, ``with_channels``, ``with_comments``, and
     ``shift_time`` for validated edits; ``dataclasses.replace`` cannot
     construct a complete result with source provenance.
@@ -143,7 +143,7 @@ class RecordData:
     def __init__(self, *args, **kwargs) -> None:
         """Reserve construction for the reader, which supplies calibration."""
         raise TypeError(
-            "RecordData objects are returned by read_signals or read_segments"
+            "RecordData objects are returned by read_record or read_segments"
         )
 
     def __setstate__(self, state: dict) -> None:

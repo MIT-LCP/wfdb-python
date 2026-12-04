@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 
 import wfdb
+from tests._legacy_reader import read_mutable_record
 
 
 @pytest.mark.parametrize("record_type", [wfdb.Record, wfdb.MultiRecord])
@@ -72,7 +73,9 @@ def test_frame_count_accepts_numpy_integer_and_survives_copy(record_type):
 
 def test_expanded_record_counts_base_frames_not_channel_samples():
     """A channel with two samples per frame has twice as many values."""
-    record = wfdb.read_record("sample-data/test01_00s_frame", stop=4, layout="expanded")
+    record = read_mutable_record(
+        "sample-data/test01_00s_frame", stop=4, layout="expanded"
+    )
 
     assert record.n_frames == record.sig_len == record.metadata.n_frames == 4
     assert record.samps_per_frame == [1, 2, 1]
@@ -89,10 +92,10 @@ def test_frame_count_on_header_only_and_segmented_reads():
     assert header.p_signal is None
 
     path = "sample-data/multi-segment/041s/041s"
-    multi = wfdb.read_record(
+    multi = read_mutable_record(
         path, layout="uniform", start=900, stop=1100, combine_segments=False
     )
-    combined = wfdb.read_record(path, layout="uniform", start=900, stop=1100)
+    combined = read_mutable_record(path, layout="uniform", start=900, stop=1100)
     assert multi.n_frames == combined.n_frames == 200
     assert multi.n_frames == sum(multi.seg_len)
     assert combined.metadata.n_frames == 200
@@ -100,7 +103,7 @@ def test_frame_count_on_header_only_and_segmented_reads():
 
 def test_record_writer_uses_frame_count_alias(tmp_path):
     """An edited frame count cannot silently produce an inconsistent header."""
-    record = wfdb.read_record("sample-data/100", layout="uniform", stop=4)
+    record = read_mutable_record("sample-data/100", layout="uniform", stop=4)
     record.n_frames = 5
 
     with pytest.raises(ValueError):
@@ -114,7 +117,9 @@ def test_record_writer_uses_frame_count_alias(tmp_path):
 
 def test_expanded_writer_checks_each_channel_length(tmp_path):
     """A shortened high-frequency channel cannot hide behind the first one."""
-    record = wfdb.read_record("sample-data/test01_00s_frame", stop=4, layout="expanded")
+    record = read_mutable_record(
+        "sample-data/test01_00s_frame", stop=4, layout="expanded"
+    )
     record.e_p_signal[1] = record.e_p_signal[1][:4]
 
     with pytest.raises(ValueError, match=r"e_p_signal\[1\] has 4 samples; expected 8"):
@@ -125,7 +130,7 @@ def test_expanded_writer_checks_each_channel_length(tmp_path):
 
 def test_writer_infers_unset_frame_count_on_copy(tmp_path):
     """An absent declaration is filled from the selected values on output."""
-    record = wfdb.read_record("sample-data/100", layout="uniform", stop=4)
+    record = read_mutable_record("sample-data/100", layout="uniform", stop=4)
     record.n_frames = None
 
     record.write(tmp_path / "copy")
@@ -136,7 +141,7 @@ def test_writer_infers_unset_frame_count_on_copy(tmp_path):
 
 def test_multi_record_writer_uses_frame_count_alias(tmp_path):
     """The master frame count must match the total segment lengths."""
-    record = wfdb.read_record(
+    record = read_mutable_record(
         "sample-data/multi-segment/041s/041s",
         layout="uniform",
         stop=10,

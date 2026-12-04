@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 import wfdb
+from tests._legacy_reader import read_mutable_record
 from wfdb.io import record as record_module
 from wfdb.io.archive import create_archive
 
@@ -16,7 +17,7 @@ from wfdb.io.archive import create_archive
 def test_selected_record_exposes_original_header_and_source_coordinates():
     """A selected view retains the full source header and original indices."""
     path = "sample-data/100"
-    loaded = wfdb.read_record(path, layout="uniform", start=2, stop=6, channels=[1])
+    loaded = read_mutable_record(path, layout="uniform", start=2, stop=6, channels=[1])
 
     assert loaded.source_header == wfdb.read_header(path)
     assert loaded.source_signal_header == loaded.source_header
@@ -37,19 +38,19 @@ def test_selected_record_exposes_original_header_and_source_coordinates():
 
 def test_source_header_preserves_omitted_length_and_stored_skew():
     """The source describes header values before inference and alignment."""
-    no_length = wfdb.read_record(
+    no_length = read_mutable_record(
         "sample-data/100-no-len", layout="uniform", start=2, stop=6
     )
     assert no_length.source_header.n_frames is None
     assert no_length.metadata.n_frames == 4
 
-    skewed = wfdb.read_record("sample-data/100skew", layout="uniform", stop=4)
+    skewed = read_mutable_record("sample-data/100skew", layout="uniform", stop=4)
     assert skewed.source_header.signals[1].skew == 3
 
 
 def test_source_selection_preserves_channel_order():
     """Source indices follow the selected output channel order."""
-    loaded = wfdb.read_record(
+    loaded = read_mutable_record(
         "sample-data/100", layout="uniform", stop=2, channels=[1, 0]
     )
     assert loaded.source_selection.channels == (1, 0)
@@ -60,7 +61,7 @@ def test_source_selection_preserves_channel_order():
 def test_multi_segment_source_coordinates(combine_segments):
     """Combined and preserved reads refer to the main source header."""
     path = "sample-data/multi-segment/041s/041s"
-    loaded = wfdb.read_record(
+    loaded = read_mutable_record(
         path,
         layout="uniform",
         start=500,
@@ -89,7 +90,7 @@ def test_multi_segment_source_coordinates(combine_segments):
 def test_variable_layout_source_signal_header():
     """A variable-layout selection refers to the original layout header."""
     path = "sample-data/multi-segment/p000878/p000878-2137-10-26-16-57"
-    loaded = wfdb.read_record(path, layout="uniform", stop=2, channels=[0])
+    loaded = read_mutable_record(path, layout="uniform", stop=2, channels=[0])
     bundle = wfdb.read_multi_segment_headers(path)
     assert loaded.source_signal_header == bundle.signal_header
     assert loaded.source_signal_header.signals[0].name == "PLETH"
@@ -100,7 +101,7 @@ def test_multi_segment_archive_source_signal_header(tmp_path):
     directory = Path("sample-data/multi-segment/041s")
     archive = tmp_path / "041s.wfdb"
     create_archive(list(directory.glob("*")), archive)
-    loaded = wfdb.read_record(archive, layout="uniform", stop=2, channels=[1])
+    loaded = read_mutable_record(archive, layout="uniform", stop=2, channels=[1])
     assert (
         loaded.source_signal_header
         == wfdb.read_multi_segment_headers(archive).signal_header
@@ -124,7 +125,7 @@ def test_later_fixed_layout_selection_uses_loaded_segment(
         return original_read(path, *args, **kwargs)
 
     monkeypatch.setattr(record_module, "_read_header_fields", read_header_fields)
-    loaded = wfdb.read_record(
+    loaded = read_mutable_record(
         tmp_path / "041s",
         layout="uniform",
         start=1000,
@@ -155,7 +156,7 @@ def test_header_only_record_has_no_read_selection():
 
 def test_pickle_discards_read_time_provenance():
     """A restored record remains usable without a retained source."""
-    loaded = wfdb.read_record("sample-data/100", layout="uniform", stop=3)
+    loaded = read_mutable_record("sample-data/100", layout="uniform", stop=3)
     restored = pickle.loads(pickle.dumps(loaded))
     assert restored.source_header is None
     assert restored.source_signal_header is None
@@ -168,7 +169,7 @@ def test_pickle_discards_read_time_provenance():
 def test_copy_retains_read_provenance(copy_function, combine_segments):
     """Copying a record keeps its immutable source views."""
     path = "sample-data/multi-segment/041s/041s"
-    loaded = wfdb.read_record(
+    loaded = read_mutable_record(
         path, layout="uniform", stop=2, combine_segments=combine_segments
     )
     copied = copy_function(loaded)
@@ -180,7 +181,7 @@ def test_copy_retains_read_provenance(copy_function, combine_segments):
 
 def test_signal_read_exposes_source_views_after_conversion():
     """The modern signal reader carries the same source coordinates."""
-    loaded = wfdb.read_signals("sample-data/100", layout="uniform", stop=3)
+    loaded = wfdb.read_record("sample-data/100", layout="uniform", stop=3)
     assert loaded.source_header == wfdb.read_header("sample-data/100")
     assert loaded.source_signal_header == loaded.source_header
     assert loaded.source_selection == wfdb.SourceSelection(0, 3, (0, 1))

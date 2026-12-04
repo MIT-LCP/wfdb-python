@@ -14,7 +14,7 @@ import wfdb
 def test_select_uses_current_values_and_preserves_source(kind, layout):
     """A second selection copies edits and keeps source coordinates."""
     path = "sample-data/mixedsignals"
-    read = wfdb.read_signals(
+    read = wfdb.read_record(
         path,
         layout=layout,
         kind=kind,
@@ -36,7 +36,7 @@ def test_select_uses_current_values_and_preserves_source(kind, layout):
         read.metadata.signals[0].name,
     ]
     assert selected.metadata.channels[0].storage.checksum is not None
-    direct = wfdb.read_signals(
+    direct = wfdb.read_record(
         path,
         layout=layout,
         kind=kind,
@@ -64,7 +64,7 @@ def test_select_uses_current_values_and_preserves_source(kind, layout):
 
 def test_select_rebases_flattened_segments():
     """Combined segment offsets follow the newly selected view."""
-    read = wfdb.read_signals(
+    read = wfdb.read_record(
         "sample-data/multi-segment/fixed1/v102s",
         layout="uniform",
         kind="digital",
@@ -80,7 +80,7 @@ def test_select_rebases_flattened_segments():
         ("v102s_1", 0, 2),
         ("v102s_2", 2, 4),
     ]
-    direct = wfdb.read_signals(
+    direct = wfdb.read_record(
         "sample-data/multi-segment/fixed1/v102s",
         layout="uniform",
         kind="digital",
@@ -95,10 +95,10 @@ def test_select_rebases_flattened_segments():
 def test_flattened_physical_selection_keeps_absent_digital_declarations():
     """Flattened physical metadata matches the direct multi-segment read."""
     path = "sample-data/multi-segment/041s/041s"
-    selected = wfdb.read_signals(
+    selected = wfdb.read_record(
         path, layout="uniform", kind="physical", start=10, stop=20
     ).select(start=2, stop=6)
-    direct = wfdb.read_signals(
+    direct = wfdb.read_record(
         path, layout="uniform", kind="physical", start=12, stop=16
     )
     assert selected.metadata == direct.metadata
@@ -109,11 +109,11 @@ def test_flattened_physical_selection_keeps_absent_digital_declarations():
 def test_fixed_layout_selection_updates_source_signal_header():
     """A selection starting in a later segment names that segment's header."""
     path = "sample-data/multi-segment/fixed1/v102s"
-    read = wfdb.read_signals(
+    read = wfdb.read_record(
         path, layout="uniform", kind="digital", start=74996, stop=75004
     )
     selected = read.select(start=5, stop=8)
-    direct = wfdb.read_signals(
+    direct = wfdb.read_record(
         path, layout="uniform", kind="digital", start=75001, stop=75004
     )
     assert selected.source_signal_header == direct.source_signal_header
@@ -126,10 +126,10 @@ def test_fixed_layout_selection_updates_source_signal_header():
 def test_select_matches_direct_read_metadata_and_values(tmp_path, kind, layout):
     """Selecting a read reproduces a directly selected source window."""
     path = "sample-data/100"
-    selected = wfdb.read_signals(
+    selected = wfdb.read_record(
         path, kind=kind, layout=layout, start=10, stop=20
     ).select(start=2, stop=6, channels=[1, 0])
-    direct = wfdb.read_signals(
+    direct = wfdb.read_record(
         path, kind=kind, layout=layout, start=12, stop=16, channels=[1, 0]
     )
     assert selected.metadata == direct.metadata
@@ -164,7 +164,7 @@ def test_select_matches_direct_read_metadata_and_values(tmp_path, kind, layout):
 
 def test_select_by_name_and_invalid_selection():
     """Names must identify one loaded channel; index and frame errors are clear."""
-    read = wfdb.read_signals("sample-data/100", layout="uniform", stop=8)
+    read = wfdb.read_record("sample-data/100", layout="uniform", stop=8)
     name = read.metadata.signals[1].name
     assert read.select(channel_names=[name]).metadata.n_signals == 1
     for kwargs, message in (
@@ -183,7 +183,7 @@ def test_select_by_name_and_invalid_selection():
 
 def test_raw_skew_selection_preserves_incomplete_tail_rule(tmp_path):
     """A trimmed raw view cannot silently write incomplete skewed data."""
-    read = wfdb.read_signals(
+    read = wfdb.read_record(
         "sample-data/test01_00s_skew",
         layout="uniform",
         kind="digital",
@@ -200,7 +200,7 @@ def test_raw_skew_selection_preserves_incomplete_tail_rule(tmp_path):
 @pytest.mark.parametrize("layout", ["uniform", "expanded"])
 def test_with_values_copies_and_keeps_metadata(kind, layout):
     """Replaced arrays have the same shape and independent storage."""
-    read = wfdb.read_signals(
+    read = wfdb.read_record(
         "sample-data/mixedsignals", layout=layout, kind=kind, stop=5
     )
     arrays = read.signals.values if layout == "expanded" else (read.signals.values,)
@@ -221,9 +221,7 @@ def test_with_values_copies_and_keeps_metadata(kind, layout):
 
 def test_with_values_requires_explicit_digital_missing_policy():
     """A stripped digital mask needs an explicit no-missing declaration."""
-    read = wfdb.read_signals(
-        "sample-data/100", layout="uniform", kind="digital", stop=5
-    )
+    read = wfdb.read_record("sample-data/100", layout="uniform", kind="digital", stop=5)
     bare = np.asarray(read.signals.values)
     with pytest.raises(ValueError, match='missing="none"'):
         read.with_values(bare)
@@ -236,9 +234,7 @@ def test_with_values_requires_explicit_digital_missing_policy():
 
 def test_with_values_rejects_known_format_range_and_marker():
     """Digital replacements are checked against the loaded channel format."""
-    read = wfdb.read_signals(
-        "sample-data/100", layout="uniform", kind="digital", stop=5
-    )
+    read = wfdb.read_record("sample-data/100", layout="uniform", kind="digital", stop=5)
     values = read.signals.values.copy()
     values[0, 0] = -2048
     with pytest.raises(ValueError, match="missing marker"):
@@ -269,7 +265,7 @@ def test_masked_digital_edit_preserves_gaps_and_copies_mask(tmp_path):
         adc_gain=[200.0, 200.0],
         baseline=[0, 0],
     )
-    read = wfdb.read_signals(source, kind="digital", layout="uniform")
+    read = wfdb.read_record(source, kind="digital", layout="uniform")
     selected = read.select(start=1, stop=4, channels=[1, 0])
     np.testing.assert_array_equal(selected.signals.values.mask[0], [True, True])
     edited = selected.with_values(selected.signals.values)
@@ -277,7 +273,7 @@ def test_masked_digital_edit_preserves_gaps_and_copies_mask(tmp_path):
     assert not edited.signals.values.mask[0, 0]
     assert selected.signals.values.mask[0, 0]
     edited.write(tmp_path / "edited")
-    restored = wfdb.read_signals(tmp_path / "edited", kind="digital", layout="uniform")
+    restored = wfdb.read_record(tmp_path / "edited", kind="digital", layout="uniform")
     np.testing.assert_array_equal(
         restored.signals.values.mask, edited.signals.values.mask
     )
@@ -285,7 +281,7 @@ def test_masked_digital_edit_preserves_gaps_and_copies_mask(tmp_path):
 
 def test_with_values_rejects_wrong_kind_layout_and_shape():
     """Replacement validation happens at the edit call."""
-    read = wfdb.read_signals("sample-data/100", layout="uniform", stop=5)
+    read = wfdb.read_record("sample-data/100", layout="uniform", stop=5)
     for values, message in (
         (np.ones((5, 2), dtype="int16"), "wrong dtype"),
         (np.ones(5, dtype="float64"), "layout"),
@@ -299,15 +295,13 @@ def test_with_values_rejects_wrong_kind_layout_and_shape():
 
 def test_edited_digital_write_recomputes_header_features(tmp_path):
     """A changed value is written with its new initial value and checksum."""
-    read = wfdb.read_signals(
-        "sample-data/100", layout="uniform", kind="digital", stop=8
-    )
+    read = wfdb.read_record("sample-data/100", layout="uniform", kind="digital", stop=8)
     values = read.signals.values.copy()
     values[0, 0] += 10
     edited = read.with_values(values)
     destination = tmp_path / "edited"
     edited.write(destination)
-    reread = wfdb.read_signals(destination, layout="uniform", kind="digital")
+    reread = wfdb.read_record(destination, layout="uniform", kind="digital")
     np.testing.assert_array_equal(reread.signals.values, values)
     header = wfdb.read_header(destination)
     assert header.signals[0].init_value == int(values[0, 0])
@@ -316,11 +310,11 @@ def test_edited_digital_write_recomputes_header_features(tmp_path):
 
 def test_edited_physical_write_keeps_calibration(tmp_path):
     """A physical selection is writable with its original calibration."""
-    read = wfdb.read_signals("sample-data/100", layout="uniform", stop=8)
+    read = wfdb.read_record("sample-data/100", layout="uniform", stop=8)
     selected = read.select(start=2, stop=6, channels=[1])
     destination = tmp_path / "selected"
     selected.write(destination)
-    restored = wfdb.read_signals(destination, layout="uniform")
+    restored = wfdb.read_record(destination, layout="uniform")
     assert restored.metadata.n_frames == 4
     assert restored.metadata.n_signals == 1
     assert (
@@ -334,7 +328,7 @@ def test_edited_physical_write_keeps_calibration(tmp_path):
 @pytest.mark.parametrize("kind", ["physical", "digital"])
 def test_converted_result_can_be_selected_and_replaced(kind):
     """Conversions retain the model needed for later validated edits."""
-    read = wfdb.read_signals("sample-data/100", layout="uniform", kind=kind, stop=8)
+    read = wfdb.read_record("sample-data/100", layout="uniform", kind=kind, stop=8)
     converted = read.to_digital() if kind == "physical" else read.to_physical()
     selected = converted.select(start=2, stop=5, channels=[1])
     assert selected.source_selection.start == 2

@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 
 import wfdb
+from tests._legacy_reader import read_mutable_record
 from wfdb.io.record import Record, _flattened_write_fields
 
 
@@ -56,7 +57,7 @@ def test_modern_flattened_write_does_not_call_record_preparation(tmp_path, monke
         pytest.fail("called Record._prepare_flattened_write")
 
     monkeypatch.setattr(Record, "_prepare_flattened_write", unexpected_preparation)
-    record = wfdb.read_record(
+    record = read_mutable_record(
         "sample-data/multi-segment/041s/041s",
         kind="digital",
         layout="uniform",

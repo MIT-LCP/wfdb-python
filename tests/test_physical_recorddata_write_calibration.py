@@ -24,7 +24,7 @@ def _physical_read(tmp_path):
         adc_gain=[2, 4],
         baseline=[0, 1],
     )
-    return wfdb.read_signals(source, kind="physical", layout="uniform")
+    return wfdb.read_record(source, kind="physical", layout="uniform")
 
 
 def _same_written_bytes(tmp_path, data, **options):
@@ -46,7 +46,7 @@ def test_physical_calibration_override_matches_explicit_adc(tmp_path):
     read = _physical_read(tmp_path)
     original = read.signals.values.copy()
     target = _same_written_bytes(tmp_path, read, adc_gain=[4, 8], baseline=[2, 3])
-    digital = wfdb.read_signals(target, kind="digital", layout="uniform")
+    digital = wfdb.read_record(target, kind="digital", layout="uniform")
     expected = np.ma.array(
         [[2, 3], [4, 5], [6, 7], [0, 9]],
         mask=[[False, False], [False, False], [False, False], [True, False]],
@@ -72,7 +72,7 @@ def test_same_calibration_agrees_with_to_digital(tmp_path):
     converted = read.to_digital()
     target = tmp_path / "same"
     read.write(target, adc_gain=[2, 4], baseline=[0, 1])
-    written = wfdb.read_signals(target, kind="digital", layout="uniform")
+    written = wfdb.read_record(target, kind="digital", layout="uniform")
     np.testing.assert_array_equal(written.signals.values, converted.signals.values)
     np.testing.assert_array_equal(
         np.ma.getmaskarray(written.signals.values),
@@ -87,7 +87,7 @@ def test_format_override_refreshes_sample_declarations(tmp_path, kind):
     read = physical if kind == "physical" else physical.to_digital()
     target = tmp_path / f"format_{kind}"
     read.write(target, formats="24")
-    written = wfdb.read_signals(target, kind="digital", layout="uniform")
+    written = wfdb.read_record(target, kind="digital", layout="uniform")
     for index, channel in enumerate(written.metadata.channels):
         values = written.signals.values[:, index]
         marker = -(2**23)
@@ -99,13 +99,13 @@ def test_format_override_refreshes_sample_declarations(tmp_path, kind):
 
 def test_expanded_physical_calibration_override(tmp_path):
     """Expanded channels retain their sample counts and use new calibration."""
-    read = wfdb.read_signals(
+    read = wfdb.read_record(
         "sample-data/test01_00s_frame", kind="physical", layout="expanded", stop=5
     )
     gains = [item.adc_gain for item in read.metadata.signals]
     baselines = [item.baseline + 1 for item in read.metadata.signals]
     target = _same_written_bytes(tmp_path, read, adc_gain=gains, baseline=baselines)
-    written = wfdb.read_signals(target, kind="digital", layout="expanded")
+    written = wfdb.read_record(target, kind="digital", layout="expanded")
     for old, new, gain, baseline in zip(
         read.signals.values, written.signals.values, gains, baselines
     ):
@@ -115,7 +115,7 @@ def test_expanded_physical_calibration_override(tmp_path):
 
 def test_flattened_physical_calibration_is_not_reinferred(tmp_path):
     """Explicit values survive the flattened-write preparation path."""
-    read = wfdb.read_signals(
+    read = wfdb.read_record(
         "sample-data/multi-segment/041s/041s",
         kind="physical",
         layout="uniform",
@@ -126,14 +126,14 @@ def test_flattened_physical_calibration_is_not_reinferred(tmp_path):
     baselines = [item.baseline + 1 for item in read.metadata.signals]
     target = tmp_path / "flattened"
     read.write(target, adc_gain=gains, baseline=baselines)
-    written = wfdb.read_signals(target, kind="digital", layout="uniform")
+    written = wfdb.read_record(target, kind="digital", layout="uniform")
     assert [item.adc_gain for item in written.metadata.signals] == gains
     assert [item.baseline for item in written.metadata.signals] == baselines
 
 
 def test_ambiguous_flattened_formats_need_explicit_choice(tmp_path):
     """Calibration cannot be silently replaced by inferred storage fields."""
-    read = wfdb.read_signals(
+    read = wfdb.read_record(
         "sample-data/multi-segment/s00001/s00001-2896-10-10-00-31",
         kind="physical",
         layout="uniform",
@@ -154,7 +154,7 @@ def test_ambiguous_flattened_formats_need_explicit_choice(tmp_path):
         adc_gain=[200] * read.metadata.n_signals,
         baseline=[0] * read.metadata.n_signals,
     )
-    written = wfdb.read_signals(destination, kind="digital", layout="uniform")
+    written = wfdb.read_record(destination, kind="digital", layout="uniform")
     assert all(signal.adc_gain == 200 for signal in written.metadata.signals)
 
 
@@ -226,7 +226,7 @@ def test_old_physical_pickle_accepts_write_calibration(tmp_path):
     baseline = [signal.baseline for signal in read.metadata.signals]
     target = tmp_path / "old_pickle"
     read.write(target, adc_gain=gain, baseline=baseline)
-    restored = wfdb.read_signals(target, kind="digital", layout="uniform")
+    restored = wfdb.read_record(target, kind="digital", layout="uniform")
     assert [signal.adc_gain for signal in restored.metadata.signals] == gain
 
 
@@ -234,7 +234,7 @@ def test_old_physical_pickle_accepts_write_calibration(tmp_path):
 def test_missing_adc_fields_are_filled_for_derived_declarations(tmp_path, edit):
     """The n8 header can be written after selecting or editing its samples."""
     source = "sample-data/n8_evoked_raw_95_F1_R9"
-    read = wfdb.read_signals(source, kind="physical", layout="uniform", stop=100)
+    read = wfdb.read_record(source, kind="physical", layout="uniform", stop=100)
     if edit == "select":
         read = read.select(start=1, stop=100)
     elif edit == "values":
@@ -249,7 +249,7 @@ def test_missing_adc_fields_are_filled_for_derived_declarations(tmp_path, edit):
 
 def test_full_n8_write_accepts_explicit_format(tmp_path):
     """A full read with formats= can write a header lacking ADC declarations."""
-    read = wfdb.read_signals(
+    read = wfdb.read_record(
         "sample-data/n8_evoked_raw_95_F1_R9", kind="physical", layout="uniform"
     )
     destination = tmp_path / "full"
@@ -274,7 +274,7 @@ def test_legacy_partial_n8_write_fills_required_adc_fields(tmp_path):
 
 def test_explicit_source_formats_do_not_change_bytes(tmp_path):
     """Repeating the source formats does not refresh otherwise unchanged data."""
-    read = wfdb.read_signals("sample-data/100", kind="digital", layout="uniform")
+    read = wfdb.read_record("sample-data/100", kind="digital", layout="uniform")
     implicit = tmp_path / "implicit"
     explicit = tmp_path / "explicit"
     implicit.mkdir()

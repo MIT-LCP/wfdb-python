@@ -41,8 +41,7 @@ def test_uri_and_pn_dir_cannot_be_combined(reader, path, kwargs):
     [
         (wfdb.read_header, {}),
         (wfdb.read_multi_segment_headers, {}),
-        (wfdb.read_record, {}),
-        (wfdb.read_signals, {"layout": "uniform"}),
+        (wfdb.read_record, {"layout": "uniform"}),
         (wfdb.iter_dataframes, {"chunk_size": 10}),
         (wfdb.read_annotations, {"annotator": "atr"}),
     ],

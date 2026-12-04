@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 
 import wfdb
+from tests._legacy_reader import read_mutable_record
 
 
 @pytest.mark.parametrize(
@@ -19,7 +20,7 @@ import wfdb
     ],
 )
 def test_read_signal_aliases_share_the_loaded_values(old_name, new_name, kind, layout):
-    record = wfdb.read_record(
+    record = read_mutable_record(
         "sample-data/mixedsignals", stop=4, kind=kind, layout=layout
     )
     values = getattr(record, old_name)
@@ -86,7 +87,7 @@ def test_legacy_signal_names_keep_their_assignment_behavior():
 
 
 def test_expanded_tuple_is_stored_as_a_writable_list(tmp_path):
-    record = wfdb.read_record(
+    record = read_mutable_record(
         "sample-data/mixedsignals", stop=4, kind="digital", layout="expanded"
     )
     values = tuple(record.expanded_digital_signals)
@@ -122,7 +123,7 @@ def test_all_signal_forms_can_coexist_and_remain_independent():
 
 @pytest.mark.parametrize("layout", ["uniform", "expanded"])
 def test_digital_signal_alias_can_be_written(tmp_path, layout):
-    record = wfdb.read_record(
+    record = read_mutable_record(
         "sample-data/mixedsignals", stop=4, kind="digital", layout=layout
     )
     values = (
@@ -131,7 +132,7 @@ def test_digital_signal_alias_can_be_written(tmp_path, layout):
         else record.expanded_digital_signals
     )
     record.write(tmp_path / "copy", kind="digital", layout=layout)
-    reread = wfdb.read_record(tmp_path / "copy", kind="digital", layout=layout)
+    reread = read_mutable_record(tmp_path / "copy", kind="digital", layout=layout)
     actual = (
         reread.digital_signals
         if layout == "uniform"

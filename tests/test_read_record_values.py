@@ -1,14 +1,15 @@
-"""Tests for the concise, structured signal reader."""
+"""Selected signal values returned by the record reader."""
 
 import numpy as np
 import pytest
 
 import wfdb
+from tests._legacy_reader import read_mutable_record
 
 
 @pytest.mark.parametrize("kind", ["physical", "digital"])
 @pytest.mark.parametrize("layout", ["uniform", "expanded"])
-def test_read_signals_returns_selected_values(kind, layout):
+def test_read_record_returns_selected_values(kind, layout):
     """The reader returns selected values and metadata in either layout."""
     options = dict(
         layout=layout,
@@ -18,8 +19,8 @@ def test_read_signals_returns_selected_values(kind, layout):
         channel_names=["II", "ABP"],
     )
     path = "sample-data/mixedsignals"
-    actual = wfdb.read_signals(path, **options)
-    expected = wfdb.read_record(path, **options)
+    actual = wfdb.read_record(path, **options)
+    expected = read_mutable_record(path, **options)
 
     assert isinstance(actual, wfdb.RecordData)
     assert actual.metadata.n_frames == expected.sig_len
@@ -46,12 +47,12 @@ def test_provisional_reader_name_is_removed():
     assert not hasattr(wfdb.io, "read_signal_values")
 
 
-def test_read_signals_requires_layout_and_keeps_rdsamp_result():
+def test_read_record_requires_layout_and_keeps_rdsamp_result():
     """The new reader makes layout explicit without changing the legacy tuple."""
     with pytest.raises(TypeError, match="required keyword-only argument: 'layout'"):
-        wfdb.read_signals("sample-data/100")
+        wfdb.read_record("sample-data/100")
 
-    read = wfdb.read_signals("sample-data/100", layout="uniform", stop=3)
+    read = wfdb.read_record("sample-data/100", layout="uniform", stop=3)
     old_values, old_fields = wfdb.rdsamp("sample-data/100", sampto=3)
     np.testing.assert_array_equal(read.signals.values, old_values)
     assert read.metadata.fs == old_fields["fs"]

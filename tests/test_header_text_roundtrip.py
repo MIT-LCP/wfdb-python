@@ -15,7 +15,7 @@ from wfdb.io.archive import WFDBArchive
 @pytest.mark.parametrize("source", ["local", "cloud", "archive"])
 def test_unicode_header_round_trip(tmp_path, source):
     """UTF-8 labels and comments survive every supported destination."""
-    data = wfdb.read_signals(
+    data = wfdb.read_record(
         "sample-data/100", kind="physical", layout="uniform", stop=4
     )
     data = data.with_channels(names=["ÉCG lead II", "V5"], units=["µV", "mV"])
@@ -34,7 +34,7 @@ def test_unicode_header_round_trip(tmp_path, source):
     assert header.signals[0].units == "µV"
     assert header.comments == comments
     assert (
-        wfdb.read_signals(path, kind="physical", layout="uniform").metadata.comments
+        wfdb.read_record(path, kind="physical", layout="uniform").metadata.comments
         == comments
     )
 
@@ -63,7 +63,7 @@ def test_latin1_header_preserves_degree_units(tmp_path, source):
 
 def test_rewriting_latin1_header_uses_utf8(tmp_path):
     """A legacy header is rewritten with UTF-8 text and the same units."""
-    data = wfdb.read_signals(
+    data = wfdb.read_record(
         "sample-data/test_generator_2", kind="digital", layout="expanded", stop=1
     )
     destination = tmp_path / "copy"
@@ -75,7 +75,7 @@ def test_rewriting_latin1_header_uses_utf8(tmp_path):
 
 def test_archive_add_file_keeps_unicode_header(tmp_path):
     """Adding an existing UTF-8 header to an archive keeps its labels."""
-    data = wfdb.read_signals("sample-data/100", layout="uniform", stop=4)
+    data = wfdb.read_record("sample-data/100", layout="uniform", stop=4)
     data.with_channels(names=["ÉCG II", "V5"]).write(tmp_path / "copy")
     path = tmp_path / "copy.wfdb"
     with WFDBArchive(path, mode="w") as archive:

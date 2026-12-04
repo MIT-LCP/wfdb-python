@@ -13,7 +13,7 @@ def test_signal_read_write_shares_values_during_preparation(
     tmp_path, monkeypatch, kind, layout
 ):
     """Preparation can share arrays while writing leaves the view unchanged."""
-    read = wfdb.read_signals("sample-data/100", stop=64, kind=kind, layout=layout)
+    read = wfdb.read_record("sample-data/100", stop=64, kind=kind, layout=layout)
     selected = read.signals.values if layout == "expanded" else (read.signals.values,)
     originals = [np.asarray(values).copy() for values in selected]
     field = ("e_" if layout == "expanded" else "") + (
@@ -39,7 +39,7 @@ def test_signal_read_write_shares_values_during_preparation(
     assert calls == [True]
     for values, original in zip(selected, originals):
         np.testing.assert_array_equal(np.asarray(values), original)
-    reread = wfdb.read_signals(tmp_path / "copy", kind=kind, layout=layout)
+    reread = wfdb.read_record(tmp_path / "copy", kind=kind, layout=layout)
     actual = reread.signals.values if layout == "expanded" else (reread.signals.values,)
     for values, original in zip(actual, originals):
         np.testing.assert_array_equal(np.asarray(values), original)
@@ -49,7 +49,7 @@ def test_signal_read_write_shares_values_during_preparation(
 @pytest.mark.parametrize("layout", ["uniform", "expanded"])
 def test_flattened_signal_write_leaves_source_unchanged(tmp_path, kind, layout):
     """Flattened write preparation cannot edit the retained read record."""
-    read = wfdb.read_signals(
+    read = wfdb.read_record(
         "sample-data/multi-segment/041s/041s",
         stop=20,
         kind=kind,

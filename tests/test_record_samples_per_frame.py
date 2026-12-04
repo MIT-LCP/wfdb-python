@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 
 import wfdb
+from tests._legacy_reader import read_mutable_record
 
 
 def test_samples_per_frame_constructor_and_alias_share_one_list():
@@ -72,7 +73,7 @@ def test_samples_per_frame_alias_survives_copy_and_pickle():
 def test_selected_expanded_read_reports_per_channel_samples():
     """A selected channel keeps its samples-per-frame count."""
     path = "sample-data/test01_00s_frame"
-    record = wfdb.read_record(path, stop=4, channels=[1], layout="expanded")
+    record = read_mutable_record(path, stop=4, channels=[1], layout="expanded")
     assert record.n_frames == 4
     assert record.samples_per_frame == [2]
     assert [len(values) for values in record.e_p_signal] == [8]
@@ -81,7 +82,9 @@ def test_selected_expanded_read_reports_per_channel_samples():
 
 def test_samples_per_frame_alias_is_checked_when_writing(tmp_path):
     """A changed frame multiplier must agree with expanded values."""
-    record = wfdb.read_record("sample-data/test01_00s_frame", stop=4, layout="expanded")
+    record = read_mutable_record(
+        "sample-data/test01_00s_frame", stop=4, layout="expanded"
+    )
     record.samples_per_frame = [1, 3, 1]
 
     with pytest.raises(ValueError, match="expected 12"):
@@ -96,7 +99,9 @@ def test_samples_per_frame_alias_is_checked_when_writing(tmp_path):
 
 def test_expanded_write_rejects_in_place_invalid_multiplier(tmp_path):
     """Editing the shared list cannot bypass write-time validation."""
-    record = wfdb.read_record("sample-data/test01_00s_frame", stop=4, layout="expanded")
+    record = read_mutable_record(
+        "sample-data/test01_00s_frame", stop=4, layout="expanded"
+    )
     record.n_frames = None
     record.samples_per_frame[1] = 0
 
@@ -110,7 +115,9 @@ def test_expanded_write_rejects_in_place_invalid_multiplier(tmp_path):
 
 def test_uniform_read_retains_source_layout_but_uniform_write_uses_one(tmp_path):
     """The header field can differ from the loaded uniform array layout."""
-    record = wfdb.read_record("sample-data/test01_00s_frame", layout="uniform", stop=4)
+    record = read_mutable_record(
+        "sample-data/test01_00s_frame", layout="uniform", stop=4
+    )
     assert record.samples_per_frame == [1, 2, 1]
     assert record.p_signal.shape == (4, 3)
 
@@ -123,7 +130,7 @@ def test_uniform_read_retains_source_layout_but_uniform_write_uses_one(tmp_path)
 
 def test_multi_record_has_no_top_level_samples_per_frame_alias():
     """Segment metadata remains on its segment records."""
-    multi = wfdb.read_record(
+    multi = read_mutable_record(
         "sample-data/multi-segment/041s/041s",
         layout="uniform",
         stop=10,

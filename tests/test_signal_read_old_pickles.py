@@ -60,7 +60,7 @@ def test_v5_17_signal_read_pickle_remains_usable(tmp_path, name, kind, layout):
 
     destination = tmp_path / name
     read.write(destination)
-    restored = wfdb.read_signals(destination, kind=kind, layout=layout)
+    restored = wfdb.read_record(destination, kind=kind, layout=layout)
     assert restored.metadata.n_frames == read.metadata.n_frames
     original_values = read.signals.values
     restored_values = restored.signals.values
@@ -79,9 +79,7 @@ def test_v5_17_signal_read_pickle_remains_usable(tmp_path, name, kind, layout):
 
 def test_current_signal_read_pickle_keeps_model_and_source():
     """The compatibility hook does not change newly saved reads."""
-    read = wfdb.read_signals(
-        "sample-data/100", kind="digital", layout="uniform", stop=5
-    )
+    read = wfdb.read_record("sample-data/100", kind="digital", layout="uniform", stop=5)
     loaded = pickle.loads(pickle.dumps(read, protocol=4))
     assert loaded._model is not None
     assert loaded.source_header == read.source_header

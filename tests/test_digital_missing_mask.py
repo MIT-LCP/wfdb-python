@@ -9,6 +9,7 @@ import pytest
 from scipy.signal import filtfilt
 
 import wfdb
+from tests._legacy_reader import read_mutable_record
 
 
 @pytest.mark.parametrize("copy_method", [copy.copy, copy.deepcopy, pickle.loads])
@@ -60,7 +61,7 @@ def test_pandas_nullable_integer_preserves_a_mask():
 
 def test_digital_read_without_gaps_has_no_mask_or_data_copy():
     """The usual read keeps its array storage and np.ma.nomask."""
-    read = wfdb.read_signals(
+    read = wfdb.read_record(
         "sample-data/100skew", stop=20, kind="digital", layout="uniform"
     )
     assert isinstance(read.signals.values, np.ma.MaskedArray)
@@ -89,16 +90,16 @@ def test_mixed_formats_with_repeated_or_blank_channel_names(tmp_path, name):
     header = tmp_path / "source.hea"
     header.write_text(header.read_text().replace("ECGA", name).replace("ECGB", name))
 
-    read = wfdb.read_signals(tmp_path / "source", kind="digital", layout="uniform")
+    read = wfdb.read_record(tmp_path / "source", kind="digital", layout="uniform")
     assert read.signals.values.mask[:, 0].tolist() == [False] * 4
     assert read.signals.values.mask[:, 1].tolist() == [False, True, False, False]
-    selected = wfdb.read_signals(
+    selected = wfdb.read_record(
         tmp_path / "source", channels=[1], kind="digital", layout="uniform"
     )
     assert selected.signals.values.mask[:, 0].tolist() == [False, True, False, False]
 
     (tmp_path / "fixed.hea").write_text("fixed/2 2 100 8\nsource 4\nsource 4\n")
-    combined = wfdb.read_signals(tmp_path / "fixed", kind="digital", layout="uniform")
+    combined = wfdb.read_record(tmp_path / "fixed", kind="digital", layout="uniform")
     assert combined.signals.values.mask[:, 0].tolist() == [False] * 8
     assert (
         combined.signals.values.mask[:, 1].tolist()
@@ -110,7 +111,7 @@ def test_mixed_formats_with_repeated_or_blank_channel_names(tmp_path, name):
         ]
         * 2
     )
-    selected_combined = wfdb.read_signals(
+    selected_combined = wfdb.read_record(
         tmp_path / "fixed", channels=[1], kind="digital", layout="uniform"
     )
     assert (
@@ -123,7 +124,7 @@ def test_mixed_formats_with_repeated_or_blank_channel_names(tmp_path, name):
         ]
         * 2
     )
-    reordered = wfdb.read_signals(
+    reordered = wfdb.read_record(
         tmp_path / "fixed", channels=[1, 0], kind="digital", layout="uniform"
     )
     assert (
@@ -141,7 +142,7 @@ def test_mixed_formats_with_repeated_or_blank_channel_names(tmp_path, name):
     writable = combined.to_legacy_record()
     writable.sig_name = ["FIRST", "SECOND"]
     wfdb.write_record(tmp_path / "renamed", writable)
-    written = wfdb.read_signals(tmp_path / "renamed", kind="digital", layout="uniform")
+    written = wfdb.read_record(tmp_path / "renamed", kind="digital", layout="uniform")
     np.testing.assert_array_equal(
         np.ma.getmaskarray(written.signals.values),
         np.ma.getmaskarray(combined.signals.values),
@@ -164,10 +165,10 @@ def test_multiframe_partial_gap_masks_the_uniform_frame(tmp_path):
         e_d_signal=[np.array([1, -32768, 3, 5], dtype="int16")],
     )
     wfdb.write_record(tmp_path / "multiframe", record, layout="expanded")
-    uniform = wfdb.read_signals(
+    uniform = wfdb.read_record(
         tmp_path / "multiframe", kind="digital", layout="uniform"
     )
-    expanded = wfdb.read_signals(
+    expanded = wfdb.read_record(
         tmp_path / "multiframe", kind="digital", layout="expanded"
     )
     assert uniform.signals.values.mask[:, 0].tolist() == [True, False]
@@ -215,7 +216,7 @@ def test_mixed_segment_formats_need_segment_scoped_missing_masks(tmp_path):
     """The same logical gap has different digital markers in each segment."""
     path = _write_mixed_segments(tmp_path)
 
-    segmented = wfdb.read_record(
+    segmented = read_mutable_record(
         path,
         combine_segments=False,
         kind="digital",
@@ -229,14 +230,14 @@ def test_mixed_segment_formats_need_segment_scoped_missing_masks(tmp_path):
     )
     assert mask.tolist() == [False, True, False, False, True, False]
 
-    flattened = wfdb.read_record(path, kind="digital", layout="uniform")
+    flattened = read_mutable_record(path, kind="digital", layout="uniform")
     assert flattened.d_signal.shape == (6, 1)
     assert flattened.source_segments is not None
     assert flattened.fmt == ["16"]
     assert flattened.d_signal[4, 0] == -2048
     # Looking for the flattened format's marker misses the second gap.
     assert (flattened.d_signal[:, 0] == -32768).tolist() != mask.tolist()
-    masked = wfdb.read_signals(path, kind="digital", layout="uniform")
+    masked = wfdb.read_record(path, kind="digital", layout="uniform")
     np.testing.assert_array_equal(masked.signals.values.mask[:, 0], mask)
 
 
@@ -244,13 +245,13 @@ def test_mixed_segment_formats_need_segment_scoped_missing_masks(tmp_path):
 def test_mixed_segment_masked_read_writes_with_same_gaps(tmp_path, layout):
     """A flattened read preserves gaps from both source formats on write."""
     source = _write_mixed_segments(tmp_path)
-    read = wfdb.read_signals(source, kind="digital", layout=layout)
+    read = wfdb.read_record(source, kind="digital", layout=layout)
     destination = tmp_path / f"copy_{layout}"
     with pytest.raises(ValueError, match="formats for channel.*0"):
         read.write(destination)
     assert not list(tmp_path.glob(f"copy_{layout}*"))
     read.write(destination, formats="16")
-    written = wfdb.read_signals(destination, kind="digital", layout=layout)
+    written = wfdb.read_record(destination, kind="digital", layout=layout)
     source_values = (
         read.signals.values[:, 0] if layout == "uniform" else read.signals.values[0]
     )
@@ -276,7 +277,7 @@ def test_variable_layout_uses_agreed_format_with_or_without_gaps(
 ):
     """A channel's target format does not depend on its missing-sample mask."""
     source = "sample-data/multi-segment/s00001/s00001-2896-10-10-00-31"
-    read = wfdb.read_signals(
+    read = wfdb.read_record(
         source,
         start=start,
         stop=stop,
@@ -290,7 +291,7 @@ def test_variable_layout_uses_agreed_format_with_or_without_gaps(
     written_header = wfdb.read_header(destination)
     assert [signal.format for signal in written_header.signals] == ["80", "80"]
     assert (tmp_path / "copy.dat").stat().st_size == (stop - start) * 2
-    written = wfdb.read_signals(destination, kind="digital", layout="uniform")
+    written = wfdb.read_record(destination, kind="digital", layout="uniform")
     np.testing.assert_array_equal(
         np.ma.getmaskarray(read.signals.values),
         np.ma.getmaskarray(written.signals.values),
@@ -300,7 +301,7 @@ def test_variable_layout_uses_agreed_format_with_or_without_gaps(
 def test_variable_layout_requires_format_for_absent_channels(tmp_path):
     """A short selection cannot infer formats for never-present channels."""
     source = "sample-data/multi-segment/s00001/s00001-2896-10-10-00-31"
-    read = wfdb.read_signals(source, stop=10000, kind="digital", layout="uniform")
+    read = wfdb.read_record(source, stop=10000, kind="digital", layout="uniform")
     with pytest.raises(ValueError, match=r"formats for channel\(s\) 2, 3"):
         read.write(tmp_path / "copy")
     assert not list(tmp_path.iterdir())
@@ -313,7 +314,7 @@ def test_variable_layout_requires_format_for_absent_channels(tmp_path):
 def test_signal_read_write_groups_explicit_channel_formats(tmp_path):
     """Different requested formats need separate output signal files."""
     source = "sample-data/multi-segment/s00001/s00001-2896-10-10-00-31"
-    read = wfdb.read_signals(
+    read = wfdb.read_record(
         source,
         start=4000,
         stop=4500,
@@ -339,7 +340,7 @@ def test_signal_read_write_rejects_unknown_target_format(
     tmp_path, formats, channels, bad_value
 ):
     """An invalid format is reported before any output file is created."""
-    read = wfdb.read_signals(
+    read = wfdb.read_record(
         "sample-data/100",
         stop=10,
         channels=channels,
@@ -354,8 +355,8 @@ def test_signal_read_write_rejects_unknown_target_format(
 def test_digital_conversion_keeps_mixed_segment_missing(tmp_path):
     """Digital-to-physical conversion should retain every segment's gaps."""
     path = _write_mixed_segments(tmp_path)
-    physical = wfdb.read_signals(path, kind="physical", layout="uniform")
-    converted = wfdb.read_signals(path, kind="digital", layout="uniform").to_physical()
+    physical = wfdb.read_record(path, kind="physical", layout="uniform")
+    converted = wfdb.read_record(path, kind="digital", layout="uniform").to_physical()
     assert np.isnan(physical.signals.values[4, 0])
     assert np.isnan(converted.signals.values[4, 0])
     digital_again = converted.to_digital()
@@ -373,9 +374,9 @@ def test_digital_conversion_keeps_mixed_segment_missing(tmp_path):
 def test_mixed_format_mask_roundtrip_in_both_layouts(tmp_path, layout):
     """Writing a flattened view preserves masks across source formats."""
     path = _write_mixed_segments(tmp_path)
-    source = wfdb.read_signals(path, kind="digital", layout=layout)
+    source = wfdb.read_record(path, kind="digital", layout=layout)
     source.write(tmp_path / "copy", formats="16")
-    written = wfdb.read_signals(tmp_path / "copy", kind="digital", layout=layout)
+    written = wfdb.read_record(tmp_path / "copy", kind="digital", layout=layout)
     originals = (
         source.signals.values if layout == "expanded" else (source.signals.values,)
     )
@@ -394,7 +395,7 @@ def test_mixed_format_mask_roundtrip_in_both_layouts(tmp_path, layout):
 def test_masked_read_survives_copy_and_write(tmp_path, mode):
     """A copied read retains the mask used by its writer."""
     path = _write_mixed_segments(tmp_path)
-    source = wfdb.read_signals(path, kind="digital", layout="uniform")
+    source = wfdb.read_record(path, kind="digital", layout="uniform")
     copied = {
         "copy": lambda: copy.copy(source),
         "deepcopy": lambda: copy.deepcopy(source),
@@ -409,7 +410,7 @@ def test_masked_read_survives_copy_and_write(tmp_path, mode):
         False,
     ]
     copied.write(tmp_path / f"copy_{mode}", formats="16")
-    written = wfdb.read_signals(
+    written = wfdb.read_record(
         tmp_path / f"copy_{mode}", kind="digital", layout="uniform"
     )
     assert written.signals.values.mask[:, 0].tolist() == [
@@ -426,8 +427,8 @@ def test_masked_read_survives_copy_and_write(tmp_path, mode):
 def test_variable_layout_masks_absent_channels_and_segment_gaps(tmp_path, layout):
     """Each channel uses the marker from the segment that contains it."""
     _write_mixed_segments(tmp_path)
-    first = wfdb.read_record(tmp_path / "part16", kind="digital", layout="uniform")
-    second = wfdb.read_record(tmp_path / "part212", kind="digital", layout="uniform")
+    first = read_mutable_record(tmp_path / "part16", kind="digital", layout="uniform")
+    second = read_mutable_record(tmp_path / "part212", kind="digital", layout="uniform")
     second.sig_name = ["II"]
     header = wfdb.Record(
         record_name="var_layout",
@@ -457,7 +458,7 @@ def test_variable_layout_masks_absent_channels_and_segment_gaps(tmp_path, layout
     )
     source.wrsamp(write_dir=str(tmp_path))
 
-    read = wfdb.read_signals(tmp_path / "var", kind="digital", layout=layout)
+    read = wfdb.read_record(tmp_path / "var", kind="digital", layout=layout)
     expected = (
         [False, True, False, True, True, True],
         [True, True, True, False, True, False],
@@ -468,7 +469,7 @@ def test_variable_layout_masks_absent_channels_and_segment_gaps(tmp_path, layout
         actual = tuple(values.mask.tolist() for values in read.signals.values)
     assert actual == expected
 
-    selected = wfdb.read_signals(
+    selected = wfdb.read_record(
         tmp_path / "var", channels=[1], kind="digital", layout=layout
     )
     selected_mask = (
@@ -480,7 +481,7 @@ def test_variable_layout_masks_absent_channels_and_segment_gaps(tmp_path, layout
 
     destination = tmp_path / f"var_copy_{layout}"
     read.write(destination)
-    written = wfdb.read_signals(destination, kind="digital", layout=layout)
+    written = wfdb.read_record(destination, kind="digital", layout=layout)
     source_arrays = (
         [read.signals.values[:, channel] for channel in range(2)]
         if layout == "uniform"
@@ -511,7 +512,7 @@ def test_variable_layout_masks_absent_channels_and_segment_gaps(tmp_path, layout
 )
 def test_unmasked_invalid_value_fails_before_files(tmp_path, fmt, value, message):
     """A valid sample cannot become a gap or overflow the target format."""
-    read = wfdb.read_signals(
+    read = wfdb.read_record(
         "sample-data/100", stop=10, kind="digital", layout="uniform"
     )
     read.signals.values[0, 0] = value
@@ -525,7 +526,7 @@ def test_unmasked_invalid_value_fails_before_files(tmp_path, fmt, value, message
 def test_masked_write_does_not_edit_read_values(tmp_path):
     """Encoding a masked gap leaves the caller's samples and mask intact."""
     source = _write_mixed_segments(tmp_path)
-    read = wfdb.read_signals(source, kind="digital", layout="uniform")
+    read = wfdb.read_record(source, kind="digital", layout="uniform")
     original = read.signals.values.copy()
 
     read.write(tmp_path / "copy", formats="16")
@@ -538,7 +539,7 @@ def test_masked_write_does_not_edit_read_values(tmp_path):
 def test_same_kind_conversion_keeps_mask(tmp_path, layout):
     """Copying a digital view retains gaps and independent sample arrays."""
     source = _write_mixed_segments(tmp_path)
-    read = wfdb.read_signals(source, kind="digital", layout=layout)
+    read = wfdb.read_record(source, kind="digital", layout=layout)
     converted = read.to_digital()
     original = (read.signals.values,) if layout == "uniform" else read.signals.values
     copied = (
@@ -551,9 +552,7 @@ def test_same_kind_conversion_keeps_mask(tmp_path, layout):
 
 def test_to_physical_keeps_unmasked_format_marker_as_value(tmp_path):
     """An edited unmasked marker is a number until legacy conversion."""
-    read = wfdb.read_signals(
-        "sample-data/100", stop=4, kind="digital", layout="uniform"
-    )
+    read = wfdb.read_record("sample-data/100", stop=4, kind="digital", layout="uniform")
     marker = wfdb.io._signal._digi_nan(read._record.fmt[0])
     read.signals.values[0, 0] = marker
     assert not np.ma.getmaskarray(read.signals.values)[0, 0]
@@ -574,7 +573,7 @@ def test_to_physical_keeps_unmasked_format_marker_as_value(tmp_path):
 def test_to_physical_uses_mask_for_mixed_segment_marker(tmp_path, layout):
     """Flattened segment gaps stay missing, while an edited marker is valid."""
     source = _write_mixed_segments(tmp_path)
-    read = wfdb.read_signals(source, kind="digital", layout=layout)
+    read = wfdb.read_record(source, kind="digital", layout=layout)
     values = read.signals.values if layout == "uniform" else read.signals.values[0]
     if layout == "uniform":
         values[2, 0] = -32768

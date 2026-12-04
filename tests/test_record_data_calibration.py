@@ -31,7 +31,7 @@ def _digital_read(tmp_path):
         adc_gain=[2, 4],
         baseline=[0, 1],
     )
-    return wfdb.read_signals(source, kind="digital", layout="uniform")
+    return wfdb.read_record(source, kind="digital", layout="uniform")
 
 
 def test_reinterpret_keeps_digital_values_and_changes_physical_scale(tmp_path):
@@ -54,7 +54,7 @@ def test_reinterpret_keeps_digital_values_and_changes_physical_scale(tmp_path):
     assert edited.to_physical().signals.values[0, 0] == -0.5
     target = tmp_path / "reinterpret"
     edited.write(target)
-    restored = wfdb.read_signals(target, kind="digital", layout="uniform")
+    restored = wfdb.read_record(target, kind="digital", layout="uniform")
     assert restored.metadata.signals == edited.metadata.signals
     np.testing.assert_array_equal(restored.signals.values, edited.signals.values)
 
@@ -74,7 +74,7 @@ def test_rescale_preserves_physical_values_up_to_adc_rounding(tmp_path):
     assert not np.shares_memory(edited.signals.values, original.signals.values)
     target = tmp_path / "rescale"
     wfdb.write_record(target, edited)
-    restored = wfdb.read_signals(target, kind="digital", layout="uniform")
+    restored = wfdb.read_record(target, kind="digital", layout="uniform")
     np.testing.assert_array_equal(restored.signals.values, edited.signals.values)
     np.testing.assert_array_equal(np.ma.getmaskarray(restored.signals.values), mask)
     np.testing.assert_array_equal(
@@ -87,7 +87,7 @@ def test_rescale_preserves_physical_values_up_to_adc_rounding(tmp_path):
 def test_rescale_preserves_loaded_integer_resolution(tmp_path, layout):
     """A requested int16 read remains int16 after a valid calibration edit."""
     _digital_read(tmp_path)
-    read = wfdb.read_signals(
+    read = wfdb.read_record(
         tmp_path / "source", kind="digital", layout=layout, resolution=16
     )
     gains = [signal.adc_gain for signal in read.metadata.signals]
@@ -112,7 +112,7 @@ def test_rescale_rejects_samples_outside_loaded_resolution(tmp_path):
         baseline=[0],
         missing="none",
     )
-    read = wfdb.read_signals(path, kind="digital", layout="uniform", resolution=32)
+    read = wfdb.read_record(path, kind="digital", layout="uniform", resolution=32)
     read = read.with_values(np.array([[0], [1000]], dtype=np.int16), missing="none")
     with pytest.raises(ValueError, match="loaded int16 resolution"):
         read.with_calibration(adc_gain=[100], baseline=[0], mode="rescale")
@@ -120,7 +120,7 @@ def test_rescale_rejects_samples_outside_loaded_resolution(tmp_path):
 
 def test_expanded_rescale_keeps_lengths_and_source_provenance():
     """Each expanded channel retains its own sample count."""
-    original = wfdb.read_signals(
+    original = wfdb.read_record(
         "sample-data/test01_00s_frame", kind="digital", layout="expanded", stop=5
     )
     gain = [item.adc_gain for item in original.metadata.signals]

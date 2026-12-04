@@ -6,6 +6,7 @@ import pickle
 import pytest
 
 import wfdb
+from tests._legacy_reader import read_mutable_record
 
 
 @pytest.mark.parametrize("record_type", [wfdb.Record, wfdb.MultiRecord])
@@ -46,7 +47,9 @@ def test_alias_survives_copy_and_pickle(record_type):
 
 def test_alias_reflects_selected_reads_and_record_metadata():
     """Selection and later edits remain visible through both public views."""
-    record = wfdb.read_record("sample-data/100", layout="uniform", stop=4, channels=[1])
+    record = read_mutable_record(
+        "sample-data/100", layout="uniform", stop=4, channels=[1]
+    )
     assert record.n_sig == record.metadata.n_signals == 1
     assert record.signal_names == ["V5"]
     record.signal_names = ["ECG"]
@@ -57,7 +60,7 @@ def test_alias_reflects_selected_reads_and_record_metadata():
 
 def test_signal_names_alias_is_used_when_writing(tmp_path):
     """Changing the readable name changes the signal line written to disk."""
-    record = wfdb.read_record("sample-data/100", layout="uniform", stop=4)
+    record = read_mutable_record("sample-data/100", layout="uniform", stop=4)
     record.signal_names = ["ECG", "V5"]
     path = tmp_path / "renamed"
     record.write(path)

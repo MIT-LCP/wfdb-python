@@ -8,7 +8,7 @@ import wfdb
 
 def test_named_channel_selection_matches_known_samples():
     """Name selection keeps its order and ignores only the requested unknown."""
-    read = wfdb.read_signals(
+    read = wfdb.read_record(
         "sample-data/100",
         kind="digital",
         layout="uniform",
@@ -52,7 +52,7 @@ def test_named_channel_selection_matches_known_samples():
 )
 def test_multifrequency_selected_values(kind, layout, expected):
     """Uniform smoothing and expanded samples retain their known values."""
-    read = wfdb.read_signals(
+    read = wfdb.read_record(
         "sample-data/test01_00s_frame", kind=kind, layout=layout, stop=3
     )
     arrays = read.signals.values
@@ -95,7 +95,7 @@ def test_skew_and_segment_boundary_values(
     path, options, expected, names, segments, layout
 ):
     """Skew and segment assembly retain their selected sample values."""
-    read = wfdb.read_signals(path, kind="digital", layout=layout, **options)
+    read = wfdb.read_record(path, kind="digital", layout=layout, **options)
     if layout == "uniform":
         np.testing.assert_array_equal(read.signals.values, expected)
     else:
@@ -112,7 +112,7 @@ def test_skew_and_segment_boundary_values(
 @pytest.mark.parametrize("layout", ["uniform", "expanded"])
 def test_variable_layout_missing_samples(layout):
     """A selected variable-layout window retains its missing-sample mask."""
-    read = wfdb.read_signals(
+    read = wfdb.read_record(
         "sample-data/multi-segment/s25047/s25047-2704-05-04-10-44",
         kind="digital",
         layout=layout,

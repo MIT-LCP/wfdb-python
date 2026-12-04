@@ -76,6 +76,7 @@ VARIANTS = tuple(
     for layout in ("uniform", "expanded")
 )
 FIXTURE = Path(__file__).parent / "fixtures" / "read_model_v5_17.json"
+V5_18_FIXTURE = Path(__file__).parent / "fixtures" / "read_record_v5_18.json"
 FORMAT8_CONVERSION = {
     "uniform": [
         {
@@ -225,7 +226,7 @@ def snapshot(case, kind, layout):
     output = io.StringIO()
     with contextlib.redirect_stdout(output):
         try:
-            read = wfdb.read_signals(path, kind=kind, layout=layout, **options)
+            read = wfdb.read_record(path, kind=kind, layout=layout, **options)
         except Exception as error:
             result = {
                 "error_type": type(error).__name__,
@@ -297,4 +298,18 @@ def test_read_matches_v5_17_snapshot(case, kind, layout):
         assert expected["error_type"] == "Exception"
         assert snapshot(case, kind, layout) == MISMATCHED_DIGITAL_ERROR
         return
+    assert snapshot(case, kind, layout) == expected
+
+
+@pytest.mark.parametrize(("case", "kind", "layout"), VARIANTS)
+def test_read_record_matches_v5_18_read_signals(case, kind, layout):
+    """The 6.0 reader retains 5.18.0 values, masks, and metadata."""
+    expected = json.loads(V5_18_FIXTURE.read_text())[f"{case}:{kind}:{layout}"]
+    if case == "single_format_24":
+        # #923 preserves the second # in this header's comment. The release
+        # snapshot predates that intended change to metadata and provenance.
+        metadata_hash, legacy_hash = FORMAT24_COMMENT_HASHES[kind, layout]
+        expected["metadata"]["all_fields_sha256"] = metadata_hash
+        expected["provenance"]["all_fields_sha256"] = FORMAT24_SOURCE_HASH
+        expected["legacy_fields_sha256"] = legacy_hash
     assert snapshot(case, kind, layout) == expected

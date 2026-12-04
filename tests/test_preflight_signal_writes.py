@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 import wfdb
+from tests._legacy_reader import read_mutable_record
 from wfdb.io import _signal
 
 
@@ -20,7 +21,7 @@ def test_out_of_range_sample_leaves_no_files(tmp_path, writer, kind, layout, arc
     value = 5000 if kind == "digital" else 1e6
 
     if writer == "record":
-        record = wfdb.read_record(source, kind=kind, layout=layout, stop=5)
+        record = read_mutable_record(source, kind=kind, layout=layout, stop=5)
         values = getattr(
             record,
             ("e_" if layout == "expanded" else "")
@@ -34,7 +35,7 @@ def test_out_of_range_sample_leaves_no_files(tmp_path, writer, kind, layout, arc
         def write():
             wfdb.write_record(destination, record)
     else:
-        read = wfdb.read_signals(source, kind=kind, layout=layout, stop=5)
+        read = wfdb.read_record(source, kind=kind, layout=layout, stop=5)
         values = read.signals.values
         if layout == "expanded":
             values[0][0] = value
@@ -71,7 +72,7 @@ def test_out_of_range_sample_leaves_no_files(tmp_path, writer, kind, layout, arc
 def test_physical_marker_collision_leaves_no_files(tmp_path, writer):
     """A real physical sample cannot encode as format 212's missing marker."""
     source = "sample-data/100"
-    record = wfdb.read_record(source, kind="physical", layout="uniform", stop=5)
+    record = read_mutable_record(source, kind="physical", layout="uniform", stop=5)
     record.p_signal[0, 0] = (-2048 - record.baseline[0]) / record.adc_gain[0]
     destination = tmp_path / "bad"
     if writer == "record":
@@ -80,7 +81,7 @@ def test_physical_marker_collision_leaves_no_files(tmp_path, writer):
             wfdb.write_record(destination, record)
 
     elif writer == "read":
-        read = wfdb.read_signals(source, kind="physical", layout="uniform", stop=5)
+        read = wfdb.read_record(source, kind="physical", layout="uniform", stop=5)
         read.signals.values[0, 0] = record.p_signal[0, 0]
 
         def write():
@@ -108,13 +109,13 @@ def test_physical_marker_collision_leaves_no_files(tmp_path, writer):
 
 def test_record_digital_missing_marker_is_still_writable(tmp_path):
     """A digital Record uses the reserved value to represent a missing sample."""
-    record = wfdb.read_record(
+    record = read_mutable_record(
         "sample-data/100", kind="digital", layout="uniform", stop=5
     )
     record.d_signal[0, 0] = -2048
     destination = tmp_path / "missing"
     wfdb.write_record(destination, record)
-    result = wfdb.read_record(destination, kind="physical", layout="uniform")
+    result = read_mutable_record(destination, kind="physical", layout="uniform")
     assert np.isnan(result.p_signal[0, 0])
 
 
@@ -131,7 +132,7 @@ def test_physical_preflight_uses_rounded_sample_bounds(tmp_path):
     )
     good = tmp_path / "good"
     wfdb.write_signals(good, np.array([[2047.49], [-2047.49]]), **options)
-    result = wfdb.read_record(good, kind="digital", layout="uniform")
+    result = read_mutable_record(good, kind="digital", layout="uniform")
     np.testing.assert_array_equal(result.d_signal[:, 0], [2047, -2047])
 
     for index, value in enumerate((2047.5, -2047.5)):
@@ -154,14 +155,14 @@ def test_bad_physical_value_raises_without_numpy_warning(tmp_path, writer, value
     destination = tmp_path / "bad"
     source = "sample-data/100"
     if writer == "record":
-        record = wfdb.read_record(source, kind="physical", layout="uniform", stop=5)
+        record = read_mutable_record(source, kind="physical", layout="uniform", stop=5)
         record.p_signal[0, 0] = value
 
         def write():
             wfdb.write_record(destination, record)
 
     elif writer == "read":
-        read = wfdb.read_signals(source, kind="physical", layout="uniform", stop=5)
+        read = wfdb.read_record(source, kind="physical", layout="uniform", stop=5)
         read.signals.values[0, 0] = value
 
         def write():

@@ -15,8 +15,8 @@ from wfdb.io import _signal
 def test_window_matches_full_format8_read(start, kind, layout):
     """A window uses all earlier stored differences in its first value."""
     path = "sample-data/binformats"
-    full = wfdb.read_signals(path, kind=kind, layout=layout, channels=[0])
-    window = wfdb.read_signals(
+    full = wfdb.read_record(path, kind=kind, layout=layout, channels=[0])
+    window = wfdb.read_record(
         path,
         kind=kind,
         layout=layout,
@@ -76,8 +76,8 @@ def test_format8_segment_window_matches_full_multi_read(tmp_path, kind, layout):
         "part 1 200 499\npart.dat 8 200/mV 12 0 -2047 -31143 0 sig 0, fmt 8\n"
     )
     (tmp_path / "multi.hea").write_text("multi/2 1 200 998\npart 499\npart 499\n")
-    full = wfdb.read_signals(tmp_path / "multi", kind=kind, layout=layout)
-    window = wfdb.read_signals(
+    full = wfdb.read_record(tmp_path / "multi", kind=kind, layout=layout)
+    window = wfdb.read_record(
         tmp_path / "multi",
         kind=kind,
         layout=layout,
@@ -110,10 +110,10 @@ def test_interleaved_format8_window_with_multiple_samples_per_frame(
         f"interleaved.dat 8{offset} 200/mV 12 0 -50 0 0 B\n"
     )
     monkeypatch.setattr(_signal, "_FORMAT8_PREFIX_CHUNK_BYTES", 7)
-    full = wfdb.read_signals(
+    full = wfdb.read_record(
         tmp_path / "interleaved", kind="digital", layout=layout, stop=8
     )
-    window = wfdb.read_signals(
+    window = wfdb.read_record(
         tmp_path / "interleaved",
         kind="digital",
         layout=layout,

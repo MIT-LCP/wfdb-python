@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 
 import wfdb
+from tests._legacy_reader import read_mutable_record
 from wfdb.io import record as record_module
 from wfdb.io import signal_values
 from wfdb.io.archive import create_archive
@@ -16,7 +17,7 @@ from wfdb.io.archive import create_archive
 def _record_view(path, kind, layout, options):
     """Build a compatibility view for the legacy Record projection test."""
     expanded = layout == "expanded"
-    record = wfdb.read_record(
+    record = read_mutable_record(
         path,
         kind=kind,
         layout=layout,
@@ -54,7 +55,7 @@ def test_direct_multi_read_creates_no_record(monkeypatch):
         raise AssertionError("Record adapter created during read")
 
     monkeypatch.setattr(record_module, "_record_from_header_fields", fail)
-    read = wfdb.read_signals(
+    read = wfdb.read_record(
         "sample-data/multi-segment/fixed1/v102s",
         kind="digital",
         layout="uniform",
@@ -66,7 +67,7 @@ def test_direct_multi_read_creates_no_record(monkeypatch):
 
 def test_multi_read_copy_and_pickle_preserve_provenance():
     """Copies keep decoded values and the selected source description."""
-    read = wfdb.read_signals(
+    read = wfdb.read_record(
         "sample-data/multi-segment/fixed1/v102s",
         kind="digital",
         layout="uniform",
@@ -96,8 +97,8 @@ def test_multi_segment_archive_uses_direct_reader(tmp_path):
     archive = tmp_path / "v102s.wfdb"
     create_archive(files, archive)
     options = {"kind": "digital", "layout": "uniform", "stop": 8}
-    expected = wfdb.read_signals(f"{root}/v102s", **options)
-    actual = wfdb.read_signals(archive, **options)
+    expected = wfdb.read_record(f"{root}/v102s", **options)
+    actual = wfdb.read_record(archive, **options)
     _assert_same_values(actual, expected)
     assert actual.metadata == expected.metadata
 
@@ -115,9 +116,7 @@ def test_skewed_segment_matches_record_path(tmp_path, alignment, layout):
     )
     options = {"stop": 8, "signal_alignment": alignment}
     old = _record_view(tmp_path / "multi", "digital", layout, options)
-    new = wfdb.read_signals(
-        tmp_path / "multi", kind="digital", layout=layout, **options
-    )
+    new = wfdb.read_record(tmp_path / "multi", kind="digital", layout=layout, **options)
     _assert_same_values(new, old)
     assert new.source_selection == old.source_selection
 
@@ -146,7 +145,7 @@ def _fixed_record_with_gap(tmp_path, gap_first):
 def test_fixed_layout_gap_across_and_inside(tmp_path, gap_first, layout):
     """A fixed-layout gap stays missing with or without loaded data nearby."""
     path = _fixed_record_with_gap(tmp_path, gap_first)
-    digital = wfdb.read_signals(path, kind="digital", layout=layout)
+    digital = wfdb.read_record(path, kind="digital", layout=layout)
     values = (
         digital.signals.values if layout == "uniform" else digital.signals.values[0]
     )
@@ -160,7 +159,7 @@ def test_fixed_layout_gap_across_and_inside(tmp_path, gap_first, layout):
         physical.signals.values if layout == "uniform" else physical.signals.values[0]
     )
     np.testing.assert_array_equal(np.isnan(physical_values).ravel(), expected_mask)
-    direct_physical = wfdb.read_signals(path, kind="physical", layout=layout)
+    direct_physical = wfdb.read_record(path, kind="physical", layout=layout)
     direct_values = (
         direct_physical.signals.values
         if layout == "uniform"
@@ -176,7 +175,7 @@ def test_fixed_layout_gap_across_and_inside(tmp_path, gap_first, layout):
 
     destination = tmp_path / "copy"
     digital.write(destination)
-    restored = wfdb.read_signals(destination, kind="digital", layout=layout)
+    restored = wfdb.read_record(destination, kind="digital", layout=layout)
     restored_values = (
         restored.signals.values if layout == "uniform" else restored.signals.values[0]
     )
@@ -186,7 +185,7 @@ def test_fixed_layout_gap_across_and_inside(tmp_path, gap_first, layout):
     np.testing.assert_array_equal(restored_values.compressed(), values.compressed())
 
     gap_start = 0 if gap_first else 4
-    inside = wfdb.read_signals(
+    inside = wfdb.read_record(
         path, kind="digital", layout=layout, start=gap_start + 1, stop=gap_start + 3
     )
     inside_values = (
@@ -200,7 +199,7 @@ def test_fixed_layout_all_gap_has_clear_error(tmp_path):
     """A fixed-layout master with no signal header cannot define channels."""
     (tmp_path / "empty.hea").write_text("empty/2 1 125 8\n~ 4\n~ 4\n")
     with pytest.raises(ValueError, match="no signal-bearing segment"):
-        wfdb.read_signals(tmp_path / "empty", kind="digital", layout="uniform")
+        wfdb.read_record(tmp_path / "empty", kind="digital", layout="uniform")
 
 
 @pytest.mark.parametrize("kind", ["physical", "digital"])
@@ -209,7 +208,7 @@ def test_empty_selection_has_clear_error(capsys, kind, layout):
     """A selection with no present channels fails without printing."""
     path = "sample-data/multi-segment/p000878/p000878-2137-10-26-16-57"
     with pytest.raises(ValueError, match="No selected channels are present"):
-        wfdb.read_signals(
+        wfdb.read_record(
             path,
             kind=kind,
             layout=layout,
@@ -228,7 +227,7 @@ def test_mismatched_digital_calibration_names_channel_and_field(layout):
         match=r"channel 'MCL1' has different adc_gain across segments "
         r"\(26\.0 and 66\.0\)",
     ):
-        wfdb.read_signals(
+        wfdb.read_record(
             path,
             kind="digital",
             layout=layout,

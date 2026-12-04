@@ -87,7 +87,7 @@ def test_fixed_boundary_matches_combined_read(kind, layout):
         "channels": [3, 0],
     }
     read = wfdb.read_segments(FIXED, **options)
-    combined = wfdb.read_signals(FIXED, **options)
+    combined = wfdb.read_record(FIXED, **options)
     assert isinstance(read, wfdb.SegmentedRecordData)
     assert read.layout == "fixed"
     assert read.source_header.record_name == "v102s"
@@ -127,7 +127,7 @@ def test_variable_layout_gap_and_absent_channel_match_combined(kind, layout):
         "channel_names": ["ABP", "II"],
     }
     read = wfdb.read_segments(VARIABLE, **options)
-    combined = wfdb.read_signals(VARIABLE, **options)
+    combined = wfdb.read_record(VARIABLE, **options)
     assert read.layout == "variable"
     assert read.channel_header.record_name == "3234460_layout"
     assert read.channel_header.n_frames == 0
@@ -209,7 +209,7 @@ def test_segment_can_be_written_on_its_own(tmp_path):
     part = read.segments[0].data
     destination = tmp_path / "part"
     part.write(destination)
-    restored = wfdb.read_signals(destination, kind="digital", layout="uniform")
+    restored = wfdb.read_record(destination, kind="digital", layout="uniform")
     np.testing.assert_array_equal(restored.signals.values, part.signals.values)
 
 
@@ -236,7 +236,7 @@ def test_raw_alignment_is_applied_to_each_segment(tmp_path, layout):
         .segments[0]
         .data
     )
-    direct = wfdb.read_signals(
+    direct = wfdb.read_record(
         tmp_path / "test01_00s_skew", signal_alignment="raw", **options
     )
     arrays = raw.signals.values if layout == "expanded" else (raw.signals.values,)
@@ -265,7 +265,7 @@ def test_mismatched_calibration_does_not_block_uncombined_digital_read(layout):
         "stop": 2225810,
     }
     with pytest.raises(ValueError, match="different adc_gain"):
-        wfdb.read_signals(path, **options)
+        wfdb.read_record(path, **options)
     read = wfdb.read_segments(path, **options)
     assert len(read.segments) == 2
     assert all(part.data is not None for part in read.segments)

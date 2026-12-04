@@ -1,22 +1,37 @@
 .. _migration:
 
-Migrating from the legacy API
-=============================
+Migrating to WFDB-Python 6.0
+============================
 
 WFDB-Python now has readable names for its functions, arguments and
 attributes, alongside the names inherited from the WFDB C tools. This page
 maps the older names to the newer ones and lists the differences that matter
 when switching.
 
-The newer function signatures are still being refined before the next major
-release. Incompatible changes to recently added names will be called out in
-release notes. Legacy names remain available while their replacements are
-completed.
+The 6.0 release changes the recently introduced selected-record API:
 
-``read_signals`` now returns ``RecordData``. The former ``SignalRead`` name is
-a deprecated alias for the same class. Accessing it through ``wfdb`` or
-``wfdb.io`` warns; reading a record does not. These two public aliases will be
-removed in 6.0. The internal class path remains so older pickles keep loading.
+.. list-table::
+   :header-rows: 1
+
+   * - 5.18.0
+     - 6.0
+   * - ``read_signals(path, layout=...)`` returns ``RecordData``.
+     - ``read_record(path, layout=...)`` returns ``RecordData``.
+   * - ``read_record(path, layout=...)`` returns a mutable ``Record`` or
+       ``MultiRecord``.
+     - Use ``rdrecord`` for a mutable ``Record`` or ``MultiRecord``.
+   * - ``read_record(..., combine_segments=False)`` returns a ``MultiRecord``.
+     - Use ``read_segments`` for a ``SegmentedRecordData`` with uncombined
+       segments, or ``rdrecord(..., m2s=False)`` for a mutable ``MultiRecord``.
+   * - ``wfdb.SignalRead`` and ``wfdb.io.SignalRead`` are deprecated aliases.
+     - Use ``RecordData``. The private ``wfdb.io.signal_values.SignalRead``
+       alias remains so older pickles can load.
+
+``read_signals`` is removed without a 5.x warning because its replacement
+only starts returning ``RecordData`` in 6.0. The legacy API remains available,
+including ``rdrecord``, ``rdsamp``, ``rdheader``, ``wrsamp``, ``Record`` and
+``MultiRecord``. Existing deprecation warnings stay; there is no planned
+removal date for these legacy names.
 
 The older names keep working, so you can switch one call at a time. Calling a
 legacy function, such as ``rdrecord`` or ``Record.wrsamp``, emits a
@@ -76,8 +91,8 @@ The newer functions take one path or URI as their first argument, use
 ``start`` and an exclusive ``stop`` for sample ranges, and accept their other
 options as keywords.
 
-``read_signals(kind="digital")`` now returns NumPy masked arrays. Existing
-code that compares digital values with a
+``read_record(kind="digital")`` returns a ``RecordData`` whose
+``signals.values`` are NumPy masked arrays. Existing code that compares them with a
 format-specific missing marker should use
 ``np.ma.getmaskarray(read.signals.values)`` instead. An expanded read has one
 masked array per channel. ``np.asarray`` and ``.data`` discard the mask, so
@@ -101,7 +116,7 @@ edit, smoothing, or skew alignment.
 
 For example::
 
-    data = wfdb.read_signals("100", kind="physical", layout="uniform")
+    data = wfdb.read_record("100", kind="physical", layout="uniform")
     data = data.select(start=100, stop=1100)
     data = data.with_channels(names=["Lead II", "Lead V5"])
     wfdb.write_record("output/copy", data)
@@ -109,9 +124,8 @@ For example::
 ``read_segments`` returns a ``SegmentedRecordData`` when the original segment
 boundaries matter. Its entries retain their order and frame positions;
 ``~`` gaps have no data, and real segments contain ``RecordData`` values.
-The segments are loaded eagerly. In 5.x, ``read_record`` still returns the
-mutable ``Record`` or ``MultiRecord``; its 6.0 return-type change has not
-landed in this release.
+The segments are loaded eagerly. ``read_record`` always returns one combined
+``RecordData``; use ``read_segments`` to retain source boundaries.
 
 ``shift_time`` leaves the source header, comments, annotations, and counter
 fields unchanged. Check those separately when preparing de-identified data.
@@ -155,9 +169,10 @@ Functions
      - Notes
    * - ``rdrecord``
      - ``read_record``
-     - Returns the same mutable ``Record`` or ``MultiRecord``.
+     - Returns ``RecordData`` with fixed metadata and editable signal values.
+       Use ``rdrecord`` when the mutable ``Record`` is needed.
    * - ``rdsamp``
-     - ``read_signals``
+     - ``read_record``
      - Returns a ``RecordData`` with ``signals`` and ``metadata`` rather than
        an ``(array, fields)`` pair. ``layout`` is required.
    * - ``rdheader``
@@ -238,14 +253,12 @@ Reading arguments
      -
    * - ``smooth_frames=True`` or ``False``
      - ``layout="uniform"`` or ``"expanded"``
-     - ``read_signals`` and ``read_record`` both require ``layout``.
+     - ``read_record`` requires ``layout``.
    * - ``m2s``
-     - ``combine_segments``
-     - ``read_signals`` always combines segments. ``read_segments`` returns a
-       ``SegmentedRecordData`` with each source segment preserved. In 5.x,
-       ``read_record(..., combine_segments=False)`` still returns a
-       ``MultiRecord``; 6.0 will remove that option in favor of
-       ``read_segments``. ``rdrecord`` keeps its ``MultiRecord`` path.
+     - ``read_segments``
+     - ``read_record`` always combines segments. ``read_segments`` returns a
+       ``SegmentedRecordData`` with each source segment preserved.
+       ``rdrecord(..., m2s=False)`` still returns a mutable ``MultiRecord``.
    * - ``return_res``
      - ``resolution``
      - Selects the numeric width in bits.
@@ -262,8 +275,8 @@ Reading arguments
      - A ``physionet://`` or HTTP URL in ``path``
      - See `Remote sources`_.
 
-``ignore_skew=True`` becomes ``signal_alignment="raw"`` on ``read_record``,
-``read_signals``, and ``iter_dataframes``. Their default is ``"aligned"``.
+``ignore_skew=True`` becomes ``signal_alignment="raw"`` on ``read_record``
+and ``iter_dataframes``. Their default is ``"aligned"``.
 The legacy ``rdrecord`` keeps ``ignore_skew``. ``channels``,
 ``channel_names`` and ``force_channels`` keep their names.
 
@@ -273,7 +286,7 @@ The legacy ``rdrecord`` keeps ``ignore_skew``. ``channels``,
 ``return_res`` with ``resolution``, and ``pn_dir`` with a complete
 ``physionet://`` URI in ``path``. It always returns uniform DataFrames,
 averaging channels with multiple samples per frame; there is no ``layout``
-argument. Use ``read_signals`` with ``layout="expanded"`` when every channel
+argument. Use ``read_record`` with ``layout="expanded"`` when every channel
 sample is needed.
 
 
@@ -392,11 +405,11 @@ Put the source in the path instead:
    * - ``rdrecord("100", pn_dir="mitdb/1.0.0")``
      - ``read_record("physionet://mitdb/1.0.0/100", layout="uniform")``
    * - ``rdrecord("100", pn_dir="mitdb")``
-     - ``read_record("physionet://mitdb/latest/100", layout="uniform")``; pin a version for
-       reproducible results
+     - ``read_record("physionet://mitdb/latest/100", layout="uniform")``;
+       pin a version for reproducible results
    * - ``set_db_index_url(url)`` with ``pn_dir``
      - A complete HTTP URL, such as
-       ``read_record("https://mirror.example.org/files/mitdb/1.0.0/100", layout="uniform")``
+       ``read_record("https://mirror.example.org/mitdb/100", layout="uniform")``
 
 See :ref:`reading-from-physionet` and :ref:`reading-from-custom-http-server`.
 Cloud storage URIs such as ``s3://`` and local ``.wfdb`` archives work the
@@ -410,12 +423,12 @@ Behaviour differences
 The newer functions are stricter in a few places, so that mistakes fail
 clearly instead of producing surprising results:
 
-- ``read_record`` and ``read_signals`` raise ``ValueError`` for channel names
+- ``read_record`` raises ``ValueError`` for channel names
   that are not in the record, listing the available names. Pass
   ``missing_channels="ignore"`` to skip them, as ``rdrecord`` does. Duplicate
   channels, an empty selection, or a single name passed as a string also
   raise errors.
-- ``read_signals`` returns the same container type whatever the number of
+- ``read_record`` returns the same container type whatever the number of
   channels: a 2D array for ``layout="uniform"``, and a tuple of 1D arrays for
   ``layout="expanded"``. For one channel, use ``values[:, 0]`` or
   ``values[0]``.

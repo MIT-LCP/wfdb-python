@@ -15,11 +15,11 @@ SAMPLE = "sample-data/100"
 
 def legacy_calls(tmp_path):
     """Each legacy name, the name it points to, and a call that uses it."""
-    record = wfdb.read_record(SAMPLE, layout="uniform", stop=10)
+    record = wfdb.rdrecord(SAMPLE, sampto=10)
     annotation = wfdb.read_annotations(SAMPLE + ".atr", stop=2000)
     return [
         ("rdrecord", "read_record", lambda: wfdb.rdrecord(SAMPLE, sampto=10)),
-        ("rdsamp", "read_signals", lambda: wfdb.rdsamp(SAMPLE, sampto=10)),
+        ("rdsamp", "read_record", lambda: wfdb.rdsamp(SAMPLE, sampto=10)),
         ("rdann", "read_annotations", lambda: wfdb.rdann(SAMPLE, "atr", sampto=10)),
         ("Record.wrsamp", "Record.write", lambda: record.wrsamp(write_dir=tmp_path)),
         (
@@ -65,10 +65,11 @@ def test_download_names_are_deprecated(name, call):
 
 def test_newer_api_and_internal_legacy_calls_do_not_warn(tmp_path):
     """The package's own use of legacy implementations stays silent."""
+    multi = wfdb.rdrecord("sample-data/multi-segment/041s/041s", sampto=10, m2s=False)
     with warnings.catch_warnings():
         warnings.simplefilter("error", DeprecationWarning)
         record = wfdb.read_record(SAMPLE, layout="uniform", stop=10)
-        wfdb.read_signals(SAMPLE, layout="uniform", stop=10)
+        wfdb.read_record(SAMPLE, layout="uniform", stop=10)
         wfdb.read_header(SAMPLE)
         annotation = wfdb.read_annotations(SAMPLE + ".atr", stop=2000)
         wfdb.write_record(tmp_path / "record", record)
@@ -80,12 +81,7 @@ def test_newer_api_and_internal_legacy_calls_do_not_warn(tmp_path):
         processing.ann2rr(SAMPLE, "atr")
         processing.bxb_record(SAMPLE, "atr", "qrs")
         processing.compare_annotations(np.array([10, 20]), np.array([11, 19]), 2)
-        wfdb.read_record(
-            "sample-data/multi-segment/041s/041s",
-            layout="uniform",
-            stop=10,
-            combine_segments=False,
-        ).wrsamp(write_dir=tmp_path)
+        multi.wrsamp(write_dir=tmp_path)
 
 
 def test_names_without_a_complete_replacement_do_not_warn(tmp_path):
@@ -101,7 +97,7 @@ def test_names_without_a_complete_replacement_do_not_warn(tmp_path):
             fs=360,
             units=["mV"],
             sig_name=["MLII"],
-            p_signal=record.p_signal[:, :1],
+            p_signal=record.signals.values[:, :1],
             fmt=["16"],
             write_dir=str(tmp_path),
         )

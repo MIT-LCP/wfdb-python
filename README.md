@@ -34,12 +34,14 @@ import wfdb
 record = wfdb.read_record("physionet://mitdb/1.0.0/100", layout="uniform", stop=3600)
 annotation = wfdb.read_annotations("physionet://mitdb/1.0.0/100.atr", stop=3600)
 
-print(record.fs)  # Sampling frequency: 360 Hz
-print(record.sig_name)  # ['MLII', 'V5']
-print(record.p_signal.shape)  # (3600, 2): samples x channels
+print(record.metadata.fs)  # Sampling frequency: 360 Hz
+print([channel.name for channel in record.metadata.signals])  # ['MLII', 'V5']
+print(record.signals.values.shape)  # (3600, 2): samples x channels
 print(annotation.sample[:5])  # Sample positions of the first five annotations
 
-wfdb.plot_wfdb(record=record, annotation=annotation, title="Record 100")
+wfdb.plot_wfdb(
+    record=record.to_legacy_record(), annotation=annotation, title="Record 100"
+)
 ```
 
 The `physionet://` URI reads data from PhysioNet. For local files, pass the
@@ -50,8 +52,11 @@ record = wfdb.read_record("path/to/record", layout="uniform")
 annotation = wfdb.read_annotations("path/to/record.atr")
 ```
 
-`record.p_signal` is a NumPy array of signals in physical units. Use
-`kind="digital"` with `read_record` to read digital values in `record.d_signal`.
+`record.signals.values` is a NumPy array of signals in physical units. Use
+`kind="digital"` with `read_record` for digital values, including a mask for
+missing samples. `read_record` returns a `RecordData` with fixed metadata and
+editable signal values. `rdrecord` remains available when you need a mutable
+legacy `Record`.
 Annotations provide sample positions, symbols, and other label information.
 
 ## Write a record
