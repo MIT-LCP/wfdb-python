@@ -1299,8 +1299,9 @@ def _rd_dat_signals(
     # The signal length to read (per channel)
     read_len = sampto - sampfrom
     # Format 8 stores differences, so a window needs their sum before its
-    # first frame. Read the prefix in bounded chunks rather than decoding the
-    # entire record into an intermediate array.
+    # first frame. The WFDB C rdsamp seeks directly and restarts from initval
+    # for a later window; that differs from slicing a full read. We retain the
+    # actual samples by reading the prefix in bounded chunks.
     prefix_sums = (
         _format8_prefix_sums(
             file_name,
