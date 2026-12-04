@@ -107,6 +107,11 @@ segments.write("selected-segments")
 # Equivalent: wfdb.write_segments("selected-segments", segments)
 ```
 
+If the source uses a format that cannot be written, pass a target format such
+as `formats="16"`. You can also pass one format per selected channel in master
+channel order. A fixed-layout selection needs at least one data segment to
+define its channels; a window containing only gaps cannot be written.
+
 Use `write_signals` to create a single-segment record from arrays. In that
 case, supply the sampling frequency, value kind, storage format, channel
 names, and units:
