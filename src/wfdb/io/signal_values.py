@@ -362,6 +362,43 @@ class RecordData:
 
         return replace_record_channel_metadata(self, names, units)
 
+    def with_calibration(
+        self,
+        *,
+        adc_gain: list[float] | tuple[float, ...],
+        baseline: list[int] | tuple[int, ...],
+        mode: Literal["rescale", "reinterpret"],
+    ) -> "RecordData":
+        """Return digital data with a validated per-channel calibration.
+
+        ``mode="rescale"`` changes the integers to preserve their physical
+        values under the new gain and baseline. It requires a known current
+        calibration for every channel. Conversion uses WFDB's existing ADC
+        rounding rule (nearest integer, with ties to even). Values that do not
+        fit their known storage formats are rejected immediately.
+        ``mode="reinterpret"`` keeps the integers and changes the physical
+        values they represent. Both modes copy the arrays and masks, retain
+        source provenance, and leave this object unchanged. Use write options
+        to choose calibration when writing physical data.
+
+        Parameters
+        ----------
+        adc_gain : sequence of float
+            One positive finite gain per loaded channel.
+        baseline : sequence of int
+            One signed 32-bit baseline per loaded channel.
+        mode : {"rescale", "reinterpret"}
+            Whether to preserve physical values or digital integers.
+
+        Returns
+        -------
+        RecordData
+            An independent result with the requested calibration.
+        """
+        from wfdb.io._record_data_edits import replace_record_calibration
+
+        return replace_record_calibration(self, adc_gain, baseline, mode)
+
     def with_comments(self, comments: list[str] | tuple[str, ...]) -> "RecordData":
         """Return a copy with replacement record comments.
 

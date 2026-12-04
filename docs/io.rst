@@ -575,7 +575,8 @@ files that either reader accepts.
 .. autoclass:: wfdb.io.RecordData
     :no-index:
     :members: to_physical, to_digital, to_legacy_record, select,
-              with_values, with_channels, with_comments, shift_time, write
+              with_values, with_channels, with_calibration, with_comments,
+              shift_time, write
 
 .. autoclass:: wfdb.io.UniformSignals
     :no-index:
@@ -627,6 +628,19 @@ return independent arrays. They update the selected view and leave
 Changing a unit label does not rescale the samples or change gain and
 baseline; use it to correct a mislabeled header, not to convert units.
 
+For digital values, ``RecordData.with_calibration(adc_gain=..., baseline=...,
+mode=...)`` changes the per-channel calibration. Both sequences must have one
+value per loaded channel. Gains must be positive and finite, and baselines
+must be signed 32-bit integers. ``mode="reinterpret"`` keeps the integers and
+changes the physical values they represent. ``mode="rescale"`` changes the
+integers to preserve the physical values as closely as the new calibration
+allows. Rescaling requires a known current gain and baseline for each channel.
+It uses the existing ADC rule: round to the nearest integer, with exact ties
+going to the even integer. Values that hit a known format's missing marker or
+exceed its valid range fail at the edit. Both modes copy the arrays and masks,
+and leave the source header unchanged. For physical values, calibration is a
+choice made when writing rather than an edit to the loaded values.
+
 ``RecordData.shift_time(timedelta(...))`` changes the selected start date and
 time without changing samples. A time-only value wraps within the day, so
 whole-day shifts have no visible effect without a date. A date-only value
@@ -645,6 +659,11 @@ do not share the result's source provenance if it is sensitive.
     edited = selected.with_values(selected.signals.values * 2)
     labeled = edited.with_channels(names=["ECG lead V5", "ECG lead II"])
     labeled = labeled.with_comments(["Reviewed for release"])
+
+    digital = wfdb.read_signals("sample-data/100", kind="digital", layout="uniform")
+    corrected = digital.with_calibration(
+        adc_gain=[200.0, 200.0], baseline=[1024, 1024], mode="reinterpret"
+    )
 
 Writing a selected signal view
 ------------------------------
