@@ -375,7 +375,8 @@ class RecordData:
         values under the new gain and baseline. It requires a known current
         calibration for every channel. Conversion uses WFDB's existing ADC
         rounding rule (nearest integer, with ties to even). Values that do not
-        fit their known storage formats are rejected immediately.
+        fit their known storage formats or the loaded integer dtype are
+        rejected immediately; the dtype is never silently widened.
         ``mode="reinterpret"`` keeps the integers and changes the physical
         values they represent. Both modes copy the arrays and masks, retain
         source provenance, and leave this object unchanged. Use write options

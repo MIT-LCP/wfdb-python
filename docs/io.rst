@@ -637,9 +637,10 @@ integers to preserve the physical values as closely as the new calibration
 allows. Rescaling requires a known current gain and baseline for each channel.
 It uses the existing ADC rule: round to the nearest integer, with exact ties
 going to the even integer. Values that hit a known format's missing marker or
-exceed its valid range fail at the edit. Both modes copy the arrays and masks,
-and leave the source header unchanged. For physical values, calibration is a
-choice made when writing rather than an edit to the loaded values.
+exceed its valid range fail at the edit. Rescaling also preserves the loaded
+integer dtype and rejects values that would require widening it. Both modes
+copy the arrays and masks, and leave the source header unchanged. For physical
+values, choose calibration when writing rather than editing the loaded values.
 
 ``RecordData.shift_time(timedelta(...))`` changes the selected start date and
 time without changing samples. A time-only value wraps within the day, so

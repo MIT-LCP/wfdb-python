@@ -450,8 +450,24 @@ def replace_record_calibration(read, adc_gain, baseline, mode):
                 raise ValueError(f"rescaled channel {index} exceeds integer range")
             converted[valid] = rounded.astype(np.int64)
         output.append(np.ma.array(converted, mask=mask, copy=False))
-    arrays = tuple(output) if expanded else np.ma.column_stack(output)
     _validate_digital_ranges(read, output)
+    casted = []
+    for index, (source, converted) in enumerate(zip(channels, output, strict=True)):
+        bounds = np.iinfo(source.dtype)
+        valid = np.ma.getdata(converted)[~np.ma.getmaskarray(converted)]
+        if valid.size and (np.min(valid) < bounds.min or np.max(valid) > bounds.max):
+            raise ValueError(
+                f"rescaled channel {index} exceeds loaded {source.dtype} "
+                "resolution; reread with a higher resolution"
+            )
+        casted.append(
+            np.ma.array(
+                np.ma.getdata(converted).astype(source.dtype),
+                mask=np.ma.getmaskarray(converted),
+                copy=False,
+            )
+        )
+    arrays = tuple(casted) if expanded else np.ma.column_stack(casted)
     return _replace_record_metadata(
         read, calibration=calibration, replacement_values=arrays
     )

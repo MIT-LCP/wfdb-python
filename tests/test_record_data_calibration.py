@@ -83,6 +83,41 @@ def test_rescale_preserves_physical_values_up_to_adc_rounding(tmp_path):
     )
 
 
+@pytest.mark.parametrize("layout", ["uniform", "expanded"])
+def test_rescale_preserves_loaded_integer_resolution(tmp_path, layout):
+    """A requested int16 read remains int16 after a valid calibration edit."""
+    _digital_read(tmp_path)
+    read = wfdb.read_signals(
+        tmp_path / "source", kind="digital", layout=layout, resolution=16
+    )
+    gains = [signal.adc_gain for signal in read.metadata.signals]
+    baselines = [signal.baseline + 1 for signal in read.metadata.signals]
+    edited = read.with_calibration(adc_gain=gains, baseline=baselines, mode="rescale")
+    arrays = edited.signals.values if layout == "expanded" else (edited.signals.values,)
+    assert all(array.dtype == np.dtype("int16") for array in arrays)
+
+
+def test_rescale_rejects_samples_outside_loaded_resolution(tmp_path):
+    """A value fitting format 24 cannot silently widen an int16 read."""
+    path = tmp_path / "wide_format"
+    wfdb.write_signals(
+        path,
+        np.array([[0], [1000]], dtype=np.int16),
+        fs=125,
+        kind="digital",
+        formats="24",
+        channel_names=["I"],
+        units=["mV"],
+        adc_gain=[1],
+        baseline=[0],
+        missing="none",
+    )
+    read = wfdb.read_signals(path, kind="digital", layout="uniform", resolution=32)
+    read = read.with_values(np.array([[0], [1000]], dtype=np.int16), missing="none")
+    with pytest.raises(ValueError, match="loaded int16 resolution"):
+        read.with_calibration(adc_gain=[100], baseline=[0], mode="rescale")
+
+
 def test_expanded_rescale_keeps_lengths_and_source_provenance():
     """Each expanded channel retains its own sample count."""
     original = wfdb.read_signals(
