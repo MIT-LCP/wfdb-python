@@ -3799,6 +3799,8 @@ def read_signals(
         Numeric resolution, as for ``rdrecord``. Physical values cannot use 8.
     force_channels : bool, optional
         Retain requested channels in variable-layout multi-segment records.
+        When false, a selection with no channels in the requested range
+        raises ``ValueError``.
     channel_names : sequence of str or 1D ndarray, optional
         Channel names to read. Cannot be combined with ``channels``.
     missing_channels : {"error", "ignore"}, optional

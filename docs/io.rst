@@ -384,13 +384,15 @@ segment header already loaded by the read. ``source_selection.start`` and
 requested indices in ``source_signal_header.signals``, in requested order.
 A variable-layout read
 with ``force_channels=False`` may omit some requested channels from the
-returned view. For a multi-segment read, frame offsets refer to the main
+returned view. If none remain, ``read_signals`` raises ``ValueError``. For a
+multi-segment read, frame offsets refer to the main
 source header. A segment within a preserved ``MultiRecord`` has its own source
 views when loaded.
 
-These views are ``None`` for records built in memory, returned by ``rdheader``,
-or restored from pickle. Copies retain them. They describe the read operation
-and do not change when mutable ``Record`` fields are edited.
+For ``Record`` and ``MultiRecord``, these views are ``None`` when built in
+memory, returned by ``rdheader``, or restored from pickle. A pickled
+``SignalRead`` retains its source views. Copies retain them. They describe the
+read operation and do not change when mutable ``Record`` fields are edited.
 ``Record.metadata`` describes the current logical view instead. For combined
 multi-segment data, ``source_segments`` uses returned-frame offsets, while
 ``source_selection`` uses source-frame offsets.

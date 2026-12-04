@@ -142,11 +142,6 @@ def read_multi_segment(
         }
         channels = [channel for channel in channels if available[channel] in present]
         wanted_names = [available[channel] for channel in channels]
-        if not channels:
-            print(
-                "No signals of the desired channels are contained in the "
-                "specified sample range."
-            )
     if not variable:
         first_loaded = next(
             (model for _, _, model in selected if model is not None), None
@@ -154,8 +149,10 @@ def read_multi_segment(
         signal_header = (
             reference_header if first_loaded is None else first_loaded.source_header
         )
-    if not channels and layout == "expanded":
-        raise IndexError("list index out of range")
+    if not channels:
+        raise ValueError(
+            "No selected channels are present in the requested sample range"
+        )
 
     reference, unset_signal_fields = _reference_signals(
         selected,
@@ -318,8 +315,6 @@ def _reference_signals(
     selected, signal_header, channels, wanted_names, variable, kind, record_name
 ):
     """Choose flattened channel declarations from the loaded segments."""
-    if not channels:
-        return (), ()
     if not variable:
         first = next((model for _, _, model in selected if model is not None), None)
         signals = (
@@ -352,9 +347,11 @@ def _reference_signals(
                         values[name] = item
                     elif values[name] != item:
                         if kind == "digital":
-                            raise Exception(
-                                "This variable layout multi-segment record cannot "
-                                "be converted to single segment, in digital format."
+                            raise ValueError(
+                                f"Cannot combine {record_name} as digital values: "
+                                f"channel {wanted_names[channel]!r} has different "
+                                f"{name} across segments ({values[name]!r} and "
+                                f"{item!r})"
                             )
                         mismatched.add(name)
                 if entry.samps_per_frame != signal.samps_per_frame:

@@ -63,8 +63,6 @@ class _ReadModel:
                 "block_size",
             ):
                 values = getattr(record, name)
-                if self.kind == "digital" and name in ("init_value", "checksum"):
-                    continue
                 if values is not None and all(value is None for value in values):
                     setattr(record, name, None)
         field = ("e_" if self.expanded else "") + (
