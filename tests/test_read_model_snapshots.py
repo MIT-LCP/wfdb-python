@@ -76,6 +76,32 @@ VARIANTS = tuple(
     for layout in ("uniform", "expanded")
 )
 FIXTURE = Path(__file__).parent / "fixtures" / "read_model_v5_17.json"
+FORMAT8_CONVERSION = {
+    "uniform": [
+        {
+            "dtype": "int64",
+            "shape": [8, 1],
+            "values_sha256": (
+                "8f1aa32f34cd3ef3691134ee7ed3e8e20f2df69878158068f3250aadffc5a812"
+            ),
+            "mask_sha256": (
+                "cfcb69713fbcb862e9607600587f5aac68bb1dc08513d8b4dd7e41241d6bd8bf"
+            ),
+        }
+    ],
+    "expanded": [
+        {
+            "dtype": "int64",
+            "shape": [8],
+            "values_sha256": (
+                "0b88fe727df6606696b8ad899d6507b68563500cb0459fd1488f2a6c0e8335e3"
+            ),
+            "mask_sha256": (
+                "7fe209e574482ef4592b6473712609057c29dc3e5abea3d89698865e32580b92"
+            ),
+        }
+    ],
+}
 
 
 def _plain(value):
@@ -211,4 +237,9 @@ def snapshot(case, kind, layout):
 def test_read_matches_v5_17_snapshot(case, kind, layout):
     """Selected values, masks, metadata and provenance match the release."""
     expected = json.loads(FIXTURE.read_text())[f"{case}:{kind}:{layout}"]
+    if case == "single_format_8" and kind == "physical":
+        # v5.17.0 raised TypeError even without missing samples. The format 8
+        # conversion fix intentionally returns these exact digital values.
+        assert expected["conversion"]["error_type"] == "TypeError"
+        expected["conversion"] = FORMAT8_CONVERSION[layout]
     assert snapshot(case, kind, layout) == expected

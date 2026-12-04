@@ -181,11 +181,28 @@ def _digital_feature_values(values, samps_per_frame=None, *, expanded=False):
 def _adc_inplace(p_signal, adc_gain, baseline, d_nan):
     """Convert one physical array using the existing WFDB rounding rule."""
     nanlocs = np.isnan(p_signal)
+    markerless = (
+        d_nan is None if p_signal.ndim == 1 else any(marker is None for marker in d_nan)
+    )
+    if markerless:
+        if p_signal.ndim == 1 and np.any(nanlocs):
+            raise ValueError("format without a missing-sample marker cannot encode NaN")
+        if p_signal.ndim == 2:
+            for channel, marker in enumerate(d_nan):
+                if marker is None and np.any(nanlocs[:, channel]):
+                    raise ValueError(
+                        "format without a missing-sample marker cannot encode NaN"
+                    )
     p_signal = p_signal.astype("float64", copy=False)
     np.multiply(p_signal, adc_gain, p_signal)
     np.add(p_signal, baseline, p_signal)
     np.round(p_signal, 0, p_signal)
-    np.copyto(p_signal, d_nan, where=nanlocs)
+    if not markerless:
+        np.copyto(p_signal, d_nan, where=nanlocs)
+    elif p_signal.ndim == 2:
+        for channel, marker in enumerate(d_nan):
+            if marker is not None and np.any(nanlocs[:, channel]):
+                p_signal[nanlocs[:, channel], channel] = marker
     return p_signal.astype("int64", copy=False)
 
 
