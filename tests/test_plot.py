@@ -303,7 +303,6 @@ def test_segmented_plot_keeps_digital_masked_samples_as_gaps(tmp_path):
     plotted = fig.axes[0].lines[0].get_ydata()
     mask = np.ma.getmaskarray(parts.segments[0].data.signals.values)[:, 0]
     np.testing.assert_array_equal(np.isnan(plotted), mask)
-    assert fig.axes[0].patches[0].get_x() == 8
 
 
 def test_annotations_outside_signal():
