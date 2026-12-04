@@ -5,7 +5,6 @@ from pathlib import Path
 
 import wfdb
 
-
 HERE = Path(__file__).parent
 
 cases = {
