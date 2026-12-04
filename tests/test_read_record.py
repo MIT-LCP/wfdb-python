@@ -68,10 +68,11 @@ def test_read_record_requires_layout():
         wfdb.read_record("sample-data/100")
 
 
-def test_read_record_rejects_legacy_segment_option():
-    """Uncombined segments use the separate reader."""
-    with pytest.raises(TypeError, match="combine_segments"):
-        wfdb.read_record("sample-data/100", layout="uniform", combine_segments=False)
+@pytest.mark.parametrize("value", [False, True, None])
+def test_read_record_rejects_legacy_segment_option(value):
+    """An explicit old segment option names both replacements."""
+    with pytest.raises(TypeError, match="read_segments.*rdrecord"):
+        wfdb.read_record("sample-data/100", layout="uniform", combine_segments=value)
 
 
 def test_signal_alignment_names_the_returned_view():

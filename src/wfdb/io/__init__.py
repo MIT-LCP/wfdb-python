@@ -69,3 +69,16 @@ from wfdb.io.record import (
 from wfdb.io.segment_values import SegmentData, SegmentedRecordData, read_segments
 from wfdb.io.signal_values import ExpandedSignals, RecordData, UniformSignals
 from wfdb.io.signal_write import write_signals
+
+
+def __getattr__(name: str):
+    """Explain the 6.0 replacements for removed selected-read names."""
+    if name == "read_signals":
+        raise AttributeError(
+            "wfdb.io.read_signals was removed in 6.0; use wfdb.io.read_record instead"
+        )
+    if name == "SignalRead":
+        raise AttributeError(
+            "wfdb.io.SignalRead was removed in 6.0; use wfdb.io.RecordData instead"
+        )
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

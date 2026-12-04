@@ -50,6 +50,36 @@ To find the calls that need updating, run your code or tests with
 deprecation warnings shown as errors, for example
 ``python -W error::DeprecationWarning script.py``.
 
+Code that used 5.x ``read_record`` will now receive ``RecordData``. Its
+signal values live in ``signals.values``; ``kind`` and ``layout`` determine
+which form is loaded. The common field changes are:
+
+.. list-table::
+   :header-rows: 1
+
+   * - 5.x mutable ``Record``
+     - 6.0 ``RecordData``
+   * - ``p_signal`` or ``d_signal``
+     - ``signals.values`` with ``kind="physical"`` or ``"digital"`` and
+       ``layout="uniform"``.
+   * - ``e_p_signal`` or ``e_d_signal``
+     - ``signals.values`` with ``layout="expanded"``. Each channel is a
+       separate one-dimensional array.
+   * - ``fs``, ``n_sig``, ``sig_len``
+     - ``metadata.fs``, ``metadata.n_signals``, ``metadata.n_frames``.
+   * - ``sig_name``, ``units``
+     - ``[s.name for s in metadata.signals]`` and
+       ``[s.units for s in metadata.signals]``.
+   * - Assigning metadata or replacing arrays
+     - Use ``with_channels``, ``with_comments``, ``with_calibration``,
+       ``shift_time``, ``select``, or ``with_values``.
+   * - ``rec.wrsamp()``
+     - ``write_record(path, data)`` or ``data.write(path)``.
+
+If you need to assign legacy fields directly, use ``rdrecord`` to get a
+mutable ``Record``. In 6.0, attempts to access common legacy fields on
+``RecordData`` raise ``AttributeError`` with the corresponding replacement.
+
 
 A first example
 ---------------

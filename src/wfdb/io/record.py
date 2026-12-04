@@ -1530,7 +1530,7 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
         can preserve its original skew, but cannot assign a different nonzero
         skew without supplying additional samples. After manually removing
         channels, retained skew values must follow their original order; use
-        ``read_record(..., channels=[...])`` for explicit selection.
+        ``rdrecord(..., channels=[...])`` for explicit selection.
         A read with ``ignore_skew=True`` that stops before the source record's
         end cannot be written with nonzero skew because its arrays omit the
         tail samples needed to preserve alignment. Read the full record or
@@ -3679,6 +3679,7 @@ def read_record(
     path: str | os.PathLike[str],
     *,
     layout,
+    combine_segments=Ellipsis,
     start=0,
     stop=None,
     channels=None,
@@ -3710,6 +3711,9 @@ def read_record(
     layout : {"uniform", "expanded"}
         Required choice between one value per channel per frame and every
         channel sample. Uniform layout averages multi-frequency channels.
+    combine_segments : bool, optional
+        Removed in 6.0. Supplying it raises ``TypeError`` with migration
+        guidance; use ``read_segments`` for uncombined segments.
     signal_alignment : {"aligned", "raw"}, optional
         Whether returned values have channel skew applied (the default) or
         retain the alignment of the stored file.
@@ -3734,6 +3738,12 @@ def read_record(
     """
     from wfdb.io.signal_values import _from_read_model
 
+    if combine_segments is not Ellipsis:
+        raise TypeError(
+            "read_record no longer accepts combine_segments in 6.0; use "
+            "read_segments(...) for uncombined segments, or "
+            "rdrecord(..., m2s=False) for a mutable MultiRecord"
+        )
     _check_new_read_options(kind, layout, resolution, start, stop)
     if signal_alignment not in ("aligned", "raw"):
         raise ValueError("signal_alignment must be 'aligned' or 'raw'")
@@ -5178,7 +5188,7 @@ def _skew_for_write(record: Record):
                     raise ValueError(
                         "Cannot match nonzero skew to source channels after a "
                         "channel-count change; select channels with "
-                        "read_record(..., channels=[...]) or clear skew before writing."
+                        "rdrecord(..., channels=[...]) or clear skew before writing."
                     )
             elif tuple(current) != read_skew:
                 raise ValueError(
@@ -5200,7 +5210,7 @@ def _skew_for_write(record: Record):
         raise ValueError(
             "Cannot match nonzero skew to applied source channels after a "
             "channel-count change; select channels with "
-            "read_record(..., channels=[...]) or clear skew before writing."
+            "rdrecord(..., channels=[...]) or clear skew before writing."
         )
     changed = [
         index
@@ -5279,7 +5289,7 @@ def _snapshot_record_write_channels(
         raise ValueError(
             f"{field} channel count {n_channels} disagrees with: "
             + ", ".join(mismatches)
-            + ". For a channel subset, use read_record(..., channels=[...]) "
+            + ". For a channel subset, use rdrecord(..., channels=[...]) "
             "or update n_sig and per-channel fields together."
         )
 
@@ -6000,7 +6010,7 @@ def write_record(
     ``signal_alignment="raw"`` first; changing
     that read's skew is rejected because the values may lack the extra samples.
     A manually reduced channel list can retain source skew when its values
-    remain in source order; use ``read_record(..., channels=[...])`` when
+    remain in source order; use ``rdrecord(..., channels=[...])`` when
     selecting channels from a source. A short raw-aligned read cannot
     be written with nonzero skew because it lacks the extra tail samples
     needed to preserve alignment. Read the full source or clear skew first.

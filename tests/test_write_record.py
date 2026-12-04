@@ -390,7 +390,7 @@ def test_write_lists_all_retained_field_mismatches(tmp_path):
         assert f"{field} length 2" in message
     for field in ("byte_offset", "init_value", "checksum"):
         assert field not in message
-    assert "read_record(..., channels=[...])" in message
+    assert "rdrecord(..., channels=[...])" in message
     assert not path.with_suffix(".hea").exists()
 
 
@@ -517,7 +517,7 @@ def test_write_rejects_unmapped_skew_after_manual_channel_removal(tmp_path):
     assert source.skew == [3]
     path = tmp_path / "copy"
 
-    with pytest.raises(ValueError, match="select channels with read_record"):
+    with pytest.raises(ValueError, match="select channels with rdrecord"):
         source.write(path, signal_alignment="aligned")
 
     assert not path.with_suffix(".hea").exists()
@@ -562,7 +562,7 @@ def test_ignored_skew_rejects_unmapped_channel_subset(tmp_path, writer):
     source.record_name = "copy"
     source.file_name = ["copy.dat"]
 
-    with pytest.raises(ValueError, match="select channels with read_record"):
+    with pytest.raises(ValueError, match="select channels with rdrecord"):
         if writer == "write":
             source.write(tmp_path / "copy", signal_alignment="raw")
         else:

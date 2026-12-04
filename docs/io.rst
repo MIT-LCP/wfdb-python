@@ -150,7 +150,7 @@ record as its receiver.
 Before writing, it checks that ``n_sig`` (when set), the selected signal array,
 and retained per-channel header fields agree on the channel count. A mismatch
 raises ``ValueError`` listing every mismatched field and suggests using
-``read_record(..., channels=[...])`` for a subset. ``byte_offset`` is cleared;
+``rdrecord(..., channels=[...])`` for a mutable subset. ``byte_offset`` is cleared;
 ``init_value`` and ``checksum`` are regenerated from the selected values.
 When several arrays are loaded, ``kind`` and ``layout`` select the one whose
 channel count is checked. If ``n_sig`` is unset, the writer fills it on its
