@@ -5758,6 +5758,7 @@ class _WriteModel:
         *,
         derive_features: bool = True,
         refresh_features: bool = False,
+        signed_checksums: bool = False,
     ) -> None:
         """Validate, prepare, and encode this model without a Record adapter."""
         self.record_name = name
@@ -5835,6 +5836,8 @@ class _WriteModel:
                         for value in values
                     ],
                 )
+        if signed_checksums and self.checksums_from_values:
+            self.checksum = [(value + 32768) % 65536 - 32768 for value in self.checksum]
         self._write_files(write_dir, archive_path)
 
     def _adc_values_for_write(self, expanded):

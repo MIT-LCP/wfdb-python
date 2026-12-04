@@ -14,6 +14,15 @@ def _encoded_channels(path):
     return record.d_signal.T
 
 
+def test_derived_checksums_use_signed_wfdb_form(tmp_path):
+    """An unedited full write retains the signed checksums of record 100."""
+    read = wfdb.read_signals("sample-data/100", kind="digital", layout="uniform")
+    destination = tmp_path / "copy"
+    read.write(destination)
+    header = wfdb.rdheader(str(destination))
+    assert header.checksum == [-22131, 20052]
+
+
 @pytest.mark.parametrize("kind", ["physical", "digital"])
 @pytest.mark.parametrize("layout", ["uniform", "expanded"])
 def test_full_skewed_multifrequency_write_uses_written_samples(tmp_path, kind, layout):

@@ -182,16 +182,16 @@ def test_masked_sample_without_format_marker(tmp_path, layout):
         (
             "sample-data/03700181",
             "copy 3 125 75000 17:27:45 15/08/1994\n"
-            "copy.dat 212x4 2963.77(0)/mV 12 0 67 54270 0 MCL1\n"
-            "copy.dat 212x1 12.84(-1605)/mmHg 12 0 -943 41885 0 ABP\n"
-            "copy.dat 212x1 2000.0(0)/mV 12 0 -208 64723 0 RESP\n",
+            "copy.dat 212x4 2963.77(0)/mV 12 0 67 -11266 0 MCL1\n"
+            "copy.dat 212x1 12.84(-1605)/mmHg 12 0 -943 -23651 0 ABP\n"
+            "copy.dat 212x1 2000.0(0)/mV 12 0 -208 -813 0 RESP\n",
             "1d59e406d10292a0f9a913f7a21399fa24c960617982a7f4ea53303994947a00",
         ),
         (
             "sample-data/n8_evoked_raw_95_F1_R9",
             "copy 2 48000 2022144\n"
-            "copy.dat 24x1 2.4011e-11(0)/nV 24 0 -793009 56979\n"
-            "copy.dat 24x1 6.8094e-14(0)/V 24 0 -357156 46840\n"
+            "copy.dat 24x1 2.4011e-11(0)/nV 24 0 -793009 -8557\n"
+            "copy.dat 24x1 6.8094e-14(0)/V 24 0 -357156 -18696\n"
             "# <SPL>: 95 <Stim Freq (kHz)>: 1 <Ear>: r "
             "<Trial Length (samples)>: 2002 <Condition>: Normal\n",
             "60471d87c5945d4b562facb11c5a8d8e708a8b213694f261c1875150f03f86af",
