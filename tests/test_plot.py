@@ -1,3 +1,4 @@
+import shutil
 import warnings
 
 import matplotlib.pyplot as plt
@@ -133,6 +134,72 @@ class TestPlotWfdb:
             )
 
 
+def test_record_data_plot_with_annotations():
+    """RecordData plots its selected values and optional annotations."""
+    record = wfdb.read_record("sample-data/100", layout="uniform", stop=1000)
+    annotation = wfdb.read_annotations("sample-data/100.atr", stop=1000)
+
+    fig = record.plot(annotation=annotation, plot_sym=True, return_fig=True)
+    plt.close(fig)
+
+    assert len(fig.axes) == 2
+    np.testing.assert_array_equal(
+        fig.axes[0].lines[0].get_ydata(), record.signals.values[:, 0]
+    )
+    assert fig.axes[0].get_ylabel() == "MLII/mV"
+
+
+def test_plot_wfdb_accepts_record_data_directly():
+    """The existing plotting function also accepts the modern read result."""
+    record = wfdb.read_record(
+        "sample-data/100", kind="digital", layout="uniform", stop=100
+    )
+
+    fig = wfdb.plot_wfdb(record, return_fig=True)
+    plt.close(fig)
+
+    assert len(fig.axes) == 2
+    np.testing.assert_array_equal(
+        fig.axes[0].lines[0].get_ydata(), record.signals.values[:, 0]
+    )
+    assert fig.axes[0].get_ylabel() == "MLII/adu"
+
+
+def test_record_data_plot_expanded_sample_frequencies():
+    """Expanded channels use their own samples-per-frame frequencies."""
+    record = wfdb.read_record("sample-data/test01_00s_frame", layout="expanded", stop=4)
+
+    fig = record.plot(time_units="seconds", return_fig=True)
+    plt.close(fig)
+
+    assert len(fig.axes) == 3
+    for index, values in enumerate(record.signals.values):
+        np.testing.assert_array_equal(fig.axes[index].lines[0].get_ydata(), values)
+        expected = np.arange(len(values)) / (
+            record.metadata.fs * record.signals.samples_per_frame[index]
+        )
+        np.testing.assert_allclose(fig.axes[index].lines[0].get_xdata(), expected)
+
+
+@pytest.mark.parametrize("layout", ["uniform", "expanded"])
+def test_record_data_plot_keeps_masked_samples_as_gaps(tmp_path, layout):
+    """Digital gaps plot as missing, including in markerless format 8."""
+    shutil.copy("sample-data/binformats.d0", tmp_path / "part.dat")
+    (tmp_path / "part.hea").write_text(
+        "part 1 200 8\npart.dat 8 200/mV 12 0 -2047 -31143 0 I\n"
+    )
+    (tmp_path / "multi.hea").write_text("multi/2 1 200 12\npart 8\n~ 4\n")
+    record = wfdb.read_record(tmp_path / "multi", kind="digital", layout=layout)
+    values = record.signals.values if layout == "uniform" else record.signals.values[0]
+
+    fig = record.plot(return_fig=True)
+    plt.close(fig)
+
+    yvalues = fig.axes[0].lines[0].get_ydata()
+    np.testing.assert_array_equal(np.isnan(yvalues), np.ma.getmaskarray(values).ravel())
+    assert values.dtype.kind == "i"
+
+
 def test_annotations_outside_signal():
     """Plot annotations before and after the signal at zero"""
     signal = np.arange(1, 101, dtype="float64")
@@ -260,6 +327,7 @@ def test_plot_wfdb_aux_notes_with_sparse_channels():
     plt.close(fig)
 
     assert len(fig.axes) == 3
+    assert [ax.get_ylabel() for ax in fig.axes] == ["MLII/mV", "V5/mV", "ch_3/NU"]
     assert [text.get_text() for text in fig.axes[0].texts] == ["Lead note"]
     assert not fig.axes[1].texts
     assert [text.get_text() for text in fig.axes[2].texts] == ["Extra channel note"]
