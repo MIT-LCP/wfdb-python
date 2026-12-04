@@ -1,3 +1,6 @@
+import warnings
+from typing import TYPE_CHECKING
+
 from wfdb.io._signal import est_res, wr_dat_file
 from wfdb.io.annotation import (
     Annotation,
@@ -67,5 +70,20 @@ from wfdb.io.record import (
     write_record,
     wrsamp,
 )
-from wfdb.io.signal_values import ExpandedSignals, SignalRead, UniformSignals
+from wfdb.io.signal_values import ExpandedSignals, RecordData, UniformSignals
 from wfdb.io.signal_write import write_signals
+
+if TYPE_CHECKING:
+    SignalRead = RecordData
+
+
+def __getattr__(name: str):
+    """Warn when the historical name for a loaded record is requested."""
+    if name == "SignalRead":
+        warnings.warn(
+            "wfdb.io.SignalRead is deprecated; use wfdb.io.RecordData",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return RecordData
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

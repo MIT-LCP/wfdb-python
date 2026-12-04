@@ -371,7 +371,7 @@ including flattened multi-segment reads, but not on ``MultiRecord``.
 .. autoclass:: wfdb.io.SignalStorageMetadata
     :no-index:
 
-Records loaded with ``read_record`` or ``rdrecord``, and ``SignalRead`` values
+Records loaded with ``read_record`` or ``rdrecord``, and ``RecordData`` values
 returned by ``read_signals``, expose read-only ``source_header``,
 ``source_signal_header``, and ``source_selection`` views. ``source_header`` has the
 same immutable type as ``read_header`` and describes the original file before
@@ -391,7 +391,7 @@ views when loaded.
 
 For ``Record`` and ``MultiRecord``, these views are ``None`` when built in
 memory, returned by ``rdheader``, or restored from pickle. A pickled
-``SignalRead`` retains its source views. Copies retain them. They describe the
+``RecordData`` retains its source views. Copies retain them. They describe the
 read operation and do not change when mutable ``Record`` fields are edited.
 ``Record.metadata`` describes the current logical view instead. For combined
 multi-segment data, ``source_segments`` uses returned-frame offsets, while
@@ -449,7 +449,7 @@ of the written data.
 Explicit signal values
 ----------------------
 
-``read_signals`` returns a ``SignalRead`` with values, metadata, and source
+``read_signals`` returns a ``RecordData`` with values, metadata, and source
 segment provenance.
 Legacy ``rdsamp`` continues to return a two-dimensional array and a fields
 dictionary. The new result types are provisional while the broader naming
@@ -536,7 +536,7 @@ The legacy read options map to the new reader as follows:
      - Use ``read_record(path, layout="uniform", combine_segments=False)``
        for a ``MultiRecord``.
 
-``read_signals`` always returns a ``SignalRead``; unlike ``rdsamp``, it does
+``read_signals`` always returns a ``RecordData``; unlike ``rdsamp``, it does
 not return an ``(array, fields)`` pair. ``read_record`` remains available when
 the mutable ``Record`` or an uncombined ``MultiRecord`` is needed.
 ``channels`` and ``channel_names`` keep their names. For a raw read, pass
@@ -565,7 +565,7 @@ files that either reader accepts.
     physical = read.to_physical()
     assert physical.signals.kind == "physical"
 
-.. autoclass:: wfdb.io.SignalRead
+.. autoclass:: wfdb.io.RecordData
     :no-index:
     :members: to_physical, to_digital, to_legacy_record, write
 
@@ -578,14 +578,14 @@ files that either reader accepts.
 Writing a selected signal view
 ------------------------------
 
-``SignalRead.write(path)`` writes the selected frames, channels, and current
+``RecordData.write(path)`` writes the selected frames, channels, and current
 signal values to a new record stem or local ``.wfdb`` archive. It accepts the
 same writable cloud destinations as ``Record.wrsamp`` for separate WFDB files;
 cloud ``.wfdb`` archives and ``physionet://`` writes are unsupported. The
 local parent directory must already exist. The destination basename becomes
 the new record name, and the signal files are renamed while keeping their
 channel grouping. Source byte offsets are dropped because the new files do
-not need the original padding. The source ``SignalRead`` is unchanged.
+not need the original padding. The source ``RecordData`` is unchanged.
 
 The round-trip promise is about the logical data. A digital read written in
 the same format retains its sample values. Physical values are subject to
@@ -598,7 +598,7 @@ same file bytes or source file layout. Flattened multi-segment data becomes
 one record. If any selected channel has nonzero skew, pass
 ``signal_alignment="aligned"`` for an aligned read or transformed aligned
 values, or ``signal_alignment="raw"`` for values retaining file skew (as
-from a raw read). The arrays inside ``SignalRead`` remain mutable,
+from a raw read). The arrays inside ``RecordData`` remain mutable,
 so the writer cannot infer their current alignment from the original read.
 The supported writable signal formats are those of ``Record.wrsamp``: 80,
 212, 16, 24, 32, 508, 516, and 524. Other formats and invalid channel
@@ -680,7 +680,7 @@ have different calibration; inspect their headers separately when those
 details matter.
 
 Use ``read_signals`` when only the selected signal values and metadata are
-needed. It returns a ``SignalRead`` for either a single-segment source or a
+needed. It returns a ``RecordData`` for either a single-segment source or a
 combined multi-segment source; the latter retains ``source_segments`` for
 provenance. A preserved segment sequence is available through
 ``read_record(..., layout="uniform", combine_segments=False)``.
@@ -979,7 +979,7 @@ currently exists in memory. ``write_signals(path, values, ...)`` writes a new
 single-segment record from arrays. ``write_annotations(path, annotation)`` takes a
 complete annotation filename and writes the supplied ``Annotation`` without
 changing it. ``Record.write`` and ``Annotation.write`` provide method forms
-of these functions. A ``SignalRead`` can instead call ``write(path)`` with a
+of these functions. A ``RecordData`` can instead call ``write(path)`` with a
 complete destination stem, cloud URI, or local archive path. ``physionet://`` writes
 and cloud archives are unsupported.
 

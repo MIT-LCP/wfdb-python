@@ -77,12 +77,12 @@ class ExpandedSignals:
 
 
 @dataclass(frozen=True, eq=False, init=False)
-class SignalRead:
+class RecordData:
     """A selected record view with exactly one loaded signal representation.
 
     ``metadata`` describes the returned frame and channel selection. For a
     flattened multi-segment read, ``source_segments`` identifies the source
-    segments. Conversions return another ``SignalRead`` and leave this one
+    segments. Conversions return another ``RecordData`` and leave this one
     unchanged. Use ``write`` to save the selected values.
     Construct results through ``read_signals``; ``dataclasses.replace``
     cannot construct one because it lacks the record needed for conversions.
@@ -138,7 +138,7 @@ class SignalRead:
 
     def __init__(self, *args, **kwargs) -> None:
         """Reserve construction for the reader, which supplies calibration."""
-        raise TypeError("SignalRead objects are returned by read_signals")
+        raise TypeError("RecordData objects are returned by read_signals")
 
     def __setstate__(self, state: dict) -> None:
         """Load saved reads that predate the private reader model."""
@@ -163,7 +163,7 @@ class SignalRead:
         object.__setattr__(result, "_write_formats", write_formats)
         return result
 
-    def to_physical(self, resolution: int = 64) -> "SignalRead":
+    def to_physical(self, resolution: int = 64) -> "RecordData":
         """Return a new physical view, using calibration when needed.
 
         Already physical values are copied and cast to ``resolution``.
@@ -195,7 +195,7 @@ class SignalRead:
             converted[np.ma.getmaskarray(self.signals.values)] = np.nan
         return _converted_read(self, converted, "physical")
 
-    def to_digital(self) -> "SignalRead":
+    def to_digital(self) -> "RecordData":
         """Return a new digital view, copying already digital values.
 
         Physical NaNs become masked digital samples.
@@ -331,6 +331,11 @@ class SignalRead:
         )
 
 
+# Keep the historical class path available for pickles saved by wfdb 5.17.0.
+# The public wfdb and wfdb.io names warn; unpickling this module path does not.
+SignalRead = RecordData
+
+
 def _prepare_signal_read_write(read, path, formats):
     """Prepare the destination, formats, and selected source for writing."""
     from wfdb.io._cloud import is_cloud_path
@@ -369,7 +374,7 @@ def _prepare_signal_read_write(read, path, formats):
     return destination, directory, name, archive, expanded, selected_formats, source
 
 
-def _select_write_formats(read: SignalRead, formats):
+def _select_write_formats(read: RecordData, formats):
     """Validate explicit formats or use unambiguous source channel formats."""
     from wfdb.io._signal import WRITABLE_FMTS
 
@@ -403,7 +408,7 @@ def _select_write_formats(read: SignalRead, formats):
             raise ValueError(
                 "Digital write needs formats for channel(s) "
                 + ", ".join(map(str, missing))
-                + "; pass formats=... to SignalRead.write."
+                + "; pass formats=... to RecordData.write."
             )
     return selected
 
@@ -551,7 +556,7 @@ def _require_calibration(record) -> None:
 
 
 def _record_with_digital_missing_markers(
-    read: SignalRead, record=None, *, allow_markerless=False
+    read: RecordData, record=None, *, allow_markerless=False
 ):
     """Fill a masked digital view with its current format's missing markers."""
     from wfdb.io._signal import _digi_nan
@@ -592,7 +597,7 @@ def _record_with_digital_missing_markers(
     return record
 
 
-def _restore_unmasked_marker_values(read: SignalRead, converted, expanded, record):
+def _restore_unmasked_marker_values(read: RecordData, converted, expanded, record):
     """Keep an unmasked marker-valued integer as a physical value."""
     from wfdb.io._signal import _digi_nan
 
@@ -612,8 +617,8 @@ def _restore_unmasked_marker_values(read: SignalRead, converted, expanded, recor
 
 
 def _converted_read(
-    read: SignalRead, values, kind: SignalKind, mask=None
-) -> SignalRead:
+    read: RecordData, values, kind: SignalKind, mask=None
+) -> RecordData:
     """Build a converted view without changing the original record or arrays."""
     from wfdb.io.record import _LoadedSignalValues
 
@@ -630,7 +635,7 @@ def _converted_read(
 
 def _from_record(
     record, kind: SignalKind, expanded: bool, mask=None, write_formats=None
-) -> SignalRead:
+) -> RecordData:
     """Select the one loaded form requested from a legacy Record."""
     field_name = ("e_" if expanded else "") + (
         "p_signal" if kind == "physical" else "d_signal"
@@ -662,7 +667,7 @@ def _from_record(
     metadata = record.metadata
     if write_formats is None:
         write_formats = tuple(record.fmt or [None] * record.n_sig)
-    return SignalRead._create(
+    return RecordData._create(
         signals,
         metadata,
         tuple(record.source_segments or ()),
@@ -671,7 +676,7 @@ def _from_record(
     )
 
 
-def _from_read_model(model) -> SignalRead:
+def _from_read_model(model) -> RecordData:
     """Expose a directly decoded private model as one signal view."""
     values = model.values
     if model.kind == "digital":
@@ -699,7 +704,7 @@ def _from_read_model(model) -> SignalRead:
         )
     else:
         signals = UniformSignals(values, model.kind)
-    return SignalRead._create(
+    return RecordData._create(
         signals,
         model.metadata,
         model.source_segments,

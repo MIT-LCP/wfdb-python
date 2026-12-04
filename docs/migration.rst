@@ -13,6 +13,10 @@ release. Incompatible changes to recently added names will be called out in
 release notes. Legacy names remain available while their replacements are
 completed.
 
+``read_signals`` now returns ``RecordData``. The former ``SignalRead`` name is
+a deprecated alias for the same class. Accessing it through ``wfdb`` or
+``wfdb.io`` warns; reading a record does not. The alias will be removed in 6.0.
+
 The older names keep working, so you can switch one call at a time. Calling a
 legacy function, such as ``rdrecord`` or ``Record.wrsamp``, emits a
 ``DeprecationWarning`` that names its replacement. Python shows these
@@ -76,7 +80,7 @@ format-specific missing marker should use
 ``np.ma.getmaskarray(read.signals.values)`` instead. An expanded read has one
 masked array per channel. ``np.asarray`` and ``.data`` discard the mask, so
 handle gaps before passing digital values to code that expects plain arrays.
-``SignalRead.write`` preserves masked gaps and may require ``formats=`` when
+``RecordData.write`` preserves masked gaps and may require ``formats=`` when
 the loaded segments disagree about a channel's storage format.
 For new arrays, use ``write_signals``. It requires ``kind`` and ``formats``
 explicitly and writes one single-segment record. A plain digital array must
@@ -120,7 +124,7 @@ Functions
      - Returns the same mutable ``Record`` or ``MultiRecord``.
    * - ``rdsamp``
      - ``read_signals``
-     - Returns a ``SignalRead`` with ``signals`` and ``metadata`` rather than
+     - Returns a ``RecordData`` with ``signals`` and ``metadata`` rather than
        an ``(array, fields)`` pair. ``layout`` is required.
    * - ``rdheader``
      - ``read_header``

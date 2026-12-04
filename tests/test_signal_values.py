@@ -201,7 +201,7 @@ def test_resolution_and_private_construction():
     with pytest.raises(ValueError, match="resolution"):
         wfdb.read_signals("sample-data/100", layout="uniform", resolution="float32")
     with pytest.raises(TypeError, match="returned by read_signals"):
-        wfdb.SignalRead(physical.signals, physical.metadata)
+        wfdb.RecordData(physical.signals, physical.metadata)
 
 
 def test_hidden_record_is_not_a_dataclass_field():
