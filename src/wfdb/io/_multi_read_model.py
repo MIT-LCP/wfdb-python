@@ -172,12 +172,15 @@ def read_multi_segment(
     if kind == "physical":
         fill = [np.nan] * len(reference)
     else:
-        fill = [
-            _signal._digi_nan(signal.fmt)
-            if signal.fmt is not None
-            else np.iinfo(dtype).min
-            for signal in reference
-        ]
+        fill = []
+        for signal in reference:
+            marker = _signal._digi_nan(signal.fmt) if signal.fmt is not None else None
+            # The mask, not this placeholder, identifies gaps in a format
+            # without a reserved missing-sample value.
+            if signal.fmt is None:
+                fill.append(np.iinfo(dtype).min)
+            else:
+                fill.append(0 if marker is None else marker)
     if expanded:
         values = [
             np.full(frame_count * (signal.samps_per_frame or 1), item, dtype=dtype)

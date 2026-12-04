@@ -158,6 +158,8 @@ class SignalRead:
         """Return a new physical view, using calibration when needed.
 
         Already physical values are copied and cast to ``resolution``.
+        Masked digital samples become physical NaNs, including formats with
+        no reserved digital missing-sample value.
 
         Parameters
         ----------
@@ -172,13 +174,23 @@ class SignalRead:
         record = self._record
         _require_calibration(record)
         expanded = isinstance(self.signals, ExpandedSignals)
-        source = _record_with_digital_missing_markers(self, record)
+        source = _record_with_digital_missing_markers(
+            self, record, allow_markerless=True
+        )
         converted = source.dac(expanded=expanded, return_res=resolution)
         _restore_unmasked_marker_values(self, converted, expanded, record)
+        if expanded:
+            for result, values in zip(converted, self.signals.values):
+                result[np.ma.getmaskarray(values)] = np.nan
+        else:
+            converted[np.ma.getmaskarray(self.signals.values)] = np.nan
         return _converted_read(self, converted, "physical")
 
     def to_digital(self) -> "SignalRead":
-        """Return a new digital view, copying already digital values."""
+        """Return a new digital view, copying already digital values.
+
+        Physical NaNs become masked digital samples.
+        """
         if self.signals.kind == "digital":
             values = _copy_signal_arrays(self.signals)
             mask = (
@@ -190,7 +202,6 @@ class SignalRead:
         record = self._record
         _require_calibration(record)
         expanded = isinstance(self.signals, ExpandedSignals)
-        converted = record.adc(expanded=expanded)
         if expanded:
             mask = [np.isnan(values) for values in self.signals.values]
             if not any(np.any(channel_mask) for channel_mask in mask):
@@ -199,6 +210,31 @@ class SignalRead:
             mask = np.isnan(self.signals.values)
             if not np.any(mask):
                 mask = None
+        source = record
+        if mask is not None:
+            from wfdb.io._signal import _digi_nan
+
+            channels = mask if expanded else mask.T
+            if any(
+                np.any(missing) and _digi_nan(fmt) is None
+                for missing, fmt in zip(channels, record.fmt)
+            ):
+                source = copy.copy(record)
+                if expanded:
+                    source.e_p_signal = [values.copy() for values in record.e_p_signal]
+                    for channel, missing in enumerate(mask):
+                        if np.any(missing) and _digi_nan(record.fmt[channel]) is None:
+                            source.e_p_signal[channel][missing] = (
+                                -record.baseline[channel] / record.adc_gain[channel]
+                            )
+                else:
+                    source.p_signal = record.p_signal.copy()
+                    for channel, missing in enumerate(mask.T):
+                        if np.any(missing) and _digi_nan(record.fmt[channel]) is None:
+                            source.p_signal[missing, channel] = (
+                                -record.baseline[channel] / record.adc_gain[channel]
+                            )
+        converted = source.adc(expanded=expanded)
         return _converted_read(self, converted, "digital", mask=mask)
 
     def to_legacy_record(self):
@@ -206,6 +242,8 @@ class SignalRead:
 
         Legacy records cannot distinguish an unmasked value equal to a format's
         missing marker from a gap, so that value becomes a gap in the result.
+        A masked digital channel in a format without a missing marker raises
+        ``ValueError`` because a legacy ``Record`` cannot represent its gaps.
         """
         source = (
             _record_with_digital_missing_markers(self)
@@ -255,7 +293,8 @@ class SignalRead:
             Target storage format for all channels or one format per channel.
             Required for digital channels whose loaded source segments do not
             establish one format. Values must fit the target format, excluding
-            its reserved missing-sample marker.
+            its reserved missing-sample marker. Masked values require a target
+            format that has a missing-sample marker.
         """
         (
             destination,
@@ -385,6 +424,11 @@ def _digital_values_for_write(values, formats, expanded):
                 )
         if mask is np.ma.nomask or not np.any(mask):
             return data
+        if marker is None:
+            raise ValueError(
+                f"format {fmt} has no missing-sample marker; "
+                "choose a writable format that can store missing samples"
+            )
         dtype = np.promote_types(data.dtype, np.min_scalar_type(marker))
         filled = data.astype(dtype, copy=True)
         filled[mask] = marker
@@ -497,7 +541,9 @@ def _require_calibration(record) -> None:
         )
 
 
-def _record_with_digital_missing_markers(read: SignalRead, record=None):
+def _record_with_digital_missing_markers(
+    read: SignalRead, record=None, *, allow_markerless=False
+):
     """Fill a masked digital view with its current format's missing markers."""
     from wfdb.io._signal import _digi_nan
 
@@ -507,11 +553,23 @@ def _record_with_digital_missing_markers(read: SignalRead, record=None):
     record = copy.copy(record)
 
     def marker(array, fmt):
-        return np.iinfo(array.dtype).min if fmt is None else _digi_nan(fmt)
+        if fmt is None:
+            return np.iinfo(array.dtype).min
+        value = _digi_nan(fmt)
+        if value is None:
+            if allow_markerless:
+                return 0
+            raise ValueError(
+                f"format {fmt} has no missing-sample marker; "
+                "a legacy Record cannot represent masked digital samples"
+            )
+        return value
 
     if expanded:
         record.e_d_signal = [
-            array.filled(marker(array, record.fmt[channel]))
+            np.asarray(array)
+            if array.mask is np.ma.nomask or not np.any(array.mask)
+            else array.filled(marker(array, record.fmt[channel]))
             for channel, array in enumerate(arrays)
         ]
     else:
