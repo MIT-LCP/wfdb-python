@@ -567,13 +567,40 @@ files that either reader accepts.
 
 .. autoclass:: wfdb.io.RecordData
     :no-index:
-    :members: to_physical, to_digital, to_legacy_record, write
+    :members: to_physical, to_digital, to_legacy_record, select,
+              with_values, write
 
 .. autoclass:: wfdb.io.UniformSignals
     :no-index:
 
 .. autoclass:: wfdb.io.ExpandedSignals
     :no-index:
+
+Editing a selected record
+-------------------------
+
+``RecordData.select(start=..., stop=..., channels=...)`` selects from the
+current loaded arrays, including any sample edits already made. Frame bounds
+and channel indices refer to the current view; ``channel_names`` can be used
+instead of indices when each name identifies one channel. The result copies
+the selected arrays and masks, and its ``source_selection`` still refers to
+the original source record. Flattened ``source_segments`` are clipped and
+rebased to the new view. The source header remains the original header.
+
+``RecordData.with_values(values)`` replaces the current arrays while keeping
+their kind, layout, frame count, channel count, and calibration. Physical
+replacement arrays must contain floating values, using NaN for missing
+samples. Digital replacement arrays must be NumPy masked integer arrays;
+for a plain integer array with no missing samples, pass ``missing="none"``.
+Both methods return independent arrays. They clear sample-dependent header
+initial values and checksums; writing derives those fields from the values
+being saved.
+
+.. code-block:: python
+
+    read = wfdb.read_signals("sample-data/100", layout="uniform")
+    selected = read.select(start=100, stop=200, channels=[1, 0])
+    edited = selected.with_values(selected.signals.values * 2)
 
 Writing a selected signal view
 ------------------------------

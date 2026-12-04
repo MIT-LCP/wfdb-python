@@ -5710,6 +5710,7 @@ class _WriteModel:
         archive_path=None,
         *,
         derive_features: bool = True,
+        refresh_features: bool = False,
     ) -> None:
         """Validate, prepare, and encode this model without a Record adapter."""
         self.record_name = name
@@ -5769,6 +5770,10 @@ class _WriteModel:
                 self.e_d_signal = converted
             else:
                 self.d_signal = converted
+        if refresh_features and not self.from_segments:
+            # Selected read values may have been edited since decoding.
+            # Derive sample-dependent header fields from the values written.
+            self._prepare_digital_features(expanded=expanded)
         if derive_features or self.from_segments:
             self._prepare_defaults()
         self._validate_values_before_write(physical_checked=physical_checked)
