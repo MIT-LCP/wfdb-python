@@ -144,11 +144,12 @@ names retain their existing behavior.
     assert record.sig_name[0] == "ECG"
 
 ``write_record(path, record)`` writes the current values of a single-segment
-``Record`` to a destination stem or local ``.wfdb`` archive. It writes a
-selected or flattened read as one record. When the object holds more than one
-signal form, use ``kind`` and ``layout`` to choose which one to write. The
-original object is unchanged. ``record.write(path, kind=..., layout=...)``
-uses the same writer with the record as its receiver.
+``Record`` or ``RecordData`` to a destination stem or local ``.wfdb`` archive.
+For a ``Record``, it writes a selected or flattened read as one record.
+When a ``Record`` holds more than one signal form, use ``kind`` and ``layout``
+to choose which one to write. The original object is unchanged.
+``record.write(path, kind=..., layout=...)`` uses the same writer with the
+record as its receiver.
 Before writing, it checks that ``n_sig`` (when set), the selected signal array,
 and retained per-channel header fields agree on the channel count. A mismatch
 raises ``ValueError`` listing every mismatched field and suggests using
@@ -157,6 +158,12 @@ raises ``ValueError`` listing every mismatched field and suggests using
 When several arrays are loaded, ``kind`` and ``layout`` select the one whose
 channel count is checked. If ``n_sig`` is unset, the writer fills it on its
 copy from that array.
+
+For ``RecordData``, ``write_record(path, data)`` calls ``data.write(path)``.
+Both accept ``signal_alignment`` and ``formats`` and produce the same files.
+``kind`` and ``layout`` apply only to ``Record`` because ``RecordData``
+already holds one signal form. ``formats`` applies only to ``RecordData``;
+a mutable ``Record`` uses its ``fmt`` field.
 
 ``write_signals(path, values, ...)`` writes a new single-segment record from
 arrays, without first constructing a ``Record``. It requires ``kind`` and
@@ -643,13 +650,14 @@ Writing a selected signal view
 ------------------------------
 
 ``RecordData.write(path)`` writes the selected frames, channels, and current
-signal values to a new record stem or local ``.wfdb`` archive. It accepts the
-same writable cloud destinations as ``Record.wrsamp`` for separate WFDB files;
-cloud ``.wfdb`` archives and ``physionet://`` writes are unsupported. The
-local parent directory must already exist. The destination basename becomes
-the new record name, and the signal files are renamed while keeping their
-channel grouping. Source byte offsets are dropped because the new files do
-not need the original padding. The source ``RecordData`` is unchanged.
+signal values to a new record stem or local ``.wfdb`` archive. It has the same
+options and output as ``write_record(path, data)`` for that ``RecordData``.
+It accepts the same writable cloud destinations as ``Record.wrsamp`` for
+separate WFDB files; cloud ``.wfdb`` archives and ``physionet://`` writes are
+unsupported. The local parent directory must already exist. The destination
+basename becomes the new record name. Signal files are renamed while keeping
+their channel grouping. Source byte offsets are dropped because the new files
+do not need the original padding. The source ``RecordData`` is unchanged.
 
 The round-trip promise is about the logical data. A digital read written in
 the same format retains its sample values. Physical values are subject to
@@ -1058,14 +1066,14 @@ URI to a reader for remote records.
 
 Legacy ``wrsamp`` and ``wrann`` put files in ``write_dir`` using the record
 name supplied to the writer. ``write_record(path, record)`` takes a complete
-record stem or local archive path and writes a single-segment ``Record`` as it
-currently exists in memory. ``write_signals(path, values, ...)`` writes a new
-single-segment record from arrays. ``write_annotations(path, annotation)`` takes a
-complete annotation filename and writes the supplied ``Annotation`` without
-changing it. ``Record.write`` and ``Annotation.write`` provide method forms
-of these functions. A ``RecordData`` can instead call ``write(path)`` with a
-complete destination stem, cloud URI, or local archive path. ``physionet://`` writes
-and cloud archives are unsupported.
+record stem or local archive path and writes a single-segment ``Record`` or
+``RecordData`` as it currently exists in memory. ``write_signals`` writes a
+new single-segment record from arrays. ``write_annotations(path, annotation)``
+takes a complete annotation filename and writes the supplied ``Annotation``
+without changing it. ``Record.write`` and ``Annotation.write`` provide method
+forms of these functions. A ``RecordData`` can also call ``write(path)`` with
+a complete destination stem, cloud URI, or local archive path.
+``physionet://`` writes and cloud archives are unsupported.
 
 See :ref:`wfdb-archives`, :ref:`cloud-storage-access`, and
 :ref:`reading-from-physionet` for details and examples.
