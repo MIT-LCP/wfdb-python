@@ -689,8 +689,10 @@ provenance. A preserved segment sequence is available through
 ``read_segments`` reads the selected window eagerly and returns a
 ``SegmentedRecordData``. Its ``source_header`` is the master header, and
 ``channel_header`` is the variable-layout header or the first non-gap fixed
-segment header. Each entry has a name and a clipped range in master-record
-frames. A ``~`` gap has ``data=None``. A real entry contains a ``RecordData``
+segment header. Each entry has a name and ``master_start``/``master_stop``:
+absolute, clipped master-record frame positions. In contrast,
+``RecordData.source_segments`` uses offsets in the returned combined view.
+A ``~`` gap has ``data=None``. A real entry contains a ``RecordData``
 with the segment's own source header and only the requested channels present
 there. A real entry can therefore have zero channels. The layout header is
 never an entry, and selected channels are not padded across segments. A

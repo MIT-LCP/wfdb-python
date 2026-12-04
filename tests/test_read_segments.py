@@ -48,8 +48,8 @@ def _combine_for_test(read, kind, layout):
             if name not in present:
                 continue
             local = present.index(name)
-            first = segment.start - read.source_selection.start
-            last = segment.stop - read.source_selection.start
+            first = segment.master_start - read.source_selection.start
+            last = segment.master_stop - read.source_selection.start
             if layout == "uniform":
                 result[first:last, channel] = segment.data.signals.values[:, local]
             else:
@@ -93,9 +93,15 @@ def test_fixed_boundary_matches_combined_read(kind, layout):
     assert read.source_header.record_name == "v102s"
     assert read.channel_header.record_name == "v102s_1"
     assert read.source_selection == combined.source_selection
-    assert [(part.name, part.start, part.stop) for part in read.segments] == [
+    assert [
+        (part.name, part.master_start, part.master_stop) for part in read.segments
+    ] == [
         ("v102s_1", 74996, 75000),
         ("v102s_2", 75000, 75004),
+    ]
+    assert [(part.start, part.stop) for part in combined.source_segments] == [
+        (0, 4),
+        (4, 8),
     ]
     assert all(isinstance(part.data, wfdb.RecordData) for part in read.segments)
     assert [part.data.source_header.record_name for part in read.segments] == [
@@ -125,7 +131,9 @@ def test_variable_layout_gap_and_absent_channel_match_combined(kind, layout):
     assert read.layout == "variable"
     assert read.channel_header.record_name == "3234460_layout"
     assert read.channel_header.n_frames == 0
-    assert [(part.name, part.start, part.stop) for part in read.segments] == [
+    assert [
+        (part.name, part.master_start, part.master_stop) for part in read.segments
+    ] == [
         ("~", 25735, 25740),
         ("3234460_0001", 25740, 25750),
     ]
@@ -180,14 +188,16 @@ def test_gap_only_window_keeps_header_and_range(layout):
     assert read.source_selection.channels == (3,)
     assert read.n_frames == 5
     assert [
-        (part.name, part.start, part.stop, part.data) for part in read.segments
+        (part.name, part.master_start, part.master_stop, part.data)
+        for part in read.segments
     ] == [("~", 0, 5, None)]
     for restored in (pickle.loads(pickle.dumps(read)), copy.deepcopy(read)):
         assert restored.source_header == read.source_header
         assert restored.channel_header == read.channel_header
         assert restored.source_selection == read.source_selection
         assert [
-            (part.name, part.start, part.stop, part.data) for part in restored.segments
+            (part.name, part.master_start, part.master_stop, part.data)
+            for part in restored.segments
         ] == [("~", 0, 5, None)]
 
 
@@ -303,8 +313,10 @@ def test_archive_matches_directory(tmp_path, remote):
     options = {"layout": "uniform", "kind": "digital", "start": 74996, "stop": 75004}
     expected = wfdb.read_segments(FIXED, **options)
     actual = wfdb.read_segments(source, **options)
-    assert [(part.name, part.start, part.stop) for part in actual.segments] == [
-        (part.name, part.start, part.stop) for part in expected.segments
+    assert [
+        (part.name, part.master_start, part.master_stop) for part in actual.segments
+    ] == [
+        (part.name, part.master_start, part.master_stop) for part in expected.segments
     ]
     for source, target in zip(expected.segments, actual.segments):
         np.testing.assert_array_equal(

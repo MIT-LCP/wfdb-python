@@ -27,17 +27,19 @@ class SegmentData:
 
     ``data`` is ``None`` only for a ``~`` gap. A real segment can have a
     zero-channel ``RecordData`` when it lacks the requested channels.
+    ``master_start`` and ``master_stop`` are absolute master-record frames;
+    ``RecordData.source_segments`` instead uses offsets in the combined view.
     """
 
     name: str
-    start: int
-    stop: int
+    master_start: int
+    master_stop: int
     data: RecordData | None
 
     @property
     def n_frames(self) -> int:
         """Return the number of selected frames in this segment."""
-        return self.stop - self.start
+        return self.master_stop - self.master_start
 
 
 @dataclass(frozen=True, eq=False)
