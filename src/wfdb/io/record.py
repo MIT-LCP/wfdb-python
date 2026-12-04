@@ -3866,20 +3866,29 @@ def read_signals(
             dir_name, _ = _split_path(normalized_path)
             if not any(dir_name.startswith(proto) for proto in READ_URI_PROTOCOLS):
                 dir_name = os.path.abspath(dir_name)
-            model = read_multi_segment(
-                parsed,
-                dir_name=dir_name,
-                wfdb_archive=archive,
-                start=start,
-                stop=stop,
-                channels=channels,
-                channel_names=channel_names,
-                missing_channels=missing_channels,
-                kind=kind,
-                layout=layout,
-                resolution=resolution,
-                force_channels=force_channels,
-            )
+            try:
+                model = read_multi_segment(
+                    parsed,
+                    dir_name=dir_name,
+                    wfdb_archive=archive,
+                    start=start,
+                    stop=stop,
+                    channels=channels,
+                    channel_names=channel_names,
+                    missing_channels=missing_channels,
+                    kind=kind,
+                    layout=layout,
+                    resolution=resolution,
+                    force_channels=force_channels,
+                )
+            except (TypeError, ValueError) as error:
+                message = str(error)
+                if message.startswith(("sampfrom ", "sampto ")):
+                    message = message.replace("sampfrom", "start").replace(
+                        "sampto", "stop"
+                    )
+                    raise type(error)(message) from error
+                raise
             return _from_read_model(model)
 
 
