@@ -38,6 +38,7 @@ from wfdb.io.headers import (
     _from_parsed_header,
 )
 from wfdb.io.metadata import RecordMetadata, _from_record
+from wfdb.io.signal_values import RecordData
 
 # -------------- WFDB Signal Calibration and Classification ---------- #
 
@@ -6011,13 +6012,14 @@ def _require_signal_alignment(record: Record, alignment: str | None) -> None:
 
 def write_record(
     path: str | os.PathLike[str],
-    record: Record,
+    record: Record | RecordData,
     *,
     kind: str | None = None,
     layout: str | None = None,
     signal_alignment: str | None = None,
+    formats: str | tuple[str, ...] | list[str] | None = None,
 ) -> None:
-    """Write the current values of a single-segment ``Record`` to ``path``.
+    """Write the current values of a ``Record`` or ``RecordData`` to ``path``.
 
     The destination is a local record stem, a supported cloud URI, or a local
     ``.wfdb`` archive path. A selected or flattened record is written as its
@@ -6030,16 +6032,22 @@ def write_record(
     path : str or os.PathLike
         Output record stem without ``.hea`` or ``.dat``, or a local ``.wfdb``
         archive path.
-    record : Record
-        The loaded, single-segment record to write.
+    record : Record or RecordData
+        The loaded record view to write. A ``RecordData`` uses the same
+        behavior as its ``write`` method.
     kind : {"physical", "digital"}, optional
-        Signal kind to write when needed to select one loaded form.
+        Signal kind to write when needed to select one loaded form of a
+        ``Record``. Not accepted for ``RecordData``.
     layout : {"uniform", "expanded"}, optional
-        Signal layout to write when needed to select one loaded form.
+        Signal layout to write when needed to select one loaded form of a
+        ``Record``. Not accepted for ``RecordData``.
     signal_alignment : {"aligned", "raw"}, optional
         Alignment of the selected values. Required when any channel has
         nonzero skew. This does not shift samples or change ``record``.
         Either value has no effect when the record has no skew.
+    formats : str or sequence of str, optional
+        Target storage format for all channels or one format per channel of
+        ``RecordData``. Not accepted for ``Record``; use its ``fmt`` field.
 
     Returns
     -------
@@ -6047,12 +6055,14 @@ def write_record(
 
     Notes
     -----
-    Digital values are written directly. Physical values are converted to
-    digital samples and may differ after reading because of quantization.
-    Missing calibration and header defaults are calculated for physical values.
-    Digital values require ``fmt``, ``adc_gain``, and ``baseline``. Source
-    byte offsets are not copied to the new file. This function does not promise
-    byte-for-byte reproduction of source files. If ``n_sig`` is set, it must
+    ``RecordData`` and its ``write`` method produce identical files. For a
+    ``Record``, digital values are written directly. Physical values are
+    converted to digital samples and may differ after reading because of
+    quantization. Missing calibration and header defaults are calculated for
+    physical values.
+    Digital values require a storage format, ``adc_gain``, and ``baseline``.
+    Source byte offsets are not copied to the new file. This function does not
+    promise byte-for-byte reproduction of source files. If ``n_sig`` is set, it must
     match the selected signal array's channel count. Retained per-channel
     header fields must have that same number of entries. A ``ValueError``
     lists all mismatches before any files are written. ``byte_offset`` is
@@ -6077,10 +6087,20 @@ def write_record(
     needed to preserve alignment. Read the full source or clear skew first.
 
     """
+    if isinstance(record, RecordData):
+        if kind is not None or layout is not None:
+            raise ValueError(
+                "kind and layout apply only to Record; RecordData already "
+                "has one signal kind and layout"
+            )
+        record.write(path, signal_alignment=signal_alignment, formats=formats)
+        return
     if isinstance(record, MultiRecord):
         raise TypeError("write_record does not yet support MultiRecord")
     if not isinstance(record, Record):
-        raise TypeError("record must be a Record")
+        raise TypeError("record must be a Record or RecordData")
+    if formats is not None:
+        raise TypeError("formats applies only to RecordData; edit Record.fmt instead")
     if kind not in (None, "physical", "digital"):
         raise ValueError("kind must be 'physical' or 'digital'")
     if layout not in (None, "uniform", "expanded"):
