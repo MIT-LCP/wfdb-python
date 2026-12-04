@@ -80,7 +80,9 @@ class _ReadModel:
         else:
             values = list(current_values) if self.expanded else current_values
         setattr(record, field, values)
-        record.source_segments = list(self.source_segments)
+        record.source_segments = (
+            list(self.source_segments) if self.source_segments else None
+        )
         record._read_source = _ReadSource(
             self.source_header,
             self.source_start,
@@ -290,8 +292,10 @@ def read_single_segment(
     from wfdb.io.record import _get_wanted_channels
 
     fields = parsed.record_fields
-    signals = parsed.signals
-    if fields.sig_len is None:
+    signals = parsed.signals or ()
+    if fields.sig_len is None and not signals:
+        length = 0
+    elif fields.sig_len is None:
         first_file = signals[0].file_name
         length = _signal._infer_sig_len(
             file_name=first_file,
@@ -329,6 +333,8 @@ def read_single_segment(
     _check_read_inputs(
         length, fields.n_sig, start, stop, channels, kind == "physical", resolution
     )
+    if fields.n_sig == 0:
+        raise ValueError("No signal values were returned for the selected channels")
     selected = tuple(signals[channel] for channel in channels)
     arrays = _signal._rd_segment(
         file_name=[signal.file_name for signal in signals],

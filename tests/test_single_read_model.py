@@ -1,43 +1,15 @@
-"""Compare direct single-segment reads with the temporary Record path."""
+"""Check direct single-segment decoding and lazy Record projection."""
 
 import copy
+import hashlib
 import pickle
 
 import numpy as np
 import pytest
 
 import wfdb
-from wfdb.io import _signal, signal_values
+from wfdb.io import _signal
 from wfdb.io import record as record_module
-
-CASES = [
-    ("sample-data/100", {"stop": 8}),
-    ("sample-data/mixedsignals", {"start": 10, "stop": 20, "channels": [3, 0]}),
-    (
-        "sample-data/100skew",
-        {"start": 10, "stop": 20, "signal_alignment": "raw"},
-    ),
-    (
-        "sample-data/100",
-        {
-            "stop": 8,
-            "channel_names": ["V5", "__missing__"],
-            "missing_channels": "ignore",
-        },
-    ),
-    ("sample-data/n8_evoked_raw_95_F1_R9", {"stop": 8}),
-]
-
-
-def _old_view(path, kind, layout, options):
-    """Build the pre-refactor view through the still-public Record reader."""
-    record = wfdb.read_record(path, kind=kind, layout=layout, **options)
-    mask = (
-        record_module._digital_missing_mask(record, layout == "expanded")
-        if kind == "digital"
-        else None
-    )
-    return signal_values._from_record(record, kind, layout == "expanded", mask=mask)
 
 
 def _assert_values_equal(new, old):
@@ -54,25 +26,6 @@ def _assert_values_equal(new, old):
         )
 
 
-@pytest.mark.parametrize(("path", "options"), CASES)
-@pytest.mark.parametrize("kind", ["physical", "digital"])
-@pytest.mark.parametrize("layout", ["uniform", "expanded"])
-def test_direct_single_read_matches_record_path(path, options, kind, layout):
-    """Selection, values, metadata, provenance and conversion stay identical."""
-    old = _old_view(path, kind, layout, options)
-    new = wfdb.read_signals(path, kind=kind, layout=layout, **options)
-    _assert_values_equal(new, old)
-    assert new.metadata == old.metadata
-    assert new.source_header == old.source_header
-    assert new.source_signal_header == old.source_signal_header
-    assert new.source_selection == old.source_selection
-    assert new.source_segments == old.source_segments
-    if kind == "digital":
-        _assert_values_equal(new.to_physical(), old.to_physical())
-    else:
-        _assert_values_equal(new.to_digital(), old.to_digital())
-
-
 def test_direct_read_needs_no_record_adapter(monkeypatch):
     """A normal single-segment read does not instantiate Record."""
 
@@ -85,6 +38,69 @@ def test_direct_read_needs_no_record_adapter(monkeypatch):
     )
     assert len(read.signals.values) == 2
     assert read.source_header.n_frames == 650000
+
+
+@pytest.mark.parametrize(
+    ("header", "message"),
+    [
+        ("empty 0 125 0\n", "stop must be greater than start"),
+        ("empty 0 125\n", "stop must be greater than start"),
+        (
+            "empty 1 125 0\nempty.dat 16 200/mV 0 0 0 0 0 I\n",
+            "stop must be greater than start",
+        ),
+        (
+            "empty 1 125\nempty.dat 16 200/mV 0 0 0 0 0 I\n",
+            "stop must be greater than start",
+        ),
+        ("empty 0 125 5\n", "No signal values were returned"),
+    ],
+)
+@pytest.mark.parametrize("kind", ["physical", "digital"])
+@pytest.mark.parametrize("layout", ["uniform", "expanded"])
+def test_zero_length_read_needs_no_record_adapter(
+    tmp_path, monkeypatch, header, message, kind, layout
+):
+    """A header without readable channels raises without making a Record."""
+    (tmp_path / "empty.hea").write_text(header)
+    (tmp_path / "empty.dat").write_bytes(b"")
+
+    def fail(*_args, **_kwargs):
+        raise AssertionError("Record adapter created during read")
+
+    monkeypatch.setattr(record_module, "_record_from_header_fields", fail)
+    with pytest.raises(ValueError, match=message):
+        wfdb.read_signals(tmp_path / "empty", kind=kind, layout=layout)
+
+
+@pytest.mark.parametrize("header", ["empty 0 125 0\n", "empty 0 125 5\n"])
+@pytest.mark.parametrize("kind", ["physical", "digital"])
+@pytest.mark.parametrize("layout", ["uniform", "expanded"])
+def test_no_signal_header_named_channel_error(tmp_path, header, kind, layout):
+    """A named selection reports the empty set of available channels."""
+    (tmp_path / "empty.hea").write_text(header)
+    with pytest.raises(
+        ValueError,
+        match=r"Unknown channel name\(s\): \['I'\]; available channel names: \[\]",
+    ):
+        wfdb.read_signals(
+            tmp_path / "empty", kind=kind, layout=layout, channel_names=["I"]
+        )
+
+
+@pytest.mark.parametrize("kind", ["physical", "digital"])
+@pytest.mark.parametrize("layout", ["uniform", "expanded"])
+def test_no_signal_header_ignored_channel_error(tmp_path, kind, layout):
+    """Ignoring a missing name still reports that no channel was selected."""
+    (tmp_path / "empty.hea").write_text("empty 0 125 5\n")
+    with pytest.raises(ValueError, match="None of the requested channel names"):
+        wfdb.read_signals(
+            tmp_path / "empty",
+            kind=kind,
+            layout=layout,
+            channel_names=["I"],
+            missing_channels="ignore",
+        )
 
 
 def test_direct_read_copy_and_pickle_keep_conversion():
@@ -158,3 +174,37 @@ def test_masked_sample_without_format_marker(tmp_path, layout):
 
     with pytest.raises(ValueError, match="format 80's valid range"):
         read.write(tmp_path / "out", formats="80")
+
+
+@pytest.mark.parametrize(
+    ("source", "header", "dat_sha256"),
+    [
+        (
+            "sample-data/03700181",
+            "copy 3 125 75000 17:27:45 15/08/1994\n"
+            "copy.dat 212x4 2963.77(0)/mV 12 0 67 -11266 0 MCL1\n"
+            "copy.dat 212x1 12.84(-1605)/mmHg 12 0 -943 -23651 0 ABP\n"
+            "copy.dat 212x1 2000.0(0)/mV 12 0 -304 64723 0 RESP\n",
+            "1d59e406d10292a0f9a913f7a21399fa24c960617982a7f4ea53303994947a00",
+        ),
+        (
+            "sample-data/n8_evoked_raw_95_F1_R9",
+            "copy 2 48000 2022144\n"
+            "copy.dat 24x1 2.4011e-11(0)/nV\n"
+            "copy.dat 24x1 6.8094e-14(0)/V\n"
+            "# <SPL>: 95 <Stim Freq (kHz)>: 1 <Ear>: r "
+            "<Trial Length (samples)>: 2002 <Condition>: Normal\n",
+            "60471d87c5945d4b562facb11c5a8d8e708a8b213694f261c1875150f03f86af",
+        ),
+    ],
+)
+def test_full_expanded_digital_write_matches_v5_17(
+    tmp_path, source, header, dat_sha256
+):
+    """A full expanded read writes the same header and data as v5.17.0."""
+    read = wfdb.read_signals(source, kind="digital", layout="expanded")
+    read.write(tmp_path / "copy", signal_alignment="aligned")
+    assert (tmp_path / "copy.hea").read_bytes() == header.encode()
+    assert hashlib.sha256((tmp_path / "copy.dat").read_bytes()).hexdigest() == (
+        dat_sha256
+    )

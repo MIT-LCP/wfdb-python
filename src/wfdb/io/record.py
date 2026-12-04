@@ -3773,9 +3773,10 @@ def read_signals(
 ):
     """Read one explicit signal representation and its logical metadata.
 
-    This reader uses the same file reader as ``rdrecord``. A multi-segment
-    source is combined into one returned view. The legacy ``rdsamp`` function
-    continues to return an array and fields dictionary.
+    This reader shares the WFDB header parser and signal decoder with
+    ``rdrecord``. A multi-segment source is combined into one returned view.
+    The legacy ``rdsamp`` function continues to return an array and fields
+    dictionary.
 
     Parameters
     ----------
@@ -3811,7 +3812,7 @@ def read_signals(
         snapshot of the returned selection.
 
     """
-    from wfdb.io.signal_values import _from_read_model, _from_record
+    from wfdb.io.signal_values import _from_read_model
 
     _check_new_read_options(kind, layout, resolution, start, stop)
     if signal_alignment not in ("aligned", "raw"):
@@ -3827,11 +3828,7 @@ def read_signals(
         archive_context = contextlib.nullcontext()
     with archive_context as archive:
         parsed = _read_header_fields(normalized_path, None, archive)
-        if (
-            isinstance(parsed, _header._ParsedSingleSegmentHeader)
-            and parsed.signals
-            and parsed.record_fields.sig_len != 0
-        ):
+        if isinstance(parsed, _header._ParsedSingleSegmentHeader):
             from wfdb.io._read_model import read_single_segment
 
             dir_name, _ = _split_path(normalized_path)
@@ -3882,59 +3879,6 @@ def read_signals(
                 force_channels=force_channels,
             )
             return _from_read_model(model)
-
-    expanded = layout == "expanded"
-    record = read_record(
-        normalized_path,
-        start=start,
-        stop=stop,
-        channels=channels,
-        kind=kind,
-        layout=layout,
-        signal_alignment=signal_alignment,
-        resolution=resolution,
-        force_channels=force_channels,
-        channel_names=channel_names,
-        missing_channels=missing_channels,
-        combine_segments=kind == "physical",
-    )
-    mask = None
-    write_formats = None
-    if kind == "digital":
-        if isinstance(record, MultiRecord):
-            segmented = record
-            record = segmented.multi_to_single(
-                physical=False, return_res=resolution, expanded=expanded
-            )
-            record.convert_dtype(False, resolution, not expanded)
-            record._read_source = segmented._read_source
-            mask = _digital_missing_mask(record, expanded, segmented)
-            write_formats = _digital_write_formats(record, segmented)
-        else:
-            mask = _digital_missing_mask(record, expanded)
-    return _from_record(record, kind, expanded, mask=mask, write_formats=write_formats)
-
-
-def _digital_write_formats(record: Record, segmented: MultiRecord):
-    """Find a format per selected channel when loaded segments agree."""
-    seen = [set() for _ in range(record.n_sig)]
-    for segment, length in zip(segmented.segments, segmented.seg_len):
-        if segment is None or not length or segment.fmt is None:
-            continue
-        for channel in range(record.n_sig):
-            if segmented.layout == "fixed":
-                source_channel = channel
-            else:
-                name = record.sig_name[channel]
-                if name not in segment.sig_name:
-                    continue
-                source_channel = segment.sig_name.index(name)
-            if source_channel >= len(segment.fmt):
-                continue
-            fmt = segment.fmt[source_channel]
-            if fmt not in (None, "0"):
-                seen[channel].add(fmt)
-    return tuple(next(iter(formats)) if len(formats) == 1 else None for formats in seen)
 
 
 def _digital_missing_mask(record: Record, expanded: bool, segmented=None):
