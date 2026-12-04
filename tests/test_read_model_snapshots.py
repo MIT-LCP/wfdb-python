@@ -38,7 +38,8 @@ CASES = {
             "missing_channels": "ignore",
         },
     ),
-    "single_format_8": ("sample-data/n8_evoked_raw_95_F1_R9", {"stop": 8}),
+    "single_format_8": ("sample-data/binformats", {"stop": 8, "channels": [0]}),
+    "single_format_24": ("sample-data/n8_evoked_raw_95_F1_R9", {"stop": 8}),
     "multi_fixed_boundary": (
         "sample-data/multi-segment/fixed1/v102s",
         {"start": 74996, "stop": 75004, "channels": [3, 0]},

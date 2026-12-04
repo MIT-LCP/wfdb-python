@@ -1149,7 +1149,7 @@
     },
     "stdout": ""
   },
-  "single_format_8:digital:expanded": {
+  "single_format_24:digital:expanded": {
     "arrays": [
       {
         "dtype": "int64",
@@ -1198,7 +1198,7 @@
     },
     "stdout": ""
   },
-  "single_format_8:digital:uniform": {
+  "single_format_24:digital:uniform": {
     "arrays": [
       {
         "dtype": "int64",
@@ -1240,7 +1240,7 @@
     },
     "stdout": ""
   },
-  "single_format_8:physical:expanded": {
+  "single_format_24:physical:expanded": {
     "arrays": [
       {
         "dtype": "float64",
@@ -1289,7 +1289,7 @@
     },
     "stdout": ""
   },
-  "single_format_8:physical:uniform": {
+  "single_format_24:physical:uniform": {
     "arrays": [
       {
         "dtype": "float64",
@@ -1328,6 +1328,164 @@
       },
       "source_record_name": "n8_evoked_raw_95_F1_R9",
       "source_signal_record_name": "n8_evoked_raw_95_F1_R9"
+    },
+    "stdout": ""
+  },
+  "single_format_8:digital:expanded": {
+    "arrays": [
+      {
+        "dtype": "int64",
+        "mask_sha256": "7fe209e574482ef4592b6473712609057c29dc3e5abea3d89698865e32580b92",
+        "shape": [
+          8
+        ],
+        "values_sha256": "0b88fe727df6606696b8ad899d6507b68563500cb0459fd1488f2a6c0e8335e3"
+      }
+    ],
+    "metadata": {
+      "all_fields_sha256": "1fe1b6e7e8afd4e1f2637b1af61c74eb3efdaced2c129fb499486737a927914b",
+      "channel_names": [
+        "sig 0, fmt 8"
+      ],
+      "fs": 200,
+      "loaded_forms": [
+        "digital_expanded"
+      ],
+      "n_frames": 8,
+      "n_signals": 1,
+      "record_name": "binformats"
+    },
+    "provenance": {
+      "all_fields_sha256": "fc81cfaa267eb21f2a919e56a178c6e8e8badb7338d5ff4de93a26d065c7d22b",
+      "segments": [],
+      "selection": {
+        "channels": [
+          0
+        ],
+        "start": 0,
+        "stop": 8
+      },
+      "source_record_name": "binformats",
+      "source_signal_record_name": "binformats"
+    },
+    "stdout": ""
+  },
+  "single_format_8:digital:uniform": {
+    "arrays": [
+      {
+        "dtype": "int64",
+        "mask_sha256": "cfcb69713fbcb862e9607600587f5aac68bb1dc08513d8b4dd7e41241d6bd8bf",
+        "shape": [
+          8,
+          1
+        ],
+        "values_sha256": "8f1aa32f34cd3ef3691134ee7ed3e8e20f2df69878158068f3250aadffc5a812"
+      }
+    ],
+    "metadata": {
+      "all_fields_sha256": "609847b3457995c03bf1c3d79172daf638e9d6f902daacb08dc8d5eea84f0226",
+      "channel_names": [
+        "sig 0, fmt 8"
+      ],
+      "fs": 200,
+      "loaded_forms": [
+        "digital_uniform"
+      ],
+      "n_frames": 8,
+      "n_signals": 1,
+      "record_name": "binformats"
+    },
+    "provenance": {
+      "all_fields_sha256": "fc81cfaa267eb21f2a919e56a178c6e8e8badb7338d5ff4de93a26d065c7d22b",
+      "segments": [],
+      "selection": {
+        "channels": [
+          0
+        ],
+        "start": 0,
+        "stop": 8
+      },
+      "source_record_name": "binformats",
+      "source_signal_record_name": "binformats"
+    },
+    "stdout": ""
+  },
+  "single_format_8:physical:expanded": {
+    "arrays": [
+      {
+        "dtype": "float64",
+        "mask_sha256": "7fe209e574482ef4592b6473712609057c29dc3e5abea3d89698865e32580b92",
+        "shape": [
+          8
+        ],
+        "values_sha256": "80b4189f9df11ec09881ab7c094d7c20a9e525106c0b618a4e4f764ba0643ed0"
+      }
+    ],
+    "metadata": {
+      "all_fields_sha256": "0574bb92564a3678b835100f42e7e59495a9ef4742067cb2a4cd32bf16eb9587",
+      "channel_names": [
+        "sig 0, fmt 8"
+      ],
+      "fs": 200,
+      "loaded_forms": [
+        "physical_expanded"
+      ],
+      "n_frames": 8,
+      "n_signals": 1,
+      "record_name": "binformats"
+    },
+    "provenance": {
+      "all_fields_sha256": "fc81cfaa267eb21f2a919e56a178c6e8e8badb7338d5ff4de93a26d065c7d22b",
+      "segments": [],
+      "selection": {
+        "channels": [
+          0
+        ],
+        "start": 0,
+        "stop": 8
+      },
+      "source_record_name": "binformats",
+      "source_signal_record_name": "binformats"
+    },
+    "stdout": ""
+  },
+  "single_format_8:physical:uniform": {
+    "arrays": [
+      {
+        "dtype": "float64",
+        "mask_sha256": "cfcb69713fbcb862e9607600587f5aac68bb1dc08513d8b4dd7e41241d6bd8bf",
+        "shape": [
+          8,
+          1
+        ],
+        "values_sha256": "6353786707d5739899ae911643c0d266330a7e4899b3808e194e3deef218a9e7"
+      }
+    ],
+    "metadata": {
+      "all_fields_sha256": "fb0e1aa6355e1c12f29bcc71957bdaedfff4d0854e3738c3f57708da647b799d",
+      "channel_names": [
+        "sig 0, fmt 8"
+      ],
+      "fs": 200,
+      "loaded_forms": [
+        "physical_uniform"
+      ],
+      "n_frames": 8,
+      "n_signals": 1,
+      "record_name": "binformats"
+    },
+    "provenance": {
+      "all_fields_sha256": "fc81cfaa267eb21f2a919e56a178c6e8e8badb7338d5ff4de93a26d065c7d22b",
+      "segments": [],
+      "selection": {
+        "channels": [
+          0
+        ],
+        "start": 0,
+        "stop": 8
+      },
+      "source_record_name": "binformats",
+      "source_signal_record_name": "binformats"
     },
     "stdout": ""
   },
