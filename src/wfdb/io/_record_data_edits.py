@@ -442,10 +442,14 @@ def replace_record_calibration(read, adc_gain, baseline, mode):
 
 def shift_record_time(read, delta):
     """Shift the selected start date or time without changing its source."""
+    timing = _shift_base_time(read.metadata.base_date, read.metadata.base_time, delta)
+    return _replace_record_metadata(read, timing=timing)
+
+
+def _shift_base_time(base_date, base_time, delta):
+    """Apply the RecordData date, time, and range rules to a selected start."""
     if not isinstance(delta, datetime.timedelta):
         raise TypeError("delta must be a datetime.timedelta")
-    base_date = read.metadata.base_date
-    base_time = read.metadata.base_time
     if base_date is None and base_time is None:
         raise ValueError("Cannot shift a record without a base date or time")
     if base_date is not None and base_time is None:
@@ -457,7 +461,7 @@ def shift_record_time(read, delta):
             raise ValueError("Shifted date is outside years 1 to 9999") from error
         # A WFDB header cannot write a date without a time. Normalize the
         # date-only input to midnight so the edited result can be saved.
-        return _replace_record_metadata(read, timing=(shifted_date, datetime.time(0)))
+        return shifted_date, datetime.time(0)
     if base_time.tzinfo is not None:
         raise ValueError("WFDB base times cannot have time zones")
     if base_date is None:
@@ -473,12 +477,12 @@ def shift_record_time(read, delta):
         minute, clock_us = divmod(clock_us, 60 * 1_000_000)
         second, microsecond = divmod(clock_us, 1_000_000)
         shifted_time = datetime.time(hour, minute, second, microsecond)
-        return _replace_record_metadata(read, timing=(None, shifted_time))
+        return None, shifted_time
     try:
         shifted = datetime.datetime.combine(base_date, base_time) + delta
     except OverflowError as error:
         raise ValueError("Shifted date is outside years 1 to 9999") from error
-    return _replace_record_metadata(read, timing=(shifted.date(), shifted.time()))
+    return shifted.date(), shifted.time()
 
 
 def _replace_record_metadata(
