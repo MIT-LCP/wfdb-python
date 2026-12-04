@@ -1,0 +1,408 @@
+"""Private selected single-segment reads without a mutable Record."""
+
+import datetime
+from dataclasses import dataclass, replace
+
+import numpy as np
+
+from wfdb.io import _header, _signal
+from wfdb.io.metadata import (
+    ChannelMetadata,
+    LogicalSignalMetadata,
+    RecordMetadata,
+    SignalStorageMetadata,
+)
+
+
+@dataclass(frozen=True)
+class _SingleReadModel:
+    """Hold a selected view and its immutable source fields."""
+
+    selected_header: _header._ParsedSingleSegmentHeader
+    source_header: _header._ParsedSingleSegmentHeader
+    source_start: int
+    source_stop: int
+    source_channels: tuple[int, ...]
+    values: np.ndarray | tuple[np.ndarray, ...]
+    kind: str
+    expanded: bool
+    raw_alignment: bool
+    incomplete_skew_tail: bool
+    mask: np.ndarray | tuple[np.ndarray, ...] | None
+    metadata: object
+
+    def to_record(self, current_values):
+        """Project current values to a legacy Record only when requested."""
+        from wfdb.io.record import _ReadSource, _record_from_header_fields
+
+        record = _record_from_header_fields(self.selected_header)
+        field = ("e_" if self.expanded else "") + (
+            "p_signal" if self.kind == "physical" else "d_signal"
+        )
+        if self.kind == "digital":
+            if self.expanded:
+                # The legacy representation uses format-specific integer markers.
+                values = [
+                    array.filled(_signal._digi_nan(signal.fmt))
+                    for array, signal in zip(
+                        current_values, self.selected_header.signals
+                    )
+                ]
+            else:
+                values = np.asarray(current_values)
+                current_mask = np.ma.getmaskarray(current_values)
+                if np.any(current_mask):
+                    values = values.copy()
+                    for channel, signal in enumerate(self.selected_header.signals):
+                        values[current_mask[:, channel], channel] = _signal._digi_nan(
+                            signal.fmt
+                        )
+        else:
+            values = list(current_values) if self.expanded else current_values
+        setattr(record, field, values)
+        record._read_source = _ReadSource(
+            self.source_header,
+            self.source_start,
+            self.source_stop,
+            self.source_channels,
+            None,
+        )
+        skew = record.skew
+        if skew is not None and any(skew):
+            if self.raw_alignment:
+                record._read_skew = tuple(skew)
+                record._incomplete_skew_tail = self.incomplete_skew_tail
+            else:
+                record._applied_skew = list(skew)
+        return record
+
+
+def _adjust_time(base_date, base_time, fs, start):
+    """Return the selected view's date and time."""
+    if not start or base_time is None:
+        return base_date, base_time
+    delta = datetime.timedelta(seconds=start / fs)
+    if base_date is not None:
+        result = datetime.datetime.combine(base_date, base_time) + delta
+        return result.date(), result.time()
+    result = datetime.datetime.combine(datetime.date.today(), base_time) + delta
+    return base_date, result.time()
+
+
+def _check_read_inputs(length, n_sig, start, stop, channels, physical, resolution):
+    """Validate read coordinates and channels for both reader paths."""
+    if not hasattr(start, "__index__"):
+        raise TypeError("sampfrom must be an integer")
+    if not hasattr(stop, "__index__"):
+        raise TypeError("sampto must be an integer")
+    if not isinstance(channels, list):
+        raise TypeError("channels must be a list of integers")
+    if start < 0:
+        raise ValueError("sampfrom must be a non-negative integer")
+    if start > length:
+        raise ValueError("sampfrom must be shorter than the signal length")
+    if stop < 0:
+        raise ValueError("sampto must be a non-negative integer")
+    if stop > length:
+        raise ValueError("sampto must be shorter than the signal length")
+    if stop <= start:
+        raise ValueError("sampto must be greater than sampfrom")
+    if channels and min(channels) < 0:
+        raise ValueError("Input channels must all be non-negative integers")
+    if channels and max(channels) >= n_sig:
+        raise ValueError(
+            "Input channels must all be lower than the total number of channels"
+        )
+    if resolution not in (64, 32, 16, 8):
+        raise ValueError("return_res must be one of the following: 64, 32, 16, 8")
+    if physical and resolution == 8:
+        raise ValueError(
+            "return_res must be one of the following when physical is True: 64, 32, 16"
+        )
+
+
+def _smooth_frame_values(values, samples_per_frame, formats, kind):
+    """Smooth expanded frame arrays with the existing WFDB rounding rule."""
+    spf = [count or 1 for count in samples_per_frame]
+    if kind == "physical":
+        intermediate_dtype = np.dtype("float64")
+        allowed_dtypes = (np.dtype("float32"), np.dtype("float64"))
+    elif kind == "digital":
+        intermediate_dtype = np.dtype("int64")
+        allowed_dtypes = tuple(np.dtype(f"int{bits}") for bits in (8, 16, 32, 64))
+    else:
+        raise ValueError("sigtype must be 'physical' or 'digital'")
+    n_sig = len(values)
+    n_frames = len(values[0]) // spf[0]
+    input_dtypes = set()
+    for channel in range(n_sig):
+        if len(values[channel]) != n_frames * spf[channel]:
+            raise ValueError(
+                "length mismatch: signal %d has %d samples, expected %dx%d"
+                % (channel, len(values), n_frames, spf[channel])
+            )
+        input_dtypes.add(values[channel].dtype)
+    for output_dtype in allowed_dtypes:
+        if all(dtype <= output_dtype for dtype in input_dtypes):
+            break
+    result = np.empty((n_frames, n_sig), dtype=output_dtype)
+    for channel in range(n_sig):
+        count = spf[channel]
+        if count == 1:
+            result[:, channel] = values[channel]
+            continue
+        invalid = (
+            _signal._digi_nan(formats[channel])
+            if kind == "digital" and formats and formats[channel]
+            else None
+        )
+        frames = values[channel].reshape(-1, count)
+        for start in range(0, n_frames, 65536):
+            stop = start + 65536
+            chunk = frames[start:stop, :]
+            total = np.sum(chunk, axis=1, dtype=intermediate_dtype)
+            if kind == "digital":
+                quotient, remainder = np.divmod(total, count)
+                quotient += remainder >= (count + 1) // 2
+                result[start:stop, channel] = quotient
+            else:
+                result[start:stop, channel] = total / count
+            if invalid is not None:
+                missing = np.any(chunk == invalid, axis=1)
+                result[start:stop, channel][missing] = invalid
+    return result
+
+
+def _dac_values(values, formats, gains, baselines, expanded, resolution):
+    """Convert digital arrays to physical values from explicit calibration."""
+    dtype = (
+        "float64" if resolution == 64 else "float32" if resolution == 32 else "float16"
+    )
+    if expanded:
+        converted = []
+        for array, fmt, gain, baseline in zip(values, formats, gains, baselines):
+            missing = array == _signal._digi_nan(fmt)
+            physical = array.astype(dtype, copy=False)
+            np.subtract(physical, baseline, physical)
+            np.divide(physical, gain, physical)
+            physical[missing] = np.nan
+            converted.append(physical)
+        return converted
+    missing = values == _signal._digi_nan(formats)
+    converted = values.astype(dtype, copy=False)
+    np.subtract(converted, baselines, converted)
+    np.divide(converted, gains, converted)
+    converted[missing] = np.nan
+    return converted
+
+
+def _digital_mask(values, channels, expanded):
+    """Find missing samples without making a mask for gap-free reads."""
+    if expanded:
+        masks = None
+        for index, (array, signal) in enumerate(zip(values, channels)):
+            missing = array == _signal._digi_nan(signal.fmt)
+            if np.any(missing):
+                if masks is None:
+                    masks = [np.ma.nomask] * len(values)
+                masks[index] = missing
+        return None if masks is None else tuple(masks)
+    markers = [_signal._digi_nan(signal.fmt) for signal in channels]
+    masks = values == (markers[0] if len(set(markers)) == 1 else markers)
+    return masks if np.any(masks) else None
+
+
+def read_single_segment(
+    parsed,
+    *,
+    dir_name,
+    wfdb_archive,
+    start,
+    stop,
+    channels,
+    channel_names,
+    missing_channels,
+    kind,
+    layout,
+    signal_alignment,
+    resolution,
+):
+    """Decode one parsed header directly into a selected private model."""
+    from wfdb.io.record import _get_wanted_channels
+
+    fields = parsed.record_fields
+    signals = parsed.signals
+    if fields.sig_len is None:
+        first_file = signals[0].file_name
+        length = _signal._infer_sig_len(
+            file_name=first_file,
+            fmt=signals[0].fmt,
+            tsamps_per_frame=sum(
+                signal.samps_per_frame or 1
+                for signal in signals
+                if signal.file_name == first_file
+            ),
+            byte_offset=signals[0].byte_offset,
+            dir_name=dir_name,
+            pn_dir=None,
+            wfdb_archive=wfdb_archive,
+        )
+    else:
+        length = fields.sig_len
+    if stop is None:
+        stop = length
+    if channel_names is not None:
+        available = [signal.sig_name for signal in signals]
+        if missing_channels == "error":
+            missing = list(
+                dict.fromkeys(name for name in channel_names if name not in available)
+            )
+            if missing:
+                raise ValueError(
+                    f"Unknown channel name(s): {missing!r}; "
+                    f"available channel names: {available!r}"
+                )
+        channels = _get_wanted_channels(channel_names, available)
+        if missing_channels == "ignore" and not channels:
+            raise ValueError("None of the requested channel names are present")
+    elif channels is None:
+        channels = list(range(fields.n_sig))
+    _check_read_inputs(
+        length, fields.n_sig, start, stop, channels, kind == "physical", resolution
+    )
+    selected = tuple(signals[channel] for channel in channels)
+    arrays = _signal._rd_segment(
+        file_name=[signal.file_name for signal in signals],
+        dir_name=dir_name,
+        pn_dir=None,
+        fmt=[signal.fmt for signal in signals],
+        n_sig=fields.n_sig,
+        sig_len=length,
+        byte_offset=[signal.byte_offset for signal in signals],
+        samps_per_frame=[signal.samps_per_frame for signal in signals],
+        skew=[signal.skew for signal in signals],
+        init_value=[signal.init_value for signal in signals],
+        sampfrom=start,
+        sampto=stop,
+        channels=channels,
+        ignore_skew=signal_alignment == "raw",
+        return_res=resolution,
+        wfdb_archive=wfdb_archive,
+    )
+    expanded = layout == "expanded"
+    if expanded:
+        digital = tuple(arrays)
+    else:
+        digital = _smooth_frame_values(
+            arrays,
+            [signal.samps_per_frame for signal in selected],
+            [signal.fmt for signal in selected],
+            "digital",
+        )
+    if (stop - start) != length:
+        if expanded:
+            checksums = _signal._digital_checksums(digital, expanded=True)
+            selected = tuple(
+                replace(signal, checksum=checksum, init_value=int(array[0]))
+                for signal, checksum, array in zip(selected, checksums, digital)
+            )
+        else:
+            checksums = _signal._digital_checksums(digital, expanded=False)
+            selected = tuple(
+                replace(
+                    signal,
+                    checksum=checksum,
+                    init_value=int(digital[0, index]),
+                )
+                for index, (signal, checksum) in enumerate(zip(selected, checksums))
+            )
+    if kind == "physical":
+        values = _dac_values(
+            digital,
+            [signal.fmt for signal in selected],
+            [signal.adc_gain for signal in selected],
+            [signal.baseline for signal in selected],
+            expanded,
+            resolution,
+        )
+        if expanded:
+            values = tuple(values)
+        mask = None
+    else:
+        dtype = f"int{resolution}"
+        arrays = digital if expanded else (digital,)
+        converted = []
+        for array in arrays:
+            if array.dtype != dtype:
+                if not np.can_cast(array.dtype, dtype, "safe"):
+                    raise ValueError(
+                        "Cannot convert digital samples to lower dtype. "
+                        "Risk of overflow/underflow."
+                    )
+                array = array.astype(dtype, copy=False)
+            converted.append(array)
+        values = tuple(converted) if expanded else converted[0]
+        mask = _digital_mask(values, selected, expanded)
+    base_date, base_time = _adjust_time(
+        fields.base_date, fields.base_time, fields.fs, start
+    )
+    selected_fields = replace(
+        fields,
+        n_sig=len(selected),
+        sig_len=stop - start,
+        base_date=base_date,
+        base_time=base_time,
+    )
+    selected_header = _header._ParsedSingleSegmentHeader(
+        selected_fields, selected, parsed.comments
+    )
+    channel_metadata = tuple(
+        ChannelMetadata(
+            logical=LogicalSignalMetadata(
+                name=signal.sig_name,
+                units=signal.units,
+                adc_gain=signal.adc_gain,
+                baseline=signal.baseline,
+            ),
+            storage=SignalStorageMetadata(
+                file_name=signal.file_name,
+                format=signal.fmt,
+                samples_per_frame=signal.samps_per_frame,
+                byte_offset=signal.byte_offset,
+                adc_res=signal.adc_res,
+                adc_zero=signal.adc_zero,
+                init_value=signal.init_value,
+                checksum=signal.checksum,
+                block_size=signal.block_size,
+            ),
+        )
+        for signal in selected
+    )
+    metadata = RecordMetadata(
+        record_name=fields.record_name,
+        n_signals=len(selected),
+        n_frames=stop - start,
+        fs=fields.fs,
+        base_time=base_time,
+        base_date=base_date,
+        comments=tuple(parsed.comments),
+        signals=tuple(channel.logical for channel in channel_metadata),
+        loaded_forms=(f"{kind}_{layout}",),
+        channels=channel_metadata,
+    )
+    return _SingleReadModel(
+        selected_header=selected_header,
+        source_header=parsed,
+        source_start=start,
+        source_stop=stop,
+        source_channels=tuple(channels),
+        values=values,
+        kind=kind,
+        expanded=expanded,
+        raw_alignment=signal_alignment == "raw",
+        incomplete_skew_tail=signal_alignment == "raw"
+        and stop < length
+        and any(signal.skew not in (None, 0) for signal in selected),
+        mask=mask,
+        metadata=metadata,
+    )

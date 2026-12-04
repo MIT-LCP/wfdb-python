@@ -622,70 +622,22 @@ class SignalMixin:
         >>> record.adc(inplace=True)
 
         """
-        # The digital NAN values for each channel
-        d_nans = _digi_nan(self.fmt)
+        from wfdb.io._read_model import _dac_values
 
-        # Get the appropriate float dtype
-        if return_res == 64:
-            floatdtype = "float64"
-        elif return_res == 32:
-            floatdtype = "float32"
-        else:
-            floatdtype = "float16"
-
-        # Do inplace conversion and set relevant variables.
+        values = self.e_d_signal if expanded else self.d_signal
+        physical = _dac_values(
+            values, self.fmt, self.adc_gain, self.baseline, expanded, return_res
+        )
         if inplace:
             if expanded:
-                for ch in range(self.n_sig):
-                    # NAN locations for the channel
-                    ch_nanlocs = self.e_d_signal[ch] == d_nans[ch]
-                    self.e_d_signal[ch] = self.e_d_signal[ch].astype(
-                        floatdtype, copy=False
-                    )
-                    np.subtract(
-                        self.e_d_signal[ch],
-                        self.baseline[ch],
-                        self.e_d_signal[ch],
-                    )
-                    np.divide(
-                        self.e_d_signal[ch],
-                        self.adc_gain[ch],
-                        self.e_d_signal[ch],
-                    )
-                    self.e_d_signal[ch][ch_nanlocs] = np.nan
+                self.e_d_signal[:] = physical
                 self.e_p_signal = self.e_d_signal
                 self.e_d_signal = None
             else:
-                nanlocs = self.d_signal == d_nans
-                # Do float conversion immediately to avoid potential under/overflow
-                # of efficient int dtype
-                self.d_signal = self.d_signal.astype(floatdtype, copy=False)
-                np.subtract(self.d_signal, self.baseline, self.d_signal)
-                np.divide(self.d_signal, self.adc_gain, self.d_signal)
-                self.d_signal[nanlocs] = np.nan
-                self.p_signal = self.d_signal
+                self.p_signal = physical
                 self.d_signal = None
-
-        # Return the variable
-        else:
-            if expanded:
-                p_signal = []
-                for ch in range(self.n_sig):
-                    # NAN locations for the channel
-                    ch_nanlocs = self.e_d_signal[ch] == d_nans[ch]
-                    ch_p_signal = self.e_d_signal[ch].astype(floatdtype, copy=False)
-                    np.subtract(ch_p_signal, self.baseline[ch], ch_p_signal)
-                    np.divide(ch_p_signal, self.adc_gain[ch], ch_p_signal)
-                    ch_p_signal[ch_nanlocs] = np.nan
-                    p_signal.append(ch_p_signal)
-            else:
-                nanlocs = self.d_signal == d_nans
-                p_signal = self.d_signal.astype(floatdtype, copy=False)
-                np.subtract(p_signal, self.baseline, p_signal)
-                np.divide(p_signal, self.adc_gain, p_signal)
-                p_signal[nanlocs] = np.nan
-
-            return p_signal
+            return None
+        return physical
 
     def calc_adc_gain_baseline(self, ch, minvals, maxvals):
         """Compute adc_gain and baseline parameters for a given channel.
@@ -1033,83 +985,10 @@ class SignalMixin:
             Tranformed expanded signal into uniform signal.
 
         """
-        spf = self.samps_per_frame[:]
-        for ch in range(len(spf)):
-            if spf[ch] is None:
-                spf[ch] = 1
+        from wfdb.io._read_model import _smooth_frame_values
 
-        # The output data type should be the smallest type that can
-        # represent any input sample value.  The intermediate data type
-        # must be able to represent the sum of spf[ch] sample values.
-
-        if sigtype == "physical":
-            expanded_signal = self.e_p_signal
-            intermediate_dtype = np.dtype("float64")
-            allowed_dtypes = [
-                np.dtype("float32"),
-                np.dtype("float64"),
-            ]
-        elif sigtype == "digital":
-            expanded_signal = self.e_d_signal
-            intermediate_dtype = np.dtype("int64")
-            allowed_dtypes = [
-                np.dtype("int8"),
-                np.dtype("int16"),
-                np.dtype("int32"),
-                np.dtype("int64"),
-            ]
-        else:
-            raise ValueError("sigtype must be 'physical' or 'digital'")
-
-        n_sig = len(expanded_signal)
-        sig_len = len(expanded_signal[0]) // spf[0]
-        input_dtypes = set()
-        for ch in range(n_sig):
-            if len(expanded_signal[ch]) != sig_len * spf[ch]:
-                raise ValueError(
-                    "length mismatch: signal %d has %d samples,"
-                    " expected %dx%d" % (ch, len(expanded_signal), sig_len, spf[ch])
-                )
-            input_dtypes.add(expanded_signal[ch].dtype)
-
-        for output_dtype in allowed_dtypes:
-            if all(dt <= output_dtype for dt in input_dtypes):
-                break
-
-        signal = np.empty((sig_len, n_sig), dtype=output_dtype)
-
-        # Large input arrays will be processed in chunks to avoid the need
-        # to allocate a single huge temporary array.
-        CHUNK_SIZE = 65536
-
-        for ch in range(n_sig):
-            if spf[ch] == 1:
-                signal[:, ch] = expanded_signal[ch]
-            else:
-                # As in the WFDB library, a frame with an invalid sample gives
-                # an invalid value. Physical samples are already NaN.
-                invalid = None
-                if sigtype == "digital" and self.fmt and self.fmt[ch]:
-                    invalid = _digi_nan(self.fmt[ch])
-                frames = expanded_signal[ch].reshape(-1, spf[ch])
-                for chunk_start in range(0, sig_len, CHUNK_SIZE):
-                    chunk_end = chunk_start + CHUNK_SIZE
-                    chunk = frames[chunk_start:chunk_end, :]
-                    signal_sum = np.sum(chunk, axis=1, dtype=intermediate_dtype)
-                    if sigtype == "digital":
-                        # Match WFDB C low-resolution mode: nearest integer,
-                        # with exact halfway cases rounded upward. Divide
-                        # before rounding to avoid overflowing int64 sums.
-                        quotient, remainder = np.divmod(signal_sum, spf[ch])
-                        quotient += remainder >= (spf[ch] + 1) // 2
-                        signal[chunk_start:chunk_end, ch] = quotient
-                    else:
-                        signal[chunk_start:chunk_end, ch] = signal_sum / spf[ch]
-                    if invalid is not None:
-                        has_invalid = np.any(chunk == invalid, axis=1)
-                        signal[chunk_start:chunk_end, ch][has_invalid] = invalid
-
-        return signal
+        values = self.e_p_signal if sigtype == "physical" else self.e_d_signal
+        return _smooth_frame_values(values, self.samps_per_frame, self.fmt, sigtype)
 
 
 # ------------------- Reading Signals -------------------#

@@ -935,41 +935,11 @@ class BaseRecord:
         N/A
 
         """
-        # Data Type Check
-        if not hasattr(sampfrom, "__index__"):
-            raise TypeError("sampfrom must be an integer")
-        if not hasattr(sampto, "__index__"):
-            raise TypeError("sampto must be an integer")
-        if not isinstance(channels, list):
-            raise TypeError("channels must be a list of integers")
+        from wfdb.io._read_model import _check_read_inputs
 
-        # Duration Ranges
-        if sampfrom < 0:
-            raise ValueError("sampfrom must be a non-negative integer")
-        if sampfrom > self.sig_len:
-            raise ValueError("sampfrom must be shorter than the signal length")
-        if sampto < 0:
-            raise ValueError("sampto must be a non-negative integer")
-        if sampto > self.sig_len:
-            raise ValueError("sampto must be shorter than the signal length")
-        if sampto <= sampfrom:
-            raise ValueError("sampto must be greater than sampfrom")
-
-        # Channel Ranges
-        if len(channels):
-            if min(channels) < 0:
-                raise ValueError("Input channels must all be non-negative integers")
-            if max(channels) > self.n_sig - 1:
-                raise ValueError(
-                    "Input channels must all be lower than the total number of channels"
-                )
-
-        if return_res not in [64, 32, 16, 8]:
-            raise ValueError("return_res must be one of the following: 64, 32, 16, 8")
-        if physical and return_res == 8:
-            raise ValueError(
-                "return_res must be one of the following when physical is True: 64, 32, 16"
-            )
+        _check_read_inputs(
+            self.sig_len, self.n_sig, sampfrom, sampto, channels, physical, return_res
+        )
 
     def _adjust_datetime(self, sampfrom: int):
         """Adjust date and time fields to reflect user input if possible.
@@ -987,19 +957,11 @@ class BaseRecord:
         N/A
 
         """
-        if sampfrom:
-            dt_seconds = sampfrom / self.fs
-            if self.base_date and self.base_time:
-                self.base_datetime += datetime.timedelta(seconds=dt_seconds)
-            # We can calculate the time even if there is no date
-            elif self.base_time:
-                tmp_datetime = datetime.datetime.combine(
-                    datetime.datetime.today().date(), self.base_time
-                )
-                self.base_time = (
-                    tmp_datetime + datetime.timedelta(seconds=dt_seconds)
-                ).time()
-            # Cannot calculate date or time if there is only date
+        from wfdb.io._read_model import _adjust_time
+
+        self.base_date, self.base_time = _adjust_time(
+            self.base_date, self.base_time, self.fs, sampfrom
+        )
 
 
 class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
@@ -3849,11 +3811,60 @@ def read_signals(
         snapshot of the returned selection.
 
     """
-    from wfdb.io.signal_values import _from_record
+    from wfdb.io.signal_values import _from_record, _from_single_model
+
+    _check_new_read_options(kind, layout, resolution, start, stop)
+    if signal_alignment not in ("aligned", "raw"):
+        raise ValueError("signal_alignment must be 'aligned' or 'raw'")
+    channels, channel_names = _normalize_modern_channel_selection(
+        channels, channel_names, missing_channels
+    )
+    normalized_path = _normalize_header_filename(path)
+    if is_archive_path(normalized_path):
+        _check_archive_read_args(normalized_path, None)
+        archive_context = WFDBArchive(normalized_path, mode="r")
+    else:
+        archive_context = contextlib.nullcontext()
+    with archive_context as archive:
+        parsed = _read_header_fields(normalized_path, None, archive)
+        if (
+            isinstance(parsed, _header._ParsedSingleSegmentHeader)
+            and parsed.signals
+            and parsed.record_fields.sig_len != 0
+        ):
+            from wfdb.io._read_model import read_single_segment
+
+            dir_name, _ = _split_path(normalized_path)
+            if not any(dir_name.startswith(proto) for proto in READ_URI_PROTOCOLS):
+                dir_name = os.path.abspath(dir_name)
+            try:
+                model = read_single_segment(
+                    parsed,
+                    dir_name=dir_name,
+                    wfdb_archive=archive,
+                    start=start,
+                    stop=stop,
+                    channels=channels,
+                    channel_names=channel_names,
+                    missing_channels=missing_channels,
+                    kind=kind,
+                    layout=layout,
+                    signal_alignment=signal_alignment,
+                    resolution=resolution,
+                )
+            except (TypeError, ValueError) as error:
+                message = str(error)
+                if message.startswith(("sampfrom ", "sampto ")):
+                    message = message.replace("sampfrom", "start").replace(
+                        "sampto", "stop"
+                    )
+                    raise type(error)(message) from error
+                raise
+            return _from_single_model(model)
 
     expanded = layout == "expanded"
     record = read_record(
-        path,
+        normalized_path,
         start=start,
         stop=stop,
         channels=channels,
