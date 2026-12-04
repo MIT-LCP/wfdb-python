@@ -121,8 +121,8 @@ def parse_header_content(
 
     """
     header_lines, comment_lines = [], []
-    for raw_line in header_content.splitlines(keepends=True):
-        line = raw_line.rstrip("\r\n")
+    for raw_line in header_content.split("\n"):
+        line = raw_line.removesuffix("\r")
         stripped = line.strip()
         # Comment line
         if stripped.startswith("#"):

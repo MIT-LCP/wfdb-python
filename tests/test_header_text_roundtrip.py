@@ -33,9 +33,10 @@ def test_unicode_header_round_trip(tmp_path, source):
     assert header.signals[0].name == "ÉCG lead II"
     assert header.signals[0].units == "µV"
     assert header.comments == comments
-    assert wfdb.read_signals(
-        path, kind="physical", layout="uniform"
-    ).metadata.comments == comments
+    assert (
+        wfdb.read_signals(path, kind="physical", layout="uniform").metadata.comments
+        == comments
+    )
 
 
 @pytest.mark.parametrize("source", ["local", "cloud", "archive"])
@@ -96,6 +97,34 @@ def test_comments_keep_edge_spaces_and_hashes_with_crlf(tmp_path):
     header = wfdb.read_header(path)
     assert header.signals[0].name == "I"
     assert header.comments == ("#hash", " leading space ", "trailing space  ")
+
+
+@pytest.mark.parametrize(
+    ("comment", "encoding"),
+    [
+        ("wait\x85 then more", "latin-1"),
+        ("a\u2028b", "utf-8"),
+        ("a\x1bb", "utf-8"),
+    ],
+)
+def test_non_line_break_characters_do_not_split_comments(tmp_path, comment, encoding):
+    """Only LF, not other Unicode separators, ends a header line."""
+    path = tmp_path / "rec.hea"
+    path.write_bytes(
+        b"rec 1 250 2\nrec.dat 16 200/mV 16 0 0 0 0 I\n"
+        + ("# " + comment + "\n").encode(encoding)
+    )
+    assert wfdb.read_header(tmp_path / "rec").comments == (comment,)
+
+
+def test_unicode_separator_in_signal_name_does_not_split_line(tmp_path):
+    """A Unicode separator inside a legacy name stays on its signal line."""
+    name = "ML\u2028II"
+    path = tmp_path / "rec.hea"
+    path.write_bytes(
+        b"rec 1 250 2\n" + f"rec.dat 16 200/mV 16 0 0 0 0 {name}\n".encode()
+    )
+    assert wfdb.read_header(tmp_path / "rec").signals[0].name == name
 
 
 def test_physionet_header_uses_same_decoder(monkeypatch):

@@ -627,7 +627,8 @@ Names must be unique when supplied; they may contain internal spaces. WFDB's
 signal description is the channel name, so there is no separate description
 field. ``RecordData.with_comments([...])`` replaces the record comments.
 These methods accept printable Unicode text. Comments can begin or end with
-spaces or ``#``; the header reader preserves them. They validate supplied
+spaces or ``#``; the header reader removes the initial ``#`` and one optional
+space, then preserves the rest. They validate supplied
 text immediately and return independent arrays. They update the selected view and leave
 ``source_header`` unchanged.
 Changing a unit label does not rescale the samples or change gain and
