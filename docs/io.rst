@@ -568,7 +568,7 @@ files that either reader accepts.
 .. autoclass:: wfdb.io.RecordData
     :no-index:
     :members: to_physical, to_digital, to_legacy_record, select,
-              with_values, with_channels, with_comments, write
+              with_values, with_channels, with_comments, shift_time, write
 
 .. autoclass:: wfdb.io.UniformSignals
     :no-index:
@@ -619,6 +619,17 @@ return independent arrays. They update the selected view and leave
 ``source_header`` unchanged.
 Changing a unit label does not rescale the samples or change gain and
 baseline; use it to correct a mislabeled header, not to convert units.
+
+``RecordData.shift_time(timedelta(...))`` changes the selected start date and
+time without changing samples. A time-only value wraps within the day, so
+whole-day shifts have no visible effect without a date. A date-only value
+accepts whole-day shifts and gains a midnight time because WFDB headers
+cannot write a date without a time. The result has independent arrays, and
+``source_header`` still contains the original timestamp. A written record
+uses the shifted timestamp; the in-memory result still exposes the original
+through provenance. Comments, annotations, and counter fields are unchanged.
+For de-identification, review comments separately with ``with_comments`` and
+do not share the result's source provenance if it is sensitive.
 
 .. code-block:: python
 

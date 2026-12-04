@@ -1,6 +1,7 @@
 """Validated edits of selected record data and its private read model."""
 
 import copy
+import datetime
 import operator
 import re
 from dataclasses import replace
@@ -349,7 +350,7 @@ def replace_record_channel_metadata(read, names, units):
         if any(not unit or re.search(r"\s", unit) for unit in units):
             raise ValueError("units must be nonempty and contain no whitespace")
         _require_printable_ascii(units)
-    return _replace_record_text(read, names=names, units=units)
+    return _replace_record_metadata(read, names=names, units=units)
 
 
 def replace_record_comments(read, comments):
@@ -360,11 +361,54 @@ def replace_record_comments(read, comments):
     if any(comment != comment.strip(" #") for comment in comments):
         raise ValueError("comments must not start or end with spaces or '#'")
     _require_printable_ascii(comments)
-    return _replace_record_text(read, comments=comments)
+    return _replace_record_metadata(read, comments=comments)
 
 
-def _replace_record_text(read, *, names=None, units=None, comments=None):
-    """Copy arrays and change only the selected view's header text."""
+def shift_record_time(read, delta):
+    """Shift the selected start date or time without changing its source."""
+    if not isinstance(delta, datetime.timedelta):
+        raise TypeError("delta must be a datetime.timedelta")
+    base_date = read.metadata.base_date
+    base_time = read.metadata.base_time
+    if base_date is None and base_time is None:
+        raise ValueError("Cannot shift a record without a base date or time")
+    if base_date is not None and base_time is None:
+        if delta.seconds or delta.microseconds:
+            raise ValueError("A date-only record can shift by whole days only")
+        try:
+            shifted_date = base_date + delta
+        except OverflowError as error:
+            raise ValueError("Shifted date is outside years 1 to 9999") from error
+        # A WFDB header cannot write a date without a time. Normalize the
+        # date-only input to midnight so the edited result can be saved.
+        return _replace_record_metadata(read, timing=(shifted_date, datetime.time(0)))
+    if base_time.tzinfo is not None:
+        raise ValueError("WFDB base times cannot have time zones")
+    if base_date is None:
+        day_us = 24 * 60 * 60 * 1_000_000
+        clock_us = (
+            base_time.hour * 3600 + base_time.minute * 60 + base_time.second
+        ) * 1_000_000 + base_time.microsecond
+        delta_us = (
+            delta.days * 24 * 60 * 60 + delta.seconds
+        ) * 1_000_000 + delta.microseconds
+        clock_us = (clock_us + delta_us) % day_us
+        hour, clock_us = divmod(clock_us, 3600 * 1_000_000)
+        minute, clock_us = divmod(clock_us, 60 * 1_000_000)
+        second, microsecond = divmod(clock_us, 1_000_000)
+        shifted_time = datetime.time(hour, minute, second, microsecond)
+        return _replace_record_metadata(read, timing=(None, shifted_time))
+    try:
+        shifted = datetime.datetime.combine(base_date, base_time) + delta
+    except OverflowError as error:
+        raise ValueError("Shifted date is outside years 1 to 9999") from error
+    return _replace_record_metadata(read, timing=(shifted.date(), shifted.time()))
+
+
+def _replace_record_metadata(
+    read, *, names=None, units=None, comments=None, timing=None
+):
+    """Copy arrays and change only the selected view's header metadata."""
     model = read._model
     expanded = isinstance(read.signals, ExpandedSignals)
     if read.signals.kind == "digital":
@@ -388,6 +432,8 @@ def _replace_record_text(read, *, names=None, units=None, comments=None):
             record.units = list(units)
         if comments is not None:
             record.comments = list(comments)
+        if timing is not None:
+            record.base_date, record.base_time = timing
         field = ("e_" if expanded else "") + (
             "p_signal" if read.signals.kind == "physical" else "d_signal"
         )
@@ -411,8 +457,14 @@ def _replace_record_text(read, *, names=None, units=None, comments=None):
         selected_comments = (
             model.selected_header.comments if comments is None else comments
         )
+        fields = model.selected_header.record_fields
+        if timing is not None:
+            fields = replace(fields, base_date=timing[0], base_time=timing[1])
         header = replace(
-            model.selected_header, signals=selected, comments=selected_comments
+            model.selected_header,
+            record_fields=fields,
+            signals=selected,
+            comments=selected_comments,
         )
         metadata = _metadata_for_view(
             header.record_fields,

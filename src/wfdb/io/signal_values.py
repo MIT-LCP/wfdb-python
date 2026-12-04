@@ -1,6 +1,7 @@
 """Explicit representations of loaded WFDB signal values."""
 
 import copy
+import datetime
 import os
 from dataclasses import dataclass, replace
 from typing import Literal
@@ -85,9 +86,9 @@ class RecordData:
     segments. Conversions return another ``RecordData`` and leave this one
     unchanged. Use ``write`` to save the selected values.
     Construct results through ``read_signals`` or ``read_segments``. Use
-    ``select``, ``with_values``, ``with_channels``, and ``with_comments`` for
-    validated edits; ``dataclasses.replace`` cannot construct a complete
-    result with source provenance.
+    ``select``, ``with_values``, ``with_channels``, ``with_comments``, and
+    ``shift_time`` for validated edits; ``dataclasses.replace`` cannot
+    construct a complete result with source provenance.
     """
 
     signals: UniformSignals | ExpandedSignals
@@ -381,6 +382,32 @@ class RecordData:
         from wfdb.io._record_data_edits import replace_record_comments
 
         return replace_record_comments(self, comments)
+
+    def shift_time(self, delta: datetime.timedelta) -> "RecordData":
+        """Return a copy with its selected start date or time shifted.
+
+        A complete date and time shift together. A time without a date wraps
+        within the day; whole days in ``delta`` have no visible effect. A date
+        without a time accepts whole-day shifts only and gains a midnight
+        time, because WFDB cannot write a date without a time. The original
+        ``source_header`` keeps its timestamp, while a written header uses the
+        shifted one. This method does not change comments, annotations, or
+        counter fields; comments that identify someone need a separate edit.
+        The returned arrays and masks are independent of this object.
+
+        Parameters
+        ----------
+        delta : datetime.timedelta
+            Signed amount to add to the selected start date or time.
+
+        Returns
+        -------
+        RecordData
+            An independent result with the shifted selected start.
+        """
+        from wfdb.io._record_data_edits import shift_record_time
+
+        return shift_record_time(self, delta)
 
     def write(
         self,
