@@ -253,16 +253,24 @@ def test_fixed_layout_all_gap_has_clear_error(tmp_path):
         wfdb.read_signals(tmp_path / "empty", kind="digital", layout="uniform")
 
 
-def test_empty_uniform_selection_keeps_empty_legacy_features(capsys):
-    """The lazy legacy projection retains empty per-channel lists."""
+@pytest.mark.parametrize("kind", ["physical", "digital"])
+def test_empty_uniform_selection_matches_legacy_record(capsys, kind):
+    """The empty projection retains exactly the legacy Record fields."""
+    path = "sample-data/multi-segment/p000878/p000878-2137-10-26-16-57"
+    options = {"stop": 5, "force_channels": False}
     read = wfdb.read_signals(
-        "sample-data/multi-segment/p000878/p000878-2137-10-26-16-57",
-        kind="digital",
+        path,
+        kind=kind,
         layout="uniform",
-        stop=5,
-        force_channels=False,
+        **options,
     )
     capsys.readouterr()
-    legacy = read.to_legacy_record()
-    assert legacy.init_value == []
-    assert legacy.checksum == []
+    expected = _record_view(path, kind, "uniform", options).to_legacy_record()
+    capsys.readouterr()
+    actual = read.to_legacy_record()
+    assert vars(actual).keys() == vars(expected).keys()
+    for name, value in vars(expected).items():
+        if isinstance(value, np.ndarray):
+            np.testing.assert_array_equal(getattr(actual, name), value)
+        else:
+            assert getattr(actual, name) == value, name
