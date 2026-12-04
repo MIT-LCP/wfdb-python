@@ -1,0 +1,146 @@
+"""Compare selected reads with checked-in v5.17.0 results."""
+
+import contextlib
+import dataclasses
+import datetime
+import hashlib
+import io
+import json
+import math
+import os
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+import wfdb
+
+CASES = {
+    "single_basic": ("sample-data/100", {"stop": 8}),
+    "single_selected": (
+        "sample-data/100",
+        {"start": 10, "stop": 20, "channels": [1, 0]},
+    ),
+    "single_mixed": (
+        "sample-data/mixedsignals",
+        {"start": 10, "stop": 20, "channels": [3, 0]},
+    ),
+    "single_frame": ("sample-data/test01_00s_frame", {"stop": 3}),
+    "single_skew_raw": (
+        "sample-data/100skew",
+        {"start": 10, "stop": 20, "signal_alignment": "raw"},
+    ),
+    "single_name_ignore": (
+        "sample-data/100",
+        {
+            "stop": 8,
+            "channel_names": ["V5", "__missing__"],
+            "missing_channels": "ignore",
+        },
+    ),
+    "single_format_8": ("sample-data/n8_evoked_raw_95_F1_R9", {"stop": 8}),
+    "multi_fixed_boundary": (
+        "sample-data/multi-segment/fixed1/v102s",
+        {"start": 74996, "stop": 75004, "channels": [3, 0]},
+    ),
+    "multi_fixed_later": (
+        "sample-data/multi-segment/fixed1/v102s",
+        {"start": 150000, "stop": 150008, "channels": [3, 0]},
+    ),
+    "multi_041s_boundary": (
+        "sample-data/multi-segment/041s/041s",
+        {"start": 996, "stop": 1004, "channels": [3, 0]},
+    ),
+    "multi_variable_names": (
+        "sample-data/multi-segment/s25047/s25047-2704-05-04-10-44",
+        {"start": 0, "stop": 8, "channel_names": ["ABP", "II"]},
+    ),
+    "multi_variable_empty_selection": (
+        "sample-data/multi-segment/p000878/p000878-2137-10-26-16-57",
+        {"stop": 5, "force_channels": False},
+    ),
+}
+VARIANTS = tuple(
+    (case, kind, layout)
+    for case in CASES
+    for kind in ("physical", "digital")
+    for layout in ("uniform", "expanded")
+)
+FIXTURE = Path(__file__).parent / "fixtures" / "read_model_v5_17.json"
+
+
+def _plain(value):
+    """Convert metadata and provenance to stable JSON-compatible values."""
+    if dataclasses.is_dataclass(value):
+        return {
+            field.name: _plain(getattr(value, field.name))
+            for field in dataclasses.fields(value)
+        }
+    if isinstance(value, np.generic):
+        return _plain(value.item())
+    if isinstance(value, (datetime.date, datetime.time)):
+        return value.isoformat()
+    if isinstance(value, (tuple, list)):
+        return [_plain(item) for item in value]
+    if isinstance(value, dict):
+        return {key: _plain(item) for key, item in value.items()}
+    if isinstance(value, float):
+        if math.isnan(value):
+            return "NaN"
+        if math.isinf(value):
+            return "Infinity" if value > 0 else "-Infinity"
+        return round(value, 12)
+    if value is None or isinstance(value, (bool, int, str)):
+        return value
+    raise TypeError(f"Unsupported snapshot value: {type(value).__name__}")
+
+
+def _digest(value):
+    """Hash normalized samples independently from their missing mask."""
+    payload = json.dumps(_plain(value), sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(payload.encode()).hexdigest()
+
+
+def _array_snapshot(array):
+    values = np.asarray(np.ma.getdata(array))
+    mask = np.ma.getmaskarray(array)
+    return {
+        "dtype": str(values.dtype),
+        "shape": list(values.shape),
+        "values_sha256": _digest(values.tolist()),
+        "mask_sha256": _digest(mask.tolist()),
+    }
+
+
+def snapshot(case, kind, layout):
+    """Fingerprint one read without creating a legacy Record for comparison."""
+    path, options = CASES[case]
+    output = io.StringIO()
+    with contextlib.redirect_stdout(output):
+        try:
+            read = wfdb.read_signals(path, kind=kind, layout=layout, **options)
+        except Exception as error:
+            result = {
+                "error_type": type(error).__name__,
+                "error": str(error).replace(os.getcwd(), "<ROOT>"),
+            }
+        else:
+            arrays = read.signals.values
+            arrays = arrays if isinstance(arrays, tuple) else (arrays,)
+            result = {
+                "arrays": [_array_snapshot(array) for array in arrays],
+                "metadata": _plain(read.metadata),
+                "source_header": _plain(read.source_header),
+                "source_signal_header": _plain(read.source_signal_header),
+                "source_selection": _plain(read.source_selection),
+                "source_segments": _plain(read.source_segments),
+            }
+    result["stdout"] = output.getvalue()
+    return result
+
+
+@pytest.mark.parametrize(("case", "kind", "layout"), VARIANTS)
+def test_read_matches_v5_17_snapshot(case, kind, layout):
+    """Selected values, masks, metadata and provenance match the release."""
+    expected = json.loads(FIXTURE.read_text())[f"{case}:{kind}:{layout}"]
+    assert snapshot(case, kind, layout) == expected
