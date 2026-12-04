@@ -53,6 +53,7 @@ record = wfdb.read_record("path/to/record", layout="uniform")
 | Read a selected, combined record | `read_record` |
 | Inspect a header without loading samples | `read_header` |
 | Keep a multi-segment record's boundaries | `read_segments` |
+| Write a multi-segment record with its boundaries | `write_segments` |
 | Read an annotation file | `read_annotations` |
 | Plot signals and annotations | `record.plot(annotation=...)` |
 | Write a loaded record or an array | `write_record` or `write_signals` |
@@ -94,6 +95,22 @@ channel names, sampling frequency, and other metadata:
 selected = record.select(start=0, stop=1000)
 wfdb.write_record("selected", selected)
 ```
+
+To keep the boundaries of a multi-segment record, read and write its
+segments instead. This also preserves gaps between segments:
+
+```python
+segments = wfdb.read_segments(
+    "path/to/multi-segment-record", layout="uniform", start=0, stop=1000
+)
+segments.write("selected-segments")
+# Equivalent: wfdb.write_segments("selected-segments", segments)
+```
+
+If the source uses a format that cannot be written, pass a target format such
+as `formats="16"`. You can also pass one format per selected channel in master
+channel order. A fixed-layout selection needs at least one data segment to
+define its channels; a window containing only gaps cannot be written.
 
 Use `write_signals` to create a single-segment record from arrays. In that
 case, supply the sampling frequency, value kind, storage format, channel
