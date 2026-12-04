@@ -1,3 +1,4 @@
+from wfdb.io._segment_write import write_segments
 from wfdb.io.annotation import (
     Annotation,
     merge_annotations,

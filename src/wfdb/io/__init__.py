@@ -1,3 +1,4 @@
+from wfdb.io._segment_write import write_segments
 from wfdb.io._signal import est_res, wr_dat_file
 from wfdb.io.annotation import (
     Annotation,

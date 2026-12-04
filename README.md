@@ -53,6 +53,7 @@ record = wfdb.read_record("path/to/record", layout="uniform")
 | Read a selected, combined record | `read_record` |
 | Inspect a header without loading samples | `read_header` |
 | Keep a multi-segment record's boundaries | `read_segments` |
+| Write a multi-segment record with its boundaries | `write_segments` |
 | Read an annotation file | `read_annotations` |
 | Plot signals and annotations | `record.plot(annotation=...)` |
 | Write a loaded record or an array | `write_record` or `write_signals` |

@@ -12,7 +12,7 @@ WFDB Records
     :members: rdrecord, read_record, write_record, write_signals, find_record,
               wfdb_search_path, rdheader, read_header,
               read_multi_segment_headers, read_channel_header,
-              read_segments, iter_dataframes,
+              read_segments, write_segments, iter_dataframes,
               rdsamp, wrsamp, sampfreq, signame, wfdbdesc,
               wfdbtime
 
@@ -818,6 +818,14 @@ frame count, signal kind and layout, sampling frequency, and channel mapping.
 times together, while keeping source headers as provenance.
 Call ``segments.plot()`` to show all loaded entries on one master-record
 timeline, with segment boundaries marked and gaps shaded.
+Use ``write_segments(path, segments)`` or ``segments.write(path)`` to write the
+selected view as a new multi-segment record. The output starts at frame zero
+and uses generated segment names such as ``record_0001``. The writer preserves
+boundaries and ``~`` gaps; a real segment with no selected channels becomes a
+``~`` gap of the same length. The selected master metadata supplies the output
+start time, while source headers remain provenance. This writer accepts local
+record stems, supported writable cloud URIs, and local ``.wfdb`` archives.
+It stages every file before replacing a local destination.
 
 .. autoclass:: wfdb.io.SegmentedRecordData
     :no-index:
