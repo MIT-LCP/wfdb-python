@@ -81,14 +81,31 @@ def test_skewed_format8_can_write_with_missing_marker(tmp_path):
     )
 
 
-@pytest.mark.parametrize("physical", [False, True])
-def test_legacy_read_rejects_unrepresentable_tail(tmp_path, physical):
-    """Legacy Record gives a clear error instead of a NumPy TypeError."""
+def test_legacy_digital_read_rejects_unrepresentable_tail(tmp_path):
+    """A digital Record gives a clear error instead of a NumPy TypeError."""
     path = _record(tmp_path, 1)
     with pytest.raises(ValueError, match="format 8 has no missing-sample marker"):
-        wfdb.rdrecord(path, physical=physical)
+        wfdb.rdrecord(path, physical=False)
     raw = wfdb.rdrecord(path, physical=False, ignore_skew=True)
     np.testing.assert_array_equal(raw.d_signal[:, 0], np.arange(1, 9))
+
+
+@pytest.mark.parametrize("samples_per_frame", [1, 2])
+@pytest.mark.parametrize("smooth_frames", [False, True])
+def test_legacy_physical_read_uses_nan(tmp_path, samples_per_frame, smooth_frames):
+    """A physical Record can represent the missing skew tail as NaN."""
+    path = _record(tmp_path, samples_per_frame)
+    read = wfdb.rdrecord(path, smooth_frames=smooth_frames)
+    values = read.p_signal[:, 0] if smooth_frames else read.e_p_signal[0]
+    factor = 1 if smooth_frames else samples_per_frame
+    np.testing.assert_array_equal(
+        np.isnan(values), [False] * (6 * factor) + [True] * (2 * factor)
+    )
+    window = wfdb.rdrecord(path, sampfrom=4, sampto=7, smooth_frames=smooth_frames)
+    values = window.p_signal[:, 0] if smooth_frames else window.e_p_signal[0]
+    np.testing.assert_array_equal(
+        np.isnan(values), [False] * (2 * factor) + [True] * factor
+    )
 
 
 def test_multisegment_read_keeps_each_skewed_tail(tmp_path):
@@ -106,6 +123,16 @@ def test_multisegment_read_keeps_each_skewed_tail(tmp_path):
         np.testing.assert_array_equal(
             segment.data.signals.values[0].mask,
             [False] * 6 + [True] * 2,
+        )
+    legacy = wfdb.rdrecord(tmp_path / "multi", physical=True)
+    np.testing.assert_array_equal(
+        np.isnan(legacy.p_signal[:, 0]),
+        [False] * 6 + [True] * 2 + [False] * 6 + [True] * 2,
+    )
+    uncombined = wfdb.rdrecord(tmp_path / "multi", physical=True, m2s=False)
+    for segment in uncombined.segments:
+        np.testing.assert_array_equal(
+            np.isnan(segment.p_signal[:, 0]), [False] * 6 + [True] * 2
         )
 
 
