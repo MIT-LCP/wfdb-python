@@ -140,6 +140,15 @@ class SignalRead:
         """Reserve construction for the reader, which supplies calibration."""
         raise TypeError("SignalRead objects are returned by read_signals")
 
+    def __setstate__(self, state: dict) -> None:
+        """Load saved reads that predate the private reader model."""
+        restored = dict(state)
+        if "_model" not in restored:
+            restored["_model"] = None
+            if "_record" in restored:
+                restored["_record_adapter"] = restored.pop("_record")
+        self.__dict__.update(restored)
+
     @classmethod
     def _create(
         cls, signals, metadata, source_segments, record, write_formats, model=None
