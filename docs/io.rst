@@ -697,6 +697,17 @@ The supported writable signal formats are those of ``Record.wrsamp``: 80,
 groupings fail through the existing writer. Encoding can allocate converted
 arrays, so large writes may use substantial memory.
 
+For physical values, pass ``adc_gain`` and ``baseline`` together to control
+the conversion to stored integers. Each must contain one value per selected
+channel. Gains must be positive and finite; baselines must be signed 32-bit
+integers. The options apply only to the new file and do not change the loaded
+arrays or source metadata. When a flattened read has no unambiguous format
+for a channel, pass ``formats`` as well. The writer checks the calibrated
+values against each format's range and missing marker before creating files.
+It recalculates initial values and checksums when calibration or formats are
+overridden. Digital ``RecordData`` uses ``with_calibration`` to change its
+calibration; mutable ``Record`` objects use their existing fields.
+
 For digital writes, the writer infers each selected channel's target format
 only when its loaded source segments agree. Pass ``formats="16"`` for all
 channels or ``formats=["16", "212"]`` to choose per channel when source

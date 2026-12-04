@@ -6018,6 +6018,8 @@ def write_record(
     layout: str | None = None,
     signal_alignment: str | None = None,
     formats: str | tuple[str, ...] | list[str] | None = None,
+    adc_gain: list[float] | tuple[float, ...] | None = None,
+    baseline: list[int] | tuple[int, ...] | None = None,
 ) -> None:
     """Write the current values of a ``Record`` or ``RecordData`` to ``path``.
 
@@ -6048,6 +6050,12 @@ def write_record(
     formats : str or sequence of str, optional
         Target storage format for all channels or one format per channel of
         ``RecordData``. Not accepted for ``Record``; use its ``fmt`` field.
+    adc_gain : sequence of float, optional
+        Positive finite gain for each physical ``RecordData`` channel. Provide
+        together with ``baseline``. Not accepted for ``Record``.
+    baseline : sequence of int, optional
+        Signed 32-bit baseline for each physical ``RecordData`` channel.
+        Provide together with ``adc_gain``. Not accepted for ``Record``.
 
     Returns
     -------
@@ -6058,8 +6066,9 @@ def write_record(
     ``RecordData`` and its ``write`` method produce identical files. For a
     ``Record``, digital values are written directly. Physical values are
     converted to digital samples and may differ after reading because of
-    quantization. Missing calibration and header defaults are calculated for
-    physical values.
+    quantization. For ``Record``, missing calibration and header defaults are
+    calculated for physical values. For physical ``RecordData``, paired
+    ``adc_gain`` and ``baseline`` options override its selected calibration.
     Digital values require a storage format, ``adc_gain``, and ``baseline``.
     Source byte offsets are not copied to the new file. This function does not
     promise byte-for-byte reproduction of source files. If ``n_sig`` is set, it must
@@ -6093,12 +6102,23 @@ def write_record(
                 "kind and layout apply only to Record; RecordData already "
                 "has one signal kind and layout"
             )
-        record.write(path, signal_alignment=signal_alignment, formats=formats)
+        record.write(
+            path,
+            signal_alignment=signal_alignment,
+            formats=formats,
+            adc_gain=adc_gain,
+            baseline=baseline,
+        )
         return
     if isinstance(record, MultiRecord):
         raise TypeError("write_record does not yet support MultiRecord")
     if not isinstance(record, Record):
         raise TypeError("record must be a Record or RecordData")
+    if adc_gain is not None or baseline is not None:
+        raise TypeError(
+            "adc_gain and baseline write options apply only to physical RecordData; "
+            "edit Record.adc_gain and Record.baseline instead"
+        )
     if formats is not None:
         raise TypeError("formats applies only to RecordData; edit Record.fmt instead")
     if kind not in (None, "physical", "digital"):
