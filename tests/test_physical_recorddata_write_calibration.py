@@ -60,8 +60,9 @@ def test_physical_calibration_override_matches_explicit_adc(tmp_path):
     np.testing.assert_array_equal(read.signals.values, original)
     assert [item.adc_gain for item in read.metadata.signals] == [2, 4]
     assert digital.metadata.channels[0].storage.init_value == 2
+    sample_sum = int(np.sum(digital.signals.values.data[:, 0]))
     assert digital.metadata.channels[0].storage.checksum == (
-        np.sum(digital.signals.values.data[:, 0]) % 65536
+        (sample_sum + 32768) % 65536 - 32768
     )
 
 

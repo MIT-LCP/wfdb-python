@@ -5204,7 +5204,11 @@ def _write_prepared_files(writer, expanded, write_dir, wfdb_archive):
             "signals with samples is not supported"
         )
 
-    if writer.checksum is not None and has_signal_files:
+    if (
+        writer.checksum is not None
+        and has_signal_files
+        and not (isinstance(writer, _WriteModel) and writer.checksums_from_values)
+    ):
         digital = writer.e_d_signal if expanded else writer.d_signal
         writer.checksum = _signal._resolved_write_checksums(
             digital, writer.checksum, expanded=expanded
@@ -5623,6 +5627,7 @@ class _WriteModel:
     encoder_signal_fields: tuple[tuple[str, object], ...]
     skew: tuple[int | None, ...] | None
     from_segments: bool
+    checksums_from_values: bool = False
 
     def _warn_about_replacing_other_files(self, write_dir):
         """Warn from this model's current destination fields."""
@@ -5753,6 +5758,7 @@ class _WriteModel:
         *,
         derive_features: bool = True,
         refresh_features: bool = False,
+        signed_checksums: bool = False,
     ) -> None:
         """Validate, prepare, and encode this model without a Record adapter."""
         self.record_name = name
@@ -5830,6 +5836,8 @@ class _WriteModel:
                         for value in values
                     ],
                 )
+        if signed_checksums and self.checksums_from_values:
+            self.checksum = [(value + 32768) % 65536 - 32768 for value in self.checksum]
         self._write_files(write_dir, archive_path)
 
     def _adc_values_for_write(self, expanded):
@@ -5861,6 +5869,7 @@ class _WriteModel:
                 digital, self.samps_per_frame, expanded=expanded
             )
         )
+        self.checksums_from_values = True
 
     def _prepare_defaults(self) -> None:
         """Fill the selected header defaults on the model's current fields."""

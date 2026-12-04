@@ -540,11 +540,8 @@ class RecordData:
             directory,
             destination if archive else None,
             derive_features=False,
-            refresh_features=(
-                getattr(self, "_edited_values", False)
-                or calibration is not None
-                or _format_override_recodes_missing(self, selected_formats, formats)
-            ),
+            refresh_features=True,
+            signed_checksums=True,
         )
 
 
@@ -601,26 +598,6 @@ def _write_calibration(read, adc_gain, baseline):
     if (adc_gain is None) != (baseline is None):
         raise ValueError("adc_gain and baseline must be provided together")
     return _validated_channel_calibration(adc_gain, baseline, read.metadata.n_signals)
-
-
-def _format_override_recodes_missing(read, selected_formats, formats):
-    """Refresh declarations only when a format choice changes gap markers."""
-    if formats is None:
-        return False
-    expanded = isinstance(read.signals, ExpandedSignals)
-    channels = read.signals.values if expanded else tuple(read.signals.values.T)
-    for index, channel in enumerate(channels):
-        source_format = read._write_formats[index]
-        if source_format == selected_formats[index]:
-            continue
-        missing = (
-            np.ma.getmaskarray(channel)
-            if read.signals.kind == "digital"
-            else np.isnan(channel)
-        )
-        if np.any(missing):
-            return True
-    return False
 
 
 def _prepare_signal_read_write(read, path, formats, *, calibration_override=False):
