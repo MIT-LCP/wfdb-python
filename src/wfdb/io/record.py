@@ -3811,7 +3811,7 @@ def read_signals(
         snapshot of the returned selection.
 
     """
-    from wfdb.io.signal_values import _from_record, _from_single_model
+    from wfdb.io.signal_values import _from_read_model, _from_record
 
     _check_new_read_options(kind, layout, resolution, start, stop)
     if signal_alignment not in ("aligned", "raw"):
@@ -3860,7 +3860,28 @@ def read_signals(
                     )
                     raise type(error)(message) from error
                 raise
-            return _from_single_model(model)
+            return _from_read_model(model)
+        if isinstance(parsed, _header._ParsedMultiSegmentHeader):
+            from wfdb.io._multi_read_model import read_multi_segment
+
+            dir_name, _ = _split_path(normalized_path)
+            if not any(dir_name.startswith(proto) for proto in READ_URI_PROTOCOLS):
+                dir_name = os.path.abspath(dir_name)
+            model = read_multi_segment(
+                parsed,
+                dir_name=dir_name,
+                wfdb_archive=archive,
+                start=start,
+                stop=stop,
+                channels=channels,
+                channel_names=channel_names,
+                missing_channels=missing_channels,
+                kind=kind,
+                layout=layout,
+                resolution=resolution,
+                force_channels=force_channels,
+            )
+            return _from_read_model(model)
 
     expanded = layout == "expanded"
     record = read_record(

@@ -1,4 +1,4 @@
-"""Private selected single-segment reads without a mutable Record."""
+"""Private selected reads without a mutable Record during decoding."""
 
 import datetime
 from dataclasses import dataclass, replace
@@ -11,15 +11,20 @@ from wfdb.io.metadata import (
     LogicalSignalMetadata,
     RecordMetadata,
     SignalStorageMetadata,
+    _plain_int,
 )
 
 
 @dataclass(frozen=True)
-class _SingleReadModel:
+class _ReadModel:
     """Hold a selected view and its immutable source fields."""
 
     selected_header: _header._ParsedSingleSegmentHeader
-    source_header: _header._ParsedSingleSegmentHeader
+    source_header: (
+        _header._ParsedSingleSegmentHeader | _header._ParsedMultiSegmentHeader
+    )
+    source_signal_header: _header._ParsedSingleSegmentHeader | None
+    source_segments: tuple
     source_start: int
     source_stop: int
     source_channels: tuple[int, ...]
@@ -30,12 +35,38 @@ class _SingleReadModel:
     incomplete_skew_tail: bool
     mask: np.ndarray | tuple[np.ndarray, ...] | None
     metadata: object
+    write_formats: tuple[str | None, ...] | None = None
+    source_layout: str | None = None
+    unset_signal_fields: tuple[str, ...] = ()
 
     def to_record(self, current_values):
         """Project current values to a legacy Record only when requested."""
         from wfdb.io.record import _ReadSource, _record_from_header_fields
 
         record = _record_from_header_fields(self.selected_header)
+        for name in self.unset_signal_fields:
+            setattr(record, name, None)
+        if self.source_segments:
+            record.layout = self.source_layout
+            record.sig_segments = None
+            # Flattened records have no declaration for these source-file
+            # fields. A list of None values is different to the legacy None
+            # field when preparing a write.
+            for name in (
+                "file_name",
+                "skew",
+                "byte_offset",
+                "adc_res",
+                "adc_zero",
+                "init_value",
+                "checksum",
+                "block_size",
+            ):
+                values = getattr(record, name)
+                if self.kind == "digital" and name in ("init_value", "checksum"):
+                    continue
+                if values is not None and all(value is None for value in values):
+                    setattr(record, name, None)
         field = ("e_" if self.expanded else "") + (
             "p_signal" if self.kind == "physical" else "d_signal"
         )
@@ -49,12 +80,13 @@ class _SingleReadModel:
         else:
             values = list(current_values) if self.expanded else current_values
         setattr(record, field, values)
+        record.source_segments = list(self.source_segments)
         record._read_source = _ReadSource(
             self.source_header,
             self.source_start,
             self.source_stop,
             self.source_channels,
-            None,
+            self.source_signal_header,
         )
         skew = record.skew
         if skew is not None and any(skew):
@@ -201,6 +233,44 @@ def _digital_mask(values, channels, expanded):
     return masks if np.any(masks) else None
 
 
+def _metadata_for_view(fields, signals, comments, kind, layout):
+    """Build the existing public metadata classes from selected fields."""
+    channel_metadata = tuple(
+        ChannelMetadata(
+            logical=LogicalSignalMetadata(
+                name=signal.sig_name,
+                units=signal.units,
+                adc_gain=signal.adc_gain,
+                baseline=signal.baseline,
+            ),
+            storage=SignalStorageMetadata(
+                file_name=signal.file_name,
+                format=signal.fmt,
+                samples_per_frame=_plain_int(signal.samps_per_frame),
+                byte_offset=_plain_int(signal.byte_offset),
+                adc_res=_plain_int(signal.adc_res),
+                adc_zero=_plain_int(signal.adc_zero),
+                init_value=_plain_int(signal.init_value),
+                checksum=_plain_int(signal.checksum),
+                block_size=_plain_int(signal.block_size),
+            ),
+        )
+        for signal in signals
+    )
+    return RecordMetadata(
+        record_name=fields.record_name,
+        n_signals=len(signals),
+        n_frames=fields.sig_len,
+        fs=fields.fs,
+        base_time=fields.base_time,
+        base_date=fields.base_date,
+        comments=tuple(comments),
+        signals=tuple(channel.logical for channel in channel_metadata),
+        loaded_forms=(f"{kind}_{layout}",),
+        channels=channel_metadata,
+    )
+
+
 def read_single_segment(
     parsed,
     *,
@@ -345,43 +415,14 @@ def read_single_segment(
     selected_header = _header._ParsedSingleSegmentHeader(
         selected_fields, selected, parsed.comments
     )
-    channel_metadata = tuple(
-        ChannelMetadata(
-            logical=LogicalSignalMetadata(
-                name=signal.sig_name,
-                units=signal.units,
-                adc_gain=signal.adc_gain,
-                baseline=signal.baseline,
-            ),
-            storage=SignalStorageMetadata(
-                file_name=signal.file_name,
-                format=signal.fmt,
-                samples_per_frame=signal.samps_per_frame,
-                byte_offset=signal.byte_offset,
-                adc_res=signal.adc_res,
-                adc_zero=signal.adc_zero,
-                init_value=signal.init_value,
-                checksum=signal.checksum,
-                block_size=signal.block_size,
-            ),
-        )
-        for signal in selected
+    metadata = _metadata_for_view(
+        selected_fields, selected, parsed.comments, kind, layout
     )
-    metadata = RecordMetadata(
-        record_name=fields.record_name,
-        n_signals=len(selected),
-        n_frames=stop - start,
-        fs=fields.fs,
-        base_time=base_time,
-        base_date=base_date,
-        comments=tuple(parsed.comments),
-        signals=tuple(channel.logical for channel in channel_metadata),
-        loaded_forms=(f"{kind}_{layout}",),
-        channels=channel_metadata,
-    )
-    return _SingleReadModel(
+    return _ReadModel(
         selected_header=selected_header,
         source_header=parsed,
+        source_signal_header=None,
+        source_segments=(),
         source_start=start,
         source_stop=stop,
         source_channels=tuple(channels),

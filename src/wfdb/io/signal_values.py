@@ -105,7 +105,15 @@ class SignalRead:
     def source_signal_header(self):
         """Return the source header defining selected channel indices."""
         if self._model is not None:
-            return self.source_header
+            if self._model.source_signal_header is None:
+                from wfdb.io._header import _ParsedSingleSegmentHeader
+
+                if isinstance(self._model.source_header, _ParsedSingleSegmentHeader):
+                    return self.source_header
+                return None
+            from wfdb.io.headers import _from_parsed_header
+
+            return _from_parsed_header(self._model.source_signal_header)
         return self._record.source_signal_header
 
     @property
@@ -596,8 +604,8 @@ def _from_record(
     )
 
 
-def _from_single_model(model) -> SignalRead:
-    """Expose a directly decoded single-segment model as one signal view."""
+def _from_read_model(model) -> SignalRead:
+    """Expose a directly decoded private model as one signal view."""
     values = model.values
     if model.kind == "digital":
         if model.expanded:
@@ -627,8 +635,9 @@ def _from_single_model(model) -> SignalRead:
     return SignalRead._create(
         signals,
         model.metadata,
-        (),
+        model.source_segments,
         None,
-        tuple(channel.fmt for channel in model.selected_header.signals),
+        model.write_formats
+        or tuple(channel.fmt for channel in model.selected_header.signals),
         model=model,
     )
