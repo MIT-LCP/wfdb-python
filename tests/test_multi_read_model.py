@@ -170,3 +170,99 @@ def test_skewed_segment_matches_record_path(tmp_path, alignment, layout):
     )
     _assert_same_values(new, old)
     assert new.source_selection == old.source_selection
+
+
+def _fixed_record_with_gap(tmp_path, gap_first):
+    """Write a short format 16 segment and a fixed-layout master with a gap."""
+    wfdb.write_signals(
+        tmp_path / "part",
+        np.arange(4, dtype="int16").reshape(-1, 1),
+        fs=125,
+        kind="digital",
+        formats="16",
+        channel_names=("I",),
+        units=("mV",),
+        adc_gain=(200.0,),
+        baseline=(0,),
+        missing="none",
+    )
+    lines = ["~ 4", "part 4"] if gap_first else ["part 4", "~ 4"]
+    (tmp_path / "multi.hea").write_text("multi/2 1 125 8\n" + "\n".join(lines) + "\n")
+    return tmp_path / "multi"
+
+
+@pytest.mark.parametrize("gap_first", [True, False])
+@pytest.mark.parametrize("layout", ["uniform", "expanded"])
+def test_fixed_layout_gap_across_and_inside(tmp_path, gap_first, layout):
+    """A fixed-layout gap stays missing with or without loaded data nearby."""
+    path = _fixed_record_with_gap(tmp_path, gap_first)
+    digital = wfdb.read_signals(path, kind="digital", layout=layout)
+    values = (
+        digital.signals.values if layout == "uniform" else digital.signals.values[0]
+    )
+    expected_mask = [True] * 4 + [False] * 4 if gap_first else [False] * 4 + [True] * 4
+    np.testing.assert_array_equal(np.ma.getmaskarray(values).ravel(), expected_mask)
+    expected_names = ["~", "part"] if gap_first else ["part", "~"]
+    assert [item.name for item in digital.source_segments] == expected_names
+    assert digital.source_signal_header.record_name == "part"
+    physical = digital.to_physical()
+    physical_values = (
+        physical.signals.values if layout == "uniform" else physical.signals.values[0]
+    )
+    np.testing.assert_array_equal(np.isnan(physical_values).ravel(), expected_mask)
+    direct_physical = wfdb.read_signals(path, kind="physical", layout=layout)
+    direct_values = (
+        direct_physical.signals.values
+        if layout == "uniform"
+        else direct_physical.signals.values[0]
+    )
+    np.testing.assert_array_equal(np.isnan(direct_values).ravel(), expected_mask)
+    converted = direct_physical.to_digital()
+    converted_values = (
+        converted.signals.values if layout == "uniform" else converted.signals.values[0]
+    )
+    np.testing.assert_array_equal(converted_values, values)
+    assert digital.to_legacy_record().layout == "fixed"
+
+    destination = tmp_path / "copy"
+    digital.write(destination)
+    restored = wfdb.read_signals(destination, kind="digital", layout=layout)
+    restored_values = (
+        restored.signals.values if layout == "uniform" else restored.signals.values[0]
+    )
+    np.testing.assert_array_equal(
+        np.ma.getmaskarray(restored_values).ravel(), expected_mask
+    )
+    np.testing.assert_array_equal(restored_values.compressed(), values.compressed())
+
+    gap_start = 0 if gap_first else 4
+    inside = wfdb.read_signals(
+        path, kind="digital", layout=layout, start=gap_start + 1, stop=gap_start + 3
+    )
+    inside_values = (
+        inside.signals.values if layout == "uniform" else inside.signals.values[0]
+    )
+    assert np.all(np.ma.getmaskarray(inside_values))
+    assert inside.source_signal_header.record_name == "part"
+
+
+def test_fixed_layout_all_gap_has_clear_error(tmp_path):
+    """A fixed-layout master with no signal header cannot define channels."""
+    (tmp_path / "empty.hea").write_text("empty/2 1 125 8\n~ 4\n~ 4\n")
+    with pytest.raises(ValueError, match="no signal-bearing segment"):
+        wfdb.read_signals(tmp_path / "empty", kind="digital", layout="uniform")
+
+
+def test_empty_uniform_selection_keeps_empty_legacy_features(capsys):
+    """The lazy legacy projection retains empty per-channel lists."""
+    read = wfdb.read_signals(
+        "sample-data/multi-segment/p000878/p000878-2137-10-26-16-57",
+        kind="digital",
+        layout="uniform",
+        stop=5,
+        force_channels=False,
+    )
+    capsys.readouterr()
+    legacy = read.to_legacy_record()
+    assert legacy.init_value == []
+    assert legacy.checksum == []

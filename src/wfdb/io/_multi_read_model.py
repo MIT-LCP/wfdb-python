@@ -52,9 +52,15 @@ def read_multi_segment(
         signal_header = segment_header(segments[0].seg_name)
     else:
         first = next(
-            segment.seg_name for segment in segments if segment.seg_name != "~"
+            (segment.seg_name for segment in segments if segment.seg_name != "~"),
+            None,
         )
+        if first is None:
+            raise ValueError(
+                "Fixed-layout multi-segment record has no signal-bearing segment"
+            )
         signal_header = segment_header(first)
+    reference_header = signal_header
     if not isinstance(signal_header, _header._ParsedSingleSegmentHeader):
         raise ValueError("A segment must have a single-segment header")
     available = [signal.sig_name for signal in signal_header.signals]
@@ -145,13 +151,15 @@ def read_multi_segment(
         first_loaded = next(
             (model for _, _, model in selected if model is not None), None
         )
-        signal_header = None if first_loaded is None else first_loaded.source_header
+        signal_header = (
+            reference_header if first_loaded is None else first_loaded.source_header
+        )
     if not channels and layout == "expanded":
         raise IndexError("list index out of range")
 
     reference, unset_signal_fields = _reference_signals(
         selected,
-        signal_header,
+        reference_header,
         channels,
         wanted_names,
         variable,
@@ -310,8 +318,12 @@ def _reference_signals(
     if not channels:
         return (), ()
     if not variable:
-        first = next(model for _, _, model in selected if model is not None)
-        signals = first.selected_header.signals
+        first = next((model for _, _, model in selected if model is not None), None)
+        signals = (
+            first.selected_header.signals
+            if first is not None
+            else tuple(signal_header.signals[channel] for channel in channels)
+        )
     else:
         signals = tuple(signal_header.signals[channel] for channel in channels)
     result = []

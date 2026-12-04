@@ -63,7 +63,7 @@ class _ReadModel:
                 "block_size",
             ):
                 values = getattr(record, name)
-                if values is not None and all(value is None for value in values):
+                if values and all(value is None for value in values):
                     setattr(record, name, None)
         field = ("e_" if self.expanded else "") + (
             "p_signal" if self.kind == "physical" else "d_signal"
