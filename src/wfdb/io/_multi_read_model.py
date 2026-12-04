@@ -315,8 +315,6 @@ def _reference_signals(
     selected, signal_header, channels, wanted_names, variable, kind, record_name
 ):
     """Choose flattened channel declarations from the loaded segments."""
-    if not channels:
-        return (), ()
     if not variable:
         first = next((model for _, _, model in selected if model is not None), None)
         signals = (
