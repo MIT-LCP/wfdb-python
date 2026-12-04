@@ -72,6 +72,36 @@ def test_zero_length_read_needs_no_record_adapter(
         wfdb.read_signals(tmp_path / "empty", kind=kind, layout=layout)
 
 
+@pytest.mark.parametrize("header", ["empty 0 125 0\n", "empty 0 125 5\n"])
+@pytest.mark.parametrize("kind", ["physical", "digital"])
+@pytest.mark.parametrize("layout", ["uniform", "expanded"])
+def test_no_signal_header_named_channel_error(tmp_path, header, kind, layout):
+    """A named selection reports the empty set of available channels."""
+    (tmp_path / "empty.hea").write_text(header)
+    with pytest.raises(
+        ValueError,
+        match=r"Unknown channel name\(s\): \['I'\]; available channel names: \[\]",
+    ):
+        wfdb.read_signals(
+            tmp_path / "empty", kind=kind, layout=layout, channel_names=["I"]
+        )
+
+
+@pytest.mark.parametrize("kind", ["physical", "digital"])
+@pytest.mark.parametrize("layout", ["uniform", "expanded"])
+def test_no_signal_header_ignored_channel_error(tmp_path, kind, layout):
+    """Ignoring a missing name still reports that no channel was selected."""
+    (tmp_path / "empty.hea").write_text("empty 0 125 5\n")
+    with pytest.raises(ValueError, match="None of the requested channel names"):
+        wfdb.read_signals(
+            tmp_path / "empty",
+            kind=kind,
+            layout=layout,
+            channel_names=["I"],
+            missing_channels="ignore",
+        )
+
+
 def test_direct_read_copy_and_pickle_keep_conversion():
     """A copied result can create a Record adapter when conversion needs one."""
     read = wfdb.read_signals(

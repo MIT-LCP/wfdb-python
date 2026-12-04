@@ -1,4 +1,4 @@
-"""Fixed sample outputs captured from main after the private reader merge."""
+"""Fixed sample outputs checked against the v5.17.0 release."""
 
 import numpy as np
 import pytest

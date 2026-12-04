@@ -60,6 +60,14 @@ CASES = {
         "sample-data/multi-segment/p000878/p000878-2137-10-26-16-57",
         {"stop": 5, "force_channels": False},
     ),
+    "multi_variable_boundary_one": (
+        "sample-data/multi-segment/s00001/s00001-2896-10-10-00-31",
+        {"start": 14428364, "stop": 14428375},
+    ),
+    "multi_variable_boundary_two": (
+        "sample-data/multi-segment/s00001/s00001-2896-10-10-00-31",
+        {"start": 2225802, "stop": 2225810},
+    ),
 }
 VARIANTS = tuple(
     (case, kind, layout)
@@ -77,6 +85,8 @@ def _plain(value):
             field.name: _plain(getattr(value, field.name))
             for field in dataclasses.fields(value)
         }
+    if isinstance(value, np.ndarray):
+        return _array_snapshot(value)
     if isinstance(value, np.generic):
         return _plain(value.item())
     if isinstance(value, (datetime.date, datetime.time)):
@@ -164,8 +174,32 @@ def snapshot(case, kind, layout):
         else:
             arrays = read.signals.values
             arrays = arrays if isinstance(arrays, tuple) else (arrays,)
+            operation = read.to_physical if kind == "digital" else read.to_digital
+            try:
+                converted = operation()
+            except Exception as error:
+                conversion = {"error_type": type(error).__name__, "error": str(error)}
+            else:
+                converted_arrays = converted.signals.values
+                converted_arrays = (
+                    converted_arrays
+                    if isinstance(converted_arrays, tuple)
+                    else (converted_arrays,)
+                )
+                conversion = [_array_snapshot(array) for array in converted_arrays]
+            try:
+                legacy = read.to_legacy_record()
+            except Exception as error:
+                legacy_projection = {
+                    "error_type": type(error).__name__,
+                    "error": str(error),
+                }
+            else:
+                legacy_projection = _digest(vars(legacy))
             result = {
                 "arrays": [_array_snapshot(array) for array in arrays],
+                "conversion": conversion,
+                "legacy_fields_sha256": legacy_projection,
                 "metadata": _metadata_snapshot(read.metadata),
                 "provenance": _provenance_snapshot(read),
             }

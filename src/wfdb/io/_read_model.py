@@ -80,7 +80,9 @@ class _ReadModel:
         else:
             values = list(current_values) if self.expanded else current_values
         setattr(record, field, values)
-        record.source_segments = list(self.source_segments)
+        record.source_segments = (
+            list(self.source_segments) if self.source_segments else None
+        )
         record._read_source = _ReadSource(
             self.source_header,
             self.source_start,
@@ -290,7 +292,7 @@ def read_single_segment(
     from wfdb.io.record import _get_wanted_channels
 
     fields = parsed.record_fields
-    signals = parsed.signals
+    signals = parsed.signals or ()
     if fields.sig_len is None and not signals:
         length = 0
     elif fields.sig_len is None:
