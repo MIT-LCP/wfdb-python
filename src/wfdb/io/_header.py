@@ -585,6 +585,46 @@ def _write_checked_single_header(
     if not expanded:
         sig_write_fields.pop("samps_per_frame", None)
 
+    # Derived initial values and checksums make these positional fields
+    # necessary even when the source header omitted them. Fill only the
+    # channels whose outgoing signal lines require the fields, leaving the
+    # writer's public attributes untouched.
+    filled = False
+    for field in ("adc_res", "adc_zero"):
+        required = sig_write_fields.get(field, ())
+        current = header_fields[field]
+        if not required or (
+            current is not None
+            and (
+                not isinstance(current, (list, tuple))
+                or len(current) != snapshot.n_channels
+            )
+        ):
+            continue
+        values = [None] * snapshot.n_channels if current is None else list(current)
+        changed = False
+        for channel in required:
+            if values[channel] is not None:
+                continue
+            if field == "adc_res":
+                fmt = snapshot.channels[channel].fmt
+                if fmt not in _signal.BIT_RES:
+                    continue
+                values[channel] = _signal._fmt_res(fmt)
+            else:
+                values[channel] = 0
+            changed = True
+        if changed:
+            header_fields[field] = values
+            filled = True
+    if filled:
+        snapshot = _capture_write_signal_fields_from_values(
+            header_fields, header_fields["n_sig"], fields
+        )
+        sig_write_fields = _select_signal_header_fields(snapshot.channels)
+        if not expanded:
+            sig_write_fields.pop("samps_per_frame", None)
+
     for field in rec_write_fields:
         validate_field(field)
     for field, required_channels in sig_write_fields.items():

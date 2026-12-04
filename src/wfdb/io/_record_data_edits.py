@@ -10,7 +10,11 @@ import numpy as np
 
 from wfdb.io import _header
 from wfdb.io._read_model import _adjust_time, _metadata_for_view
-from wfdb.io.signal_values import ExpandedSignals, _from_read_model
+from wfdb.io.signal_values import (
+    ExpandedSignals,
+    _from_read_model,
+    _validated_channel_calibration,
+)
 
 
 def _clean_signals(signals):
@@ -364,13 +368,6 @@ def replace_record_comments(read, comments):
     return _replace_record_metadata(read, comments=comments)
 
 
-def _calibration_fields(values, field, count):
-    """Require one calibration value for each loaded channel."""
-    if not isinstance(values, (list, tuple)) or len(values) != count:
-        raise ValueError(f"{field} must contain one value per loaded channel")
-    return tuple(values)
-
-
 def replace_record_calibration(read, adc_gain, baseline, mode):
     """Change digital calibration while preserving one chosen signal meaning."""
     if read.signals.kind != "digital":
@@ -381,36 +378,8 @@ def replace_record_calibration(read, adc_gain, baseline, mode):
     if mode not in ("rescale", "reinterpret"):
         raise ValueError("mode must be 'rescale' or 'reinterpret'")
     count = read.metadata.n_signals
-    adc_gain = _calibration_fields(adc_gain, "adc_gain", count)
-    baseline = _calibration_fields(baseline, "baseline", count)
-    gains = []
-    offsets = []
-    for index, (gain, offset) in enumerate(zip(adc_gain, baseline, strict=True)):
-        if isinstance(gain, (bool, np.bool_)) or not isinstance(
-            gain, (int, float, np.integer, np.floating)
-        ):
-            raise ValueError(f"adc_gain[{index}] must be a positive finite number")
-        try:
-            gain = float(gain)
-        except OverflowError as error:
-            raise ValueError(
-                f"adc_gain[{index}] must be a positive finite number"
-            ) from error
-        if not np.isfinite(gain) or gain <= 0:
-            raise ValueError(f"adc_gain[{index}] must be a positive finite number")
-        if isinstance(offset, (bool, np.bool_)):
-            raise ValueError(f"baseline[{index}] must be a signed 32-bit integer")
-        try:
-            offset = operator.index(offset)
-        except TypeError as error:
-            raise ValueError(
-                f"baseline[{index}] must be a signed 32-bit integer"
-            ) from error
-        if not -(2**31) <= offset <= 2**31 - 1:
-            raise ValueError(f"baseline[{index}] must be a signed 32-bit integer")
-        gains.append(gain)
-        offsets.append(int(offset))
-    calibration = (tuple(gains), tuple(offsets))
+    calibration = _validated_channel_calibration(adc_gain, baseline, count)
+    gains, offsets = calibration
     if mode == "reinterpret":
         return _replace_record_metadata(read, calibration=calibration)
 

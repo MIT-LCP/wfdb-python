@@ -2,6 +2,7 @@
 
 import copy
 import datetime
+import operator
 import os
 from dataclasses import dataclass, replace
 from typing import Literal
@@ -453,6 +454,8 @@ class RecordData:
         *,
         signal_alignment: str | None = None,
         formats: str | tuple[str, ...] | list[str] | None = None,
+        adc_gain: list[float] | tuple[float, ...] | None = None,
+        baseline: list[int] | tuple[int, ...] | None = None,
     ) -> None:
         """Write this selected view under a new record name.
 
@@ -490,9 +493,17 @@ class RecordData:
             establish one format. Values must fit the target format, excluding
             its reserved missing-sample marker. Masked values require a target
             format that has a missing-sample marker.
+        adc_gain : sequence of float, optional
+            Positive finite gain for each physical channel. Provide together
+            with ``baseline``. Digital values already have calibration; use
+            ``with_calibration`` to change it.
+        baseline : sequence of int, optional
+            Signed 32-bit baseline for each physical channel. Provide together
+            with ``adc_gain``.
         """
         if self.metadata.n_signals == 0:
             raise ValueError("Cannot write a RecordData with no selected channels")
+        calibration = _write_calibration(self, adc_gain, baseline)
         (
             destination,
             directory,
@@ -501,7 +512,17 @@ class RecordData:
             expanded,
             selected_formats,
             source,
-        ) = _prepare_signal_read_write(self, path, formats)
+        ) = _prepare_signal_read_write(
+            self, path, formats, calibration_override=calibration is not None
+        )
+        if calibration is not None:
+            if any(fmt is None for fmt in selected_formats):
+                raise ValueError(
+                    "physical calibration needs an unambiguous target format "
+                    "for every channel; pass formats=..."
+                )
+            source.adc_gain = list(calibration[0])
+            source.baseline = list(calibration[1])
         from wfdb.io.record import _WriteModel
 
         field = ("e_" if expanded else "") + (
@@ -519,7 +540,11 @@ class RecordData:
             directory,
             destination if archive else None,
             derive_features=False,
-            refresh_features=getattr(self, "_edited_values", False),
+            refresh_features=(
+                getattr(self, "_edited_values", False)
+                or calibration is not None
+                or _format_override_recodes_missing(self, selected_formats, formats)
+            ),
         )
 
 
@@ -528,7 +553,77 @@ class RecordData:
 SignalRead = RecordData
 
 
-def _prepare_signal_read_write(read, path, formats):
+def _validated_channel_calibration(adc_gain, baseline, count):
+    """Validate complete gains and baselines shared by RecordData operations."""
+    if not isinstance(adc_gain, (list, tuple)) or len(adc_gain) != count:
+        raise ValueError("adc_gain must contain one value per loaded channel")
+    if not isinstance(baseline, (list, tuple)) or len(baseline) != count:
+        raise ValueError("baseline must contain one value per loaded channel")
+    gains = []
+    offsets = []
+    for index, (gain, offset) in enumerate(zip(adc_gain, baseline, strict=True)):
+        if isinstance(gain, (bool, np.bool_)) or not isinstance(
+            gain, (int, float, np.integer, np.floating)
+        ):
+            raise ValueError(f"adc_gain[{index}] must be a positive finite number")
+        try:
+            gain = float(gain)
+        except OverflowError as error:
+            raise ValueError(
+                f"adc_gain[{index}] must be a positive finite number"
+            ) from error
+        if not np.isfinite(gain) or gain <= 0:
+            raise ValueError(f"adc_gain[{index}] must be a positive finite number")
+        if isinstance(offset, (bool, np.bool_)):
+            raise ValueError(f"baseline[{index}] must be a signed 32-bit integer")
+        try:
+            offset = operator.index(offset)
+        except TypeError as error:
+            raise ValueError(
+                f"baseline[{index}] must be a signed 32-bit integer"
+            ) from error
+        if not -(2**31) <= offset <= 2**31 - 1:
+            raise ValueError(f"baseline[{index}] must be a signed 32-bit integer")
+        gains.append(gain)
+        offsets.append(int(offset))
+    return tuple(gains), tuple(offsets)
+
+
+def _write_calibration(read, adc_gain, baseline):
+    """Validate paired calibration for a physical RecordData write."""
+    if adc_gain is None and baseline is None:
+        return None
+    if read.signals.kind != "physical":
+        raise ValueError(
+            "adc_gain and baseline write options apply only to physical "
+            "RecordData; use with_calibration for digital values"
+        )
+    if (adc_gain is None) != (baseline is None):
+        raise ValueError("adc_gain and baseline must be provided together")
+    return _validated_channel_calibration(adc_gain, baseline, read.metadata.n_signals)
+
+
+def _format_override_recodes_missing(read, selected_formats, formats):
+    """Refresh declarations only when a format choice changes gap markers."""
+    if formats is None:
+        return False
+    expanded = isinstance(read.signals, ExpandedSignals)
+    channels = read.signals.values if expanded else tuple(read.signals.values.T)
+    for index, channel in enumerate(channels):
+        source_format = read._write_formats[index]
+        if source_format == selected_formats[index]:
+            continue
+        missing = (
+            np.ma.getmaskarray(channel)
+            if read.signals.kind == "digital"
+            else np.isnan(channel)
+        )
+        if np.any(missing):
+            return True
+    return False
+
+
+def _prepare_signal_read_write(read, path, formats, *, calibration_override=False):
     """Prepare the destination, formats, and selected source for writing."""
     from wfdb.io._cloud import is_cloud_path
     from wfdb.io._coreio import _split_path
@@ -552,7 +647,7 @@ def _prepare_signal_read_write(read, path, formats):
     expanded = isinstance(read.signals, ExpandedSignals)
     selected_formats = _select_write_formats(read, formats)
     source = copy.copy(read._record)
-    if formats is not None or read.signals.kind == "digital":
+    if formats is not None or read.signals.kind == "digital" or calibration_override:
         source.fmt = list(selected_formats)
         files = source.file_name or [None] * len(selected_formats)
         formats_by_file = {}
