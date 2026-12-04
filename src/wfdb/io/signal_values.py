@@ -306,6 +306,8 @@ class RecordData:
         Physical values must be floating arrays, with NaN for missing samples.
         Digital values must be integer masked arrays, or plain integer arrays
         with ``missing="none"``. The result copies the arrays and masks.
+        Digital values are checked against each channel's known format;
+        channels without one target format are checked when written.
         Calibration and source provenance are retained; header checksums and
         initial values are cleared because they describe previous samples.
 

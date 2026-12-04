@@ -16,6 +16,78 @@ def _clean_signals(signals):
     return tuple(replace(signal, init_value=None, checksum=None) for signal in signals)
 
 
+def _selection_signals(read, arrays, indices, expanded):
+    """Derive sample declarations from the selected current values."""
+    from wfdb.io import _signal
+
+    selected = []
+    for output_index, source_index in enumerate(indices):
+        signal = read._model.selected_header.signals[source_index]
+        values = arrays[output_index] if expanded else arrays[:, output_index]
+        digital = None
+        if read.signals.kind == "digital":
+            missing = np.ma.getmaskarray(values)
+            marker = _signal._digi_nan(signal.fmt) if signal.fmt else None
+            if not np.any(missing):
+                digital = np.ma.getdata(values)
+            elif marker is not None:
+                digital = np.ma.getdata(values).copy()
+                digital[missing] = marker
+        elif all(
+            value is not None
+            for value in (signal.fmt, signal.adc_gain, signal.baseline)
+        ):
+            try:
+                digital = _signal._adc_values(
+                    [values],
+                    [signal.fmt],
+                    [signal.adc_gain],
+                    [signal.baseline],
+                    expanded=True,
+                )[0]
+            except (TypeError, ValueError):
+                pass
+        selected.append(
+            replace(
+                signal,
+                init_value=int(digital[0])
+                if digital is not None and len(digital)
+                else None,
+                checksum=int(np.sum(digital) % 65536) if digital is not None else None,
+            )
+        )
+    return tuple(selected)
+
+
+def _validate_digital_ranges(read, arrays):
+    """Reject replacement samples outside known source channel formats."""
+    from wfdb.io import _signal
+
+    formats = read._write_formats
+    for index, values in enumerate(arrays):
+        fmt = formats[index] if formats is not None else None
+        if fmt not in _signal.SAMPLE_VALUE_RANGE:
+            continue
+        marker = _signal._digi_nan(fmt)
+        lower, upper = _signal.SAMPLE_VALUE_RANGE[fmt]
+        valid_lower = lower + 1 if marker == lower else lower
+        data = np.ma.getdata(values)
+        missing = np.ma.getmaskarray(values)
+        valid = data[~missing]
+        if not valid.size:
+            continue
+        if marker is not None and np.any(valid == marker):
+            raise ValueError(
+                f"digital channel {index} has an unmasked value equal to "
+                f"format {fmt}'s missing marker {marker}"
+            )
+        if np.min(valid) < valid_lower or np.max(valid) > upper:
+            raise ValueError(
+                f"digital channel {index} exceeds format {fmt}'s "
+                f"valid range {valid_lower} to {upper}"
+            )
+
+
 def _edited_result(result):
     """Mark a new result whose sample-dependent header fields must be derived."""
     object.__setattr__(result, "_edited_values", True)
@@ -124,7 +196,7 @@ def select_record_data(read, start, stop, channels, channel_names):
         mask = None
     if model is None:
         return _legacy_edited_read(read, arrays, mask, start, stop, indices)
-    selected = _clean_signals(model.selected_header.signals[index] for index in indices)
+    selected = _selection_signals(read, arrays, indices, expanded)
     return _edited_result(
         _from_read_model(
             _selected_model(read, arrays, mask, selected, start, stop, indices)
@@ -195,6 +267,7 @@ def replace_record_values(read, values, missing):
                 'plain digital arrays require missing="none"; '
                 "use NumPy masked arrays for missing samples"
             )
+        _validate_digital_ranges(read, arrays)
         copied, mask = _copy_digital(arrays if expanded else arrays[0], expanded)
     result_values = copied if expanded or read.signals.kind == "digital" else copied[0]
     if model is None:

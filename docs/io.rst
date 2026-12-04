@@ -592,9 +592,14 @@ their kind, layout, frame count, channel count, and calibration. Physical
 replacement arrays must contain floating values, using NaN for missing
 samples. Digital replacement arrays must be NumPy masked integer arrays;
 for a plain integer array with no missing samples, pass ``missing="none"``.
-Both methods return independent arrays. They clear sample-dependent header
-initial values and checksums; writing derives those fields from the values
-being saved.
+Known digital channel formats are checked for out-of-range and unmasked
+missing-marker values when ``with_values`` is called. Channels assembled
+from different source formats need a target ``formats=`` choice when written.
+Both methods return independent arrays. ``select`` recomputes initial values
+and checksums when the selected data has enough calibration information;
+``with_values`` clears them. Writing either result derives these fields from
+the values being saved. The source views identify where the data came from;
+they do not assert that edited samples still match the source file.
 
 .. code-block:: python
 

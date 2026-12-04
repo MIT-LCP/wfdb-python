@@ -35,7 +35,7 @@ def test_select_uses_current_values_and_preserves_source(kind, layout):
         read.metadata.signals[1].name,
         read.metadata.signals[0].name,
     ]
-    assert selected.metadata.channels[0].storage.checksum is None
+    assert selected.metadata.channels[0].storage.checksum is not None
     direct = wfdb.read_signals(
         path,
         layout=layout,
@@ -88,7 +88,49 @@ def test_select_rebases_flattened_segments():
         stop=75002,
         channels=[1, 0],
     )
+    assert selected.metadata == direct.metadata
     np.testing.assert_array_equal(selected.signals.values, direct.signals.values)
+
+
+@pytest.mark.parametrize("kind", ["physical", "digital"])
+@pytest.mark.parametrize("layout", ["uniform", "expanded"])
+def test_select_matches_direct_read_metadata_and_values(tmp_path, kind, layout):
+    """Selecting a read reproduces a directly selected source window."""
+    path = "sample-data/100"
+    selected = wfdb.read_signals(
+        path, kind=kind, layout=layout, start=10, stop=20
+    ).select(start=2, stop=6, channels=[1, 0])
+    direct = wfdb.read_signals(
+        path, kind=kind, layout=layout, start=12, stop=16, channels=[1, 0]
+    )
+    assert selected.metadata == direct.metadata
+    assert selected.source_selection == direct.source_selection
+    assert selected.source_header == direct.source_header
+    actual = (
+        selected.signals.values if layout == "expanded" else (selected.signals.values,)
+    )
+    expected = (
+        direct.signals.values if layout == "expanded" else (direct.signals.values,)
+    )
+    for left, right in zip(actual, expected):
+        np.testing.assert_array_equal(left, right)
+        if kind == "digital":
+            np.testing.assert_array_equal(
+                np.ma.getmaskarray(left), np.ma.getmaskarray(right)
+            )
+    converted = selected.to_digital() if kind == "physical" else selected.to_physical()
+    comparison = direct.to_digital() if kind == "physical" else direct.to_physical()
+    np.testing.assert_array_equal(converted.signals.values, comparison.signals.values)
+    selected_dir = tmp_path / "selected"
+    direct_dir = tmp_path / "direct"
+    selected_dir.mkdir()
+    direct_dir.mkdir()
+    selected.write(selected_dir / "copy")
+    direct.write(direct_dir / "copy")
+    for extension in ("hea", "dat"):
+        assert (selected_dir / f"copy.{extension}").read_bytes() == (
+            direct_dir / f"copy.{extension}"
+        ).read_bytes()
 
 
 def test_select_by_name_and_invalid_selection():
@@ -108,6 +150,21 @@ def test_select_by_name_and_invalid_selection():
     ):
         with pytest.raises(ValueError, match=message):
             read.select(**kwargs)
+
+
+def test_raw_skew_selection_preserves_incomplete_tail_rule(tmp_path):
+    """A trimmed raw view cannot silently write incomplete skewed data."""
+    read = wfdb.read_signals(
+        "sample-data/test01_00s_skew",
+        layout="uniform",
+        kind="digital",
+        signal_alignment="raw",
+    )
+    selected = read.select(start=1, stop=10)
+    destination = tmp_path / "short_raw"
+    with pytest.raises(ValueError, match="lack extra tail samples"):
+        selected.write(destination, signal_alignment="raw")
+    assert not destination.with_suffix(".hea").exists()
 
 
 @pytest.mark.parametrize("kind", ["physical", "digital"])
@@ -146,6 +203,22 @@ def test_with_values_requires_explicit_digital_missing_policy():
     assert result.signals.values.mask is np.ma.nomask
     with pytest.raises(ValueError, match="already carry"):
         read.with_values(read.signals.values, missing="none")
+
+
+def test_with_values_rejects_known_format_range_and_marker():
+    """Digital replacements are checked against the loaded channel format."""
+    read = wfdb.read_signals(
+        "sample-data/100", layout="uniform", kind="digital", stop=5
+    )
+    values = read.signals.values.copy()
+    values[0, 0] = -2048
+    with pytest.raises(ValueError, match="missing marker"):
+        read.with_values(values)
+    values[0, 0] = 5000
+    with pytest.raises(ValueError, match="valid range"):
+        read.with_values(values)
+    values[0, 0] = np.ma.masked
+    assert read.with_values(values).signals.values.mask[0, 0]
 
 
 def test_masked_digital_edit_preserves_gaps_and_copies_mask(tmp_path):
