@@ -7,6 +7,35 @@ This page lists recent changes in the `wfdb` package (since version 4.0.0) that 
 
 .. towncrier release notes start
 
+Version 6.1.0 (Dec 2026)
+------------------------
+
+**Plot a segmented record in one figure**
+  ``SegmentedRecordData.plot()`` plots loaded segments on their master-record
+  timeline without rereading them. Segment boundaries are marked, ``~`` gaps
+  are shaded, and expanded channels use their own samples-per-frame positions.
+
+**Describe and edit the selected master view of segmented reads**
+  ``SegmentedRecordData.metadata`` now describes the selected master frames,
+  channels, start time, and loaded signal kind and layout separately from
+  ``source_header``. ``with_segment`` validates a replacement data segment,
+  and ``shift_time`` moves the selected master and stated segment times
+  together without changing source provenance. Segmented reads pickled by
+  5.18.0 or 6.0.0 remain usable after loading.
+
+**Write selected multi-segment records**
+  New ``write_segments`` and ``SegmentedRecordData.write`` write fixed- and
+  variable-layout records from loaded segments without a legacy
+  ``MultiRecord``. They preserve boundaries and ``~`` gaps, generate distinct
+  destination segment names, and stage files before replacing local output.
+  A real segment with no selected channels becomes a ``~`` gap of the same
+  length, so its original name and header are not included in the new record.
+  Segment and layout headers take their start times, including dates, from
+  the selected master. ``formats`` chooses a writable storage format for
+  every channel, or one per selected channel in master order. A fixed-layout
+  selection containing only gaps is rejected, because no data segment would
+  define its channels.
+
 Version 6.0.0 (Dec 2026)
 ------------------------
 
