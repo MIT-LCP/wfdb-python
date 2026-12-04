@@ -12,7 +12,7 @@ WFDB Records
     :members: rdrecord, read_record, write_record, write_signals, find_record,
               wfdb_search_path, rdheader, read_header,
               read_multi_segment_headers, read_channel_header,
-              read_signals, iter_dataframes,
+              read_signals, read_segments, iter_dataframes,
               rdsamp, wrsamp, sampfreq, signame, wfdbdesc,
               wfdbtime
 
@@ -683,7 +683,25 @@ Use ``read_signals`` when only the selected signal values and metadata are
 needed. It returns a ``RecordData`` for either a single-segment source or a
 combined multi-segment source; the latter retains ``source_segments`` for
 provenance. A preserved segment sequence is available through
-``read_record(..., layout="uniform", combine_segments=False)``.
+``read_segments(path, layout="uniform")``. The older
+``read_record(..., combine_segments=False)`` still returns a ``MultiRecord``.
+
+``read_segments`` reads the selected window eagerly and returns a
+``SegmentedRecordData``. Its ``source_header`` is the master header, and
+``channel_header`` is the variable-layout header or the first non-gap fixed
+segment header. Each entry has a name and a clipped range in master-record
+frames. A ``~`` gap has ``data=None``. A real entry contains a ``RecordData``
+with the segment's own source header and only the requested channels present
+there. A real entry can therefore have zero channels. The layout header is
+never an entry, and selected channels are not padded across segments. A
+segment with values can be written on its own with ``data.write(path)``;
+writing a zero-channel entry raises ``ValueError``.
+
+.. autoclass:: wfdb.io.SegmentedRecordData
+    :no-index:
+
+.. autoclass:: wfdb.io.SegmentData
+    :no-index:
 
 ``MultiRecord.segment_views`` is a read-only snapshot derived from the current
 ``seg_name`` and ``seg_len`` lists. Each descriptor also has an ``index``,

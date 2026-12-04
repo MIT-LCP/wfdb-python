@@ -69,6 +69,7 @@ from wfdb.io.record import (
     write_record,
     wrsamp,
 )
+from wfdb.io.segment_values import SegmentData, SegmentedRecordData, read_segments
 from wfdb.io.signal_values import ExpandedSignals, RecordData, UniformSignals
 from wfdb.io.signal_write import write_signals
 from wfdb.plot.plot import plot_all_records, plot_items, plot_wfdb

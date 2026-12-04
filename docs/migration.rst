@@ -208,9 +208,11 @@ Reading arguments
      - ``read_signals`` and ``read_record`` both require ``layout``.
    * - ``m2s``
      - ``combine_segments``
-     - ``read_signals`` always combines segments; use
-       ``read_record(..., layout="uniform", combine_segments=False)``
-       for a ``MultiRecord``.
+     - ``read_signals`` always combines segments. ``read_segments`` returns a
+       ``SegmentedRecordData`` with each source segment preserved. In 5.x,
+       ``read_record(..., combine_segments=False)`` still returns a
+       ``MultiRecord``; 6.0 will remove that option in favor of
+       ``read_segments``. ``rdrecord`` keeps its ``MultiRecord`` path.
    * - ``return_res``
      - ``resolution``
      - Selects the numeric width in bits.

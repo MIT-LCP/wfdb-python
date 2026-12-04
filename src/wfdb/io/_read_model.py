@@ -1,5 +1,7 @@
 """Private selected reads without a mutable Record during decoding."""
 
+from __future__ import annotations
+
 import datetime
 from dataclasses import dataclass, replace
 
