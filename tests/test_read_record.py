@@ -36,7 +36,7 @@ def test_signal_alignment_names_the_returned_view(reader):
     def values(result):
         return (
             result.signals.values
-            if isinstance(result, wfdb.SignalRead)
+            if isinstance(result, wfdb.RecordData)
             else result.d_signal
         )
 

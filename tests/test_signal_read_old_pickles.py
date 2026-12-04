@@ -18,11 +18,12 @@ CASES = (
 )
 
 
+@pytest.mark.filterwarnings("error::DeprecationWarning")
 @pytest.mark.parametrize(("name", "kind", "layout"), CASES)
 def test_v5_17_signal_read_pickle_remains_usable(tmp_path, name, kind, layout):
     """Old state supports provenance, conversions, projection, and writing."""
     read = pickle.loads((FIXTURES / f"{name}.pkl").read_bytes())
-    assert isinstance(read, wfdb.SignalRead)
+    assert isinstance(read, wfdb.RecordData)
     assert read.signals.kind == kind
     assert (
         "expanded" if isinstance(read.signals.values, tuple) else "uniform"

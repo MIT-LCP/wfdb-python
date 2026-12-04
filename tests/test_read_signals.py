@@ -21,7 +21,7 @@ def test_read_signals_returns_selected_values(kind, layout):
     actual = wfdb.read_signals(path, **options)
     expected = wfdb.read_record(path, **options)
 
-    assert isinstance(actual, wfdb.SignalRead)
+    assert isinstance(actual, wfdb.RecordData)
     assert actual.metadata.n_frames == expected.sig_len
     assert [signal.name for signal in actual.metadata.signals] == expected.sig_name
     assert actual.source_segments == ()

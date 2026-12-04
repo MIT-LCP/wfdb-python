@@ -3809,7 +3809,7 @@ def read_signals(
 
     Returns
     -------
-    SignalRead
+    RecordData
         One ``UniformSignals`` or ``ExpandedSignals`` value and a metadata
         snapshot of the returned selection.
 
@@ -5396,7 +5396,7 @@ def _prepare_record_for_write(
     for field in _header.SIGNAL_SPECS.index:
         if field in ("init_value", "checksum"):
             # The two public writers regenerate these when needed, or retain
-            # their already calculated values for a SignalRead view.
+            # their already calculated values for a RecordData view.
             continue
         setattr(
             writable,
@@ -5736,7 +5736,7 @@ class _WriteModel:
                 )
 
         if not derive_features:
-            # SignalRead used to check writable formats before ADC conversion.
+            # RecordData used to check writable formats before ADC conversion.
             self._check_writable_formats()
 
         physical_checked = False

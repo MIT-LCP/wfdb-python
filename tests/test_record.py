@@ -2276,7 +2276,7 @@ class TestWriteAppliedSkew:
         self.assert_signals_equal(record, self.read(str(tmp_path / "100skew")))
 
     def test_selected_signal_read_writes_without_double_skew(self, tmp_path):
-        """A copied SignalRead retains alignment through its write method."""
+        """A copied RecordData retains alignment through its write method."""
         selected = wfdb.read_signals(
             "sample-data/100skew",
             stop=100,
