@@ -95,30 +95,54 @@ class SignalRead:
     @property
     def source_header(self):
         """Return the immutable source header retained by the signal read."""
+        if self._model is not None:
+            from wfdb.io.headers import _from_parsed_header
+
+            return _from_parsed_header(self._model.source_header)
         return self._record.source_header
 
     @property
     def source_signal_header(self):
         """Return the source header defining selected channel indices."""
+        if self._model is not None:
+            return self.source_header
         return self._record.source_signal_header
 
     @property
     def source_selection(self):
         """Return the selection in source frame and channel coordinates."""
+        if self._model is not None:
+            from wfdb.io.record import SourceSelection
+
+            return SourceSelection(
+                self._model.source_start,
+                self._model.source_stop,
+                self._model.source_channels,
+            )
         return self._record.source_selection
+
+    @property
+    def _record(self):
+        """Materialize a compatibility Record only for legacy operations."""
+        if self._model is not None:
+            return self._model.to_record(self.signals.values)
+        return self._record_adapter
 
     def __init__(self, *args, **kwargs) -> None:
         """Reserve construction for the reader, which supplies calibration."""
         raise TypeError("SignalRead objects are returned by read_signals")
 
     @classmethod
-    def _create(cls, signals, metadata, source_segments, record, write_formats):
+    def _create(
+        cls, signals, metadata, source_segments, record, write_formats, model=None
+    ):
         """Build a result with the record needed for conversions and writing."""
         result = object.__new__(cls)
         object.__setattr__(result, "signals", signals)
         object.__setattr__(result, "metadata", metadata)
         object.__setattr__(result, "source_segments", source_segments)
-        object.__setattr__(result, "_record", record)
+        object.__setattr__(result, "_record_adapter", record)
+        object.__setattr__(result, "_model", model)
         object.__setattr__(result, "_write_formats", write_formats)
         return result
 
@@ -137,11 +161,12 @@ class SignalRead:
         if self.signals.kind == "physical":
             values = _copy_signal_arrays(self.signals, f"float{resolution}")
             return _converted_read(self, values, "physical")
-        _require_calibration(self._record)
+        record = self._record
+        _require_calibration(record)
         expanded = isinstance(self.signals, ExpandedSignals)
-        source = _record_with_digital_missing_markers(self)
+        source = _record_with_digital_missing_markers(self, record)
         converted = source.dac(expanded=expanded, return_res=resolution)
-        _restore_unmasked_marker_values(self, converted, expanded)
+        _restore_unmasked_marker_values(self, converted, expanded, record)
         return _converted_read(self, converted, "physical")
 
     def to_digital(self) -> "SignalRead":
@@ -154,9 +179,10 @@ class SignalRead:
                 else values.mask
             )
             return _converted_read(self, values, "digital", mask=mask)
-        _require_calibration(self._record)
+        record = self._record
+        _require_calibration(record)
         expanded = isinstance(self.signals, ExpandedSignals)
-        converted = self._record.adc(expanded=expanded)
+        converted = record.adc(expanded=expanded)
         if expanded:
             mask = [np.isnan(values) for values in self.signals.values]
             if not any(np.any(channel_mask) for channel_mask in mask):
@@ -463,11 +489,11 @@ def _require_calibration(record) -> None:
         )
 
 
-def _record_with_digital_missing_markers(read: SignalRead):
+def _record_with_digital_missing_markers(read: SignalRead, record=None):
     """Fill a masked digital view with its current format's missing markers."""
     from wfdb.io._signal import _digi_nan
 
-    record = read._record
+    record = read._record if record is None else record
     expanded = isinstance(read.signals, ExpandedSignals)
     arrays = read.signals.values if expanded else (read.signals.values,)
     record = copy.copy(record)
@@ -491,23 +517,23 @@ def _record_with_digital_missing_markers(read: SignalRead):
     return record
 
 
-def _restore_unmasked_marker_values(read: SignalRead, converted, expanded):
+def _restore_unmasked_marker_values(read: SignalRead, converted, expanded, record):
     """Keep an unmasked marker-valued integer as a physical value."""
     from wfdb.io._signal import _digi_nan
 
     arrays = read.signals.values if expanded else read.signals.values.T
     output = converted if expanded else converted.T
     for channel, (values, physical) in enumerate(zip(arrays, output)):
-        marker = _digi_nan(read._record.fmt[channel])
+        marker = _digi_nan(record.fmt[channel])
         if marker is None:
             continue
         positions = np.asarray(values) == marker
         if values.mask is not np.ma.nomask:
             positions &= ~np.ma.getmaskarray(values)
         if np.any(positions):
-            physical[positions] = (
-                marker - read._record.baseline[channel]
-            ) / read._record.adc_gain[channel]
+            physical[positions] = (marker - record.baseline[channel]) / record.adc_gain[
+                channel
+            ]
 
 
 def _converted_read(
@@ -567,4 +593,42 @@ def _from_record(
         tuple(record.source_segments or ()),
         record,
         tuple(write_formats),
+    )
+
+
+def _from_single_model(model) -> SignalRead:
+    """Expose a directly decoded single-segment model as one signal view."""
+    values = model.values
+    if model.kind == "digital":
+        if model.expanded:
+            masks = model.mask or (np.ma.nomask,) * len(values)
+            values = tuple(
+                np.ma.array(array, mask=mask, copy=False)
+                for array, mask in zip(values, masks)
+            )
+        else:
+            values = np.ma.array(
+                values,
+                mask=np.ma.nomask if model.mask is None else model.mask,
+                copy=False,
+            )
+    if model.expanded:
+        signals = ExpandedSignals(
+            tuple(values),
+            model.kind,
+            model.metadata.n_frames,
+            tuple(
+                channel.samps_per_frame or 1
+                for channel in model.selected_header.signals
+            ),
+        )
+    else:
+        signals = UniformSignals(values, model.kind)
+    return SignalRead._create(
+        signals,
+        model.metadata,
+        (),
+        None,
+        tuple(channel.fmt for channel in model.selected_header.signals),
+        model=model,
     )
