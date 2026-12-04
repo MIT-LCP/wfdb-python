@@ -102,6 +102,19 @@ FORMAT8_CONVERSION = {
         }
     ],
 }
+EMPTY_SELECTION_ERROR = {
+    "error_type": "ValueError",
+    "error": "No selected channels are present in the requested sample range",
+    "stdout": "",
+}
+MISMATCHED_DIGITAL_ERROR = {
+    "error_type": "ValueError",
+    "error": (
+        "Cannot combine s00001-2896-10-10-00-31 as digital values: "
+        "channel 'MCL1' has different adc_gain across segments (26.0 and 66.0)"
+    ),
+    "stdout": "",
+}
 
 
 def _plain(value):
@@ -242,4 +255,18 @@ def test_read_matches_v5_17_snapshot(case, kind, layout):
         # conversion fix intentionally returns these exact digital values.
         assert expected["conversion"]["error_type"] == "TypeError"
         expected["conversion"] = FORMAT8_CONVERSION[layout]
+    if case == "multi_variable_empty_selection":
+        # v5.17.0 printed to stdout, then returned an empty uniform result or
+        # raised IndexError for expanded layout. Both now raise ValueError.
+        assert expected["stdout"].startswith("No signals of the desired channels")
+        assert expected.get("error_type") == (
+            "IndexError" if layout == "expanded" else None
+        )
+        assert snapshot(case, kind, layout) == EMPTY_SELECTION_ERROR
+        return
+    if case == "multi_variable_boundary_two" and kind == "digital":
+        # v5.17.0 used bare Exception with no channel or field details.
+        assert expected["error_type"] == "Exception"
+        assert snapshot(case, kind, layout) == MISMATCHED_DIGITAL_ERROR
+        return
     assert snapshot(case, kind, layout) == expected

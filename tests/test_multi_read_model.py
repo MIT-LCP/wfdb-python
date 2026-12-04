@@ -204,23 +204,34 @@ def test_fixed_layout_all_gap_has_clear_error(tmp_path):
 
 
 @pytest.mark.parametrize("kind", ["physical", "digital"])
-def test_empty_uniform_selection_matches_legacy_record(capsys, kind):
-    """The empty projection retains exactly the legacy Record fields."""
+@pytest.mark.parametrize("layout", ["uniform", "expanded"])
+def test_empty_selection_has_clear_error(capsys, kind, layout):
+    """A selection with no present channels fails without printing."""
     path = "sample-data/multi-segment/p000878/p000878-2137-10-26-16-57"
-    options = {"stop": 5, "force_channels": False}
-    read = wfdb.read_signals(
-        path,
-        kind=kind,
-        layout="uniform",
-        **options,
-    )
-    capsys.readouterr()
-    expected = _record_view(path, kind, "uniform", options).to_legacy_record()
-    capsys.readouterr()
-    actual = read.to_legacy_record()
-    assert vars(actual).keys() == vars(expected).keys()
-    for name, value in vars(expected).items():
-        if isinstance(value, np.ndarray):
-            np.testing.assert_array_equal(getattr(actual, name), value)
-        else:
-            assert getattr(actual, name) == value, name
+    with pytest.raises(ValueError, match="No selected channels are present"):
+        wfdb.read_signals(
+            path,
+            kind=kind,
+            layout=layout,
+            stop=5,
+            force_channels=False,
+        )
+    assert capsys.readouterr().out == ""
+
+
+@pytest.mark.parametrize("layout", ["uniform", "expanded"])
+def test_mismatched_digital_calibration_names_channel_and_field(layout):
+    """A variable-layout digital read identifies its conflicting calibration."""
+    path = "sample-data/multi-segment/s00001/s00001-2896-10-10-00-31"
+    with pytest.raises(
+        ValueError,
+        match=r"channel 'MCL1' has different adc_gain across segments "
+        r"\(26\.0 and 66\.0\)",
+    ):
+        wfdb.read_signals(
+            path,
+            kind="digital",
+            layout=layout,
+            start=2225802,
+            stop=2225810,
+        )
