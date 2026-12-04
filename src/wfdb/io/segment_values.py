@@ -38,8 +38,8 @@ class SegmentedRecordMetadata:
     fs: float | int
     channel_names: tuple[str | None, ...]
     samples_per_frame: tuple[int, ...]
-    kind: Literal["physical", "digital"]
-    signal_layout: Literal["uniform", "expanded"]
+    kind: Literal["physical", "digital"] | None
+    signal_layout: Literal["uniform", "expanded"] | None
     counter_frequency: float | None
     base_counter: float | None
     base_date: datetime.date | None
@@ -57,6 +57,54 @@ class SegmentedRecordMetadata:
         if self.base_date is None or self.base_time is None:
             return None
         return datetime.datetime.combine(self.base_date, self.base_time)
+
+
+def _selected_master_metadata(
+    source_header: MultiSegmentHeader,
+    channel_header: SingleSegmentHeader,
+    selection: SourceSelection,
+    kind: Literal["physical", "digital"] | None,
+    signal_layout: Literal["uniform", "expanded"] | None,
+) -> SegmentedRecordMetadata:
+    """Build selected metadata from the persisted source fields."""
+    selected_date, selected_time = _adjust_time(
+        source_header.base_date,
+        source_header.base_time,
+        source_header.fs,
+        selection.start,
+    )
+    return SegmentedRecordMetadata(
+        record_name=source_header.record_name,
+        n_frames=selection.stop - selection.start,
+        fs=source_header.fs,
+        channel_names=tuple(
+            channel_header.signals[channel].name for channel in selection.channels
+        ),
+        samples_per_frame=tuple(
+            (channel_header.signals[channel].samples_per_frame or 1)
+            if signal_layout == "expanded"
+            else 1
+            for channel in selection.channels
+        ),
+        kind=kind,
+        signal_layout=signal_layout,
+        counter_frequency=source_header.counter_frequency,
+        base_counter=(
+            source_header.base_counter
+            + selection.start
+            * (
+                source_header.counter_frequency
+                if source_header.counter_frequency is not None
+                else source_header.fs
+            )
+            / source_header.fs
+            if source_header.base_counter is not None
+            else None
+        ),
+        base_date=selected_date,
+        base_time=selected_time,
+        comments=source_header.comments,
+    )
 
 
 @dataclass(frozen=True, eq=False)
@@ -96,6 +144,35 @@ class SegmentedRecordData:
     source_selection: SourceSelection
     segments: tuple[SegmentData, ...]
     metadata: SegmentedRecordMetadata
+
+    def __setstate__(self, state: dict) -> None:
+        """Restore selected metadata absent from 5.18 and 6.0 pickles."""
+        self.__dict__.update(state)
+        if "metadata" not in state:
+            first_data = next(
+                (segment.data for segment in self.segments if segment.data is not None),
+                None,
+            )
+            kind = first_data.signals.kind if first_data is not None else None
+            signal_layout = (
+                "expanded"
+                if first_data is not None
+                and isinstance(first_data.signals, ExpandedSignals)
+                else "uniform"
+                if first_data is not None
+                else None
+            )
+            object.__setattr__(
+                self,
+                "metadata",
+                _selected_master_metadata(
+                    self.source_header,
+                    self.channel_header,
+                    self.source_selection,
+                    kind,
+                    signal_layout,
+                ),
+            )
 
     @property
     def layout(self) -> str:
@@ -170,8 +247,19 @@ class SegmentedRecordData:
                 raise ValueError(
                     "Fixed-layout segment samples per frame must match master"
                 )
-        elif any(name not in self.metadata.channel_names for name in names):
-            raise ValueError("Variable-layout segment channels must be in master")
+        else:
+            if any(name not in self.metadata.channel_names for name in names):
+                raise ValueError("Variable-layout segment channels must be in master")
+            if expanded and any(
+                spf
+                != self.metadata.samples_per_frame[
+                    self.metadata.channel_names.index(name)
+                ]
+                for name, spf in zip(names, data.signals.samples_per_frame)
+            ):
+                raise ValueError(
+                    "Variable-layout segment samples per frame must match master"
+                )
 
         entries = list(self.segments)
         entries[index] = replace(segment, data=data)
@@ -494,42 +582,15 @@ def read_segments(
                     data = _from_read_model(model)
                 entries.append(SegmentData(segment.seg_name, first, last, data))
             offset = end
-        selected_date, selected_time = _adjust_time(
-            fields.base_date, fields.base_time, fields.fs, start
-        )
+        source_header = _from_parsed_header(parsed)
+        channel_header = _from_parsed_header(channel_parsed)
+        source_selection = SourceSelection(start, stop, tuple(channels))
         return SegmentedRecordData(
-            source_header=_from_parsed_header(parsed),
-            channel_header=_from_parsed_header(channel_parsed),
-            source_selection=SourceSelection(start, stop, tuple(channels)),
+            source_header=source_header,
+            channel_header=channel_header,
+            source_selection=source_selection,
             segments=tuple(entries),
-            metadata=SegmentedRecordMetadata(
-                record_name=fields.record_name,
-                n_frames=stop - start,
-                fs=fields.fs,
-                channel_names=tuple(wanted_names),
-                samples_per_frame=tuple(
-                    (channel_parsed.signals[channel].samps_per_frame or 1)
-                    if layout == "expanded"
-                    else 1
-                    for channel in channels
-                ),
-                kind=kind,
-                signal_layout=layout,
-                counter_frequency=fields.counter_freq,
-                base_counter=(
-                    fields.base_counter
-                    + start
-                    * (
-                        fields.counter_freq
-                        if fields.counter_freq is not None
-                        else fields.fs
-                    )
-                    / fields.fs
-                    if fields.base_counter is not None
-                    else None
-                ),
-                base_date=selected_date,
-                base_time=selected_time,
-                comments=parsed.comments,
+            metadata=_selected_master_metadata(
+                source_header, channel_header, source_selection, kind, layout
             ),
         )

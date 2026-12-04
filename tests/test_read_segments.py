@@ -3,6 +3,7 @@
 import copy
 import datetime
 import pickle
+from pathlib import Path
 
 import fsspec
 import numpy as np
@@ -14,6 +15,7 @@ from wfdb.io.archive import create_archive
 FIXED = "sample-data/multi-segment/fixed1/v102s"
 VARIABLE = "sample-data/multi-segment/s25047/s25047-2704-05-04-10-44"
 ABSENT = "sample-data/multi-segment/p000878/p000878-2137-10-26-16-57"
+OLD_PICKLES = Path(__file__).parent / "fixtures" / "segmented_v6_0"
 
 
 def _combine_for_test(read, kind, layout):
@@ -434,3 +436,54 @@ def test_shift_segmented_time_keeps_source_provenance():
         if original.data is not None and original.data.metadata.base_time is not None:
             assert edited.data.metadata.base_time != original.data.metadata.base_time
             assert edited.data.source_header == original.data.source_header
+
+
+@pytest.mark.parametrize("filename", ["fixed_uniform.pkl", "variable_expanded.pkl"])
+def test_v6_segmented_pickles_restore_selected_metadata(filename):
+    """Previously saved segmented reads remain usable after metadata was added."""
+    with (OLD_PICKLES / filename).open("rb") as source:
+        parts = pickle.load(source)
+
+    assert parts.n_frames == parts.source_selection.stop - parts.source_selection.start
+    assert parts.metadata.channel_names == tuple(
+        parts.channel_header.signals[index].name
+        for index in parts.source_selection.channels
+    )
+    fig = parts.plot(return_fig=True)
+    assert fig is not None
+    import matplotlib.pyplot as plt
+
+    plt.close(fig)
+    index = next(i for i, segment in enumerate(parts.segments) if segment.data)
+    assert parts.with_segment(index, parts.segments[index].data).segments[index].data
+    if parts.metadata.base_date is not None:
+        shifted = parts.shift_time(datetime.timedelta(days=1))
+        assert shifted.metadata.base_date != parts.metadata.base_date
+    else:
+        with pytest.raises(ValueError, match="date or time"):
+            parts.shift_time(datetime.timedelta(days=1))
+
+
+def test_replace_variable_expanded_segment_rejects_wrong_sample_rate(tmp_path):
+    """A present channel must keep the layout header's samples per frame."""
+    parts = wfdb.read_segments(
+        VARIABLE,
+        layout="expanded",
+        start=25735,
+        stop=25750,
+        channel_names=["ABP", "II"],
+    )
+    segment = parts.segments[1]
+    wfdb.write_signals(
+        tmp_path / "wrong_spf",
+        (np.arange(segment.n_frames * 2, dtype=float),),
+        fs=parts.metadata.fs,
+        kind="physical",
+        formats="16",
+        channel_names=["ABP"],
+        units=["mmHg"],
+        samples_per_frame=[2],
+    )
+    replacement = wfdb.read_record(tmp_path / "wrong_spf", layout="expanded")
+    with pytest.raises(ValueError, match="samples per frame"):
+        parts.with_segment(1, replacement)
