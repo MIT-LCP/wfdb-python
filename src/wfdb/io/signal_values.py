@@ -85,8 +85,9 @@ class RecordData:
     segments. Conversions return another ``RecordData`` and leave this one
     unchanged. Use ``write`` to save the selected values.
     Construct results through ``read_signals`` or ``read_segments``. Use
-    ``select`` and ``with_values`` for validated edits; ``dataclasses.replace``
-    cannot construct a complete result with source provenance.
+    ``select``, ``with_values``, ``with_channels``, and ``with_comments`` for
+    validated edits; ``dataclasses.replace`` cannot construct a complete
+    result with source provenance.
     """
 
     signals: UniformSignals | ExpandedSignals
@@ -328,6 +329,56 @@ class RecordData:
         from wfdb.io._record_data_edits import replace_record_values
 
         return replace_record_values(self, values, missing)
+
+    def with_channels(
+        self,
+        *,
+        names: list[str] | tuple[str, ...] | None = None,
+        units: list[str] | tuple[str, ...] | None = None,
+    ) -> "RecordData":
+        """Return a copy with corrected channel names or unit labels.
+
+        Each supplied sequence must contain one value per loaded channel.
+        WFDB's signal description is exposed as the channel name; there is
+        no separate description field. Unit changes correct the label only:
+        they do not rescale samples or change gain and baseline. The original
+        source header remains available as provenance.
+
+        Parameters
+        ----------
+        names : sequence of str, optional
+            Complete, unique channel names. Internal spaces are allowed.
+        units : sequence of str, optional
+            Complete unit labels with no whitespace.
+
+        Returns
+        -------
+        RecordData
+            An independent result with the corrected channel metadata.
+        """
+        from wfdb.io._record_data_edits import replace_record_channel_metadata
+
+        return replace_record_channel_metadata(self, names, units)
+
+    def with_comments(self, comments: list[str] | tuple[str, ...]) -> "RecordData":
+        """Return a copy with replacement record comments.
+
+        The comments belong to the selected view. The source header remains
+        available as provenance, and the signal arrays are copied.
+
+        Parameters
+        ----------
+        comments : sequence of str
+            Complete replacement comments, without line breaks or tabs.
+
+        Returns
+        -------
+        RecordData
+            An independent result with the replacement comments.
+        """
+        from wfdb.io._record_data_edits import replace_record_comments
+
+        return replace_record_comments(self, comments)
 
     def write(
         self,

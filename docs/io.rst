@@ -568,7 +568,7 @@ files that either reader accepts.
 .. autoclass:: wfdb.io.RecordData
     :no-index:
     :members: to_physical, to_digital, to_legacy_record, select,
-              with_values, write
+              with_values, with_channels, with_comments, write
 
 .. autoclass:: wfdb.io.UniformSignals
     :no-index:
@@ -607,11 +607,23 @@ derives these fields from the values being saved. The source views identify
 where the data came from;
 they do not assert that edited samples still match the source file.
 
+``RecordData.with_channels(names=..., units=...)`` corrects the loaded view's
+channel labels. Supply a complete sequence for each field being changed.
+Names must be unique when supplied; they may contain internal spaces. WFDB's
+signal description is the channel name, so there is no separate description
+field. ``RecordData.with_comments([...])`` replaces the record comments.
+These methods validate the supplied text immediately and return independent
+arrays. They update the selected view and leave ``source_header`` unchanged.
+Changing a unit label does not rescale the samples or change gain and
+baseline; use it to correct a mislabeled header, not to convert units.
+
 .. code-block:: python
 
     read = wfdb.read_signals("sample-data/100", layout="uniform")
     selected = read.select(start=100, stop=200, channels=[1, 0])
     edited = selected.with_values(selected.signals.values * 2)
+    labeled = edited.with_channels(names=["ECG lead V5", "ECG lead II"])
+    labeled = labeled.with_comments(["Reviewed for release"])
 
 Writing a selected signal view
 ------------------------------

@@ -2,6 +2,7 @@
 
 import copy
 import operator
+import re
 from dataclasses import replace
 
 import numpy as np
@@ -306,6 +307,120 @@ def replace_record_values(read, values, missing):
         list(range(read.metadata.n_signals)),
     )
     return _edited_result(_from_read_model(edited))
+
+
+def _text_sequence(values, field, count=None):
+    """Validate an entire sequence of header text values."""
+    if not isinstance(values, (list, tuple)):
+        raise TypeError(f"{field} must be a sequence of strings")
+    if count is not None and len(values) != count:
+        raise ValueError(f"{field} must contain one value per loaded channel")
+    if any(not isinstance(value, str) for value in values):
+        raise TypeError(f"{field} must contain strings")
+    return tuple(values)
+
+
+def replace_record_channel_metadata(read, names, units):
+    """Correct selected channel labels without changing sample calibration."""
+    if names is None and units is None:
+        raise ValueError("Pass names or units to with_channels")
+    count = read.metadata.n_signals
+    if names is not None:
+        names = _text_sequence(names, "names", count)
+        if any(
+            not name or name != name.strip() or re.search(r"[\x00-\x1f\x7f-\x9f]", name)
+            for name in names
+        ):
+            raise ValueError(
+                "channel names must be nonempty, with no surrounding "
+                "whitespace or control characters"
+            )
+        if len(set(names)) != len(names):
+            raise ValueError("channel names must be unique")
+    if units is not None:
+        units = _text_sequence(units, "units", count)
+        if any(not unit or re.search(r"\s", unit) for unit in units):
+            raise ValueError("units must be nonempty and contain no whitespace")
+    return _replace_record_text(read, names=names, units=units)
+
+
+def replace_record_comments(read, comments):
+    """Replace selected-view comments after validating header line safety."""
+    comments = _text_sequence(comments, "comments")
+    if any(re.search(r"[\t\n\r\f\v]", comment) for comment in comments):
+        raise ValueError("comments may not contain tabs or line breaks")
+    return _replace_record_text(read, comments=comments)
+
+
+def _replace_record_text(read, *, names=None, units=None, comments=None):
+    """Copy arrays and change only the selected view's header text."""
+    model = read._model
+    expanded = isinstance(read.signals, ExpandedSignals)
+    if read.signals.kind == "digital":
+        values, mask = _copy_digital(read.signals.values, expanded)
+    else:
+        current = read.signals.values
+        values = (
+            tuple(value.copy() for value in current) if expanded else current.copy()
+        )
+        mask = None
+    if model is None:
+        from wfdb.io.signal_values import _from_record
+
+        record = copy.copy(read._record)
+        for field, value in vars(record).items():
+            if isinstance(value, list):
+                setattr(record, field, value.copy())
+        if names is not None:
+            record.sig_name = list(names)
+        if units is not None:
+            record.units = list(units)
+        if comments is not None:
+            record.comments = list(comments)
+        field = ("e_" if expanded else "") + (
+            "p_signal" if read.signals.kind == "physical" else "d_signal"
+        )
+        setattr(record, field, list(values) if expanded else values)
+        result = _from_record(
+            record,
+            read.signals.kind,
+            expanded,
+            mask=mask,
+            write_formats=read._write_formats,
+        )
+    else:
+        selected = tuple(
+            replace(
+                signal,
+                sig_name=signal.sig_name if names is None else names[index],
+                units=signal.units if units is None else units[index],
+            )
+            for index, signal in enumerate(model.selected_header.signals)
+        )
+        selected_comments = (
+            model.selected_header.comments if comments is None else comments
+        )
+        header = replace(
+            model.selected_header, signals=selected, comments=selected_comments
+        )
+        metadata = _metadata_for_view(
+            header.record_fields,
+            selected,
+            selected_comments,
+            model.kind,
+            "expanded" if expanded else "uniform",
+        )
+        result = _from_read_model(
+            replace(
+                model,
+                selected_header=header,
+                values=values,
+                mask=mask,
+                metadata=metadata,
+            )
+        )
+    object.__setattr__(result, "_edited_values", getattr(read, "_edited_values", False))
+    return result
 
 
 def _legacy_edited_read(read, values, mask, start, stop, channels):
