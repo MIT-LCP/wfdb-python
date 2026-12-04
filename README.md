@@ -37,7 +37,7 @@ annotation = wfdb.read_annotations("physionet://mitdb/1.0.0/100.atr", stop=3600)
 print(record.metadata.fs)  # Sampling frequency: 360 Hz
 print([channel.name for channel in record.metadata.signals])  # ['MLII', 'V5']
 print(record.signals.values.shape)  # (3600, 2): samples x channels
-print(annotation.sample[:5])  # Sample positions of the first five annotations
+print(annotation.sample_indices[:5])  # First five annotation positions
 
 wfdb.plot_wfdb(
     record=record.to_legacy_record(), annotation=annotation, title="Record 100"
@@ -57,7 +57,10 @@ annotation = wfdb.read_annotations("path/to/record.atr")
 missing samples. `read_record` returns a `RecordData` with fixed metadata and
 editable signal values. `rdrecord` remains available when you need a mutable
 legacy `Record`.
-Annotations provide sample positions, symbols, and other label information.
+`plot_wfdb` currently takes a legacy `Record`, so the plotting call converts
+at that boundary. Annotations provide sample positions, symbols, and other
+label information. If you are upgrading from 5.x, see the
+[6.0 migration guide](https://wfdb.readthedocs.io/en/latest/migration.html).
 
 ## Write a record
 
@@ -68,18 +71,19 @@ import numpy as np
 import wfdb
 
 signal = np.array([0.0, 0.2, 0.0, -0.2])[:, None]
-wfdb.wrsamp(
+wfdb.write_signals(
     "example",
+    signal,
     fs=250,
+    kind="physical",
+    formats="16",
+    channel_names=["ECG"],
     units=["mV"],
-    sig_name=["ECG"],
-    p_signal=signal,
-    fmt=["16"],
 )
 ```
 
 This writes `example.hea` and `example.dat` in the current directory. See
-[`wrann`](https://wfdb.readthedocs.io/en/latest/io.html#wfdb.io.wrann)
+[`write_annotations`](https://wfdb.readthedocs.io/en/latest/io.html#wfdb.io.write_annotations)
 to write annotations.
 
 ## Check records before sharing
