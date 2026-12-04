@@ -10,6 +10,7 @@ import numpy as np
 
 from wfdb.io import _url
 from wfdb.io._deprecation import deprecated_legacy_name
+from wfdb.io.header import _decode_header_bytes
 
 # The PhysioNet index url
 PN_INDEX_URL = "https://physionet.org/files/"
@@ -171,7 +172,7 @@ def _stream_header(file_name: str, pn_dir: str) -> str:
     with _open_pn_file(pn_dir, file_name) as f:
         content = f.read()
 
-    return content.decode("iso-8859-1")
+    return _decode_header_bytes(content)
 
 
 def _stream_dat(file_name, pn_dir, byte_count, start_byte, dtype):

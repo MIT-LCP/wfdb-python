@@ -259,6 +259,12 @@ does not retain the source signal format. Use ``read_record`` and
 ``read_header`` returns a structured, immutable description of one WFDB header.
 Its ``signals`` or ``segments`` entries describe the source file, while
 ``rdheader`` continues to return a mutable ``Record`` or ``MultiRecord``.
+Header text is decoded as UTF-8 when valid, with a whole-file Latin-1
+fallback for older headers. This rule applies to local, cloud, PhysioNet,
+and ``.wfdb`` archive sources. New headers are written as UTF-8, so writing
+a Latin-1 source converts its text encoding while retaining its characters.
+When a legacy Latin-1 byte sequence also forms valid UTF-8, UTF-8 takes
+precedence.
 ``n_frames`` counts base sample frames, and remains ``None`` when the header
 omits the length. ``n_signals`` is the declared number of channels.
 For a multi-segment record, ``read_header`` reads the main header only; each
@@ -620,10 +626,10 @@ channel labels. Supply a complete sequence for each field being changed.
 Names must be unique when supplied; they may contain internal spaces. WFDB's
 signal description is the channel name, so there is no separate description
 field. ``RecordData.with_comments([...])`` replaces the record comments.
-These methods accept printable ASCII text that the current header reader can
-return unchanged. Comments cannot begin or end with spaces or ``#`` because
-the current parser strips them. They validate supplied text immediately and
-return independent arrays. They update the selected view and leave
+These methods accept printable Unicode text. Comments can begin or end with
+spaces or ``#``; the header reader removes the initial ``#`` and one optional
+space, then preserves the rest. They validate supplied
+text immediately and return independent arrays. They update the selected view and leave
 ``source_header`` unchanged.
 Changing a unit label does not rescale the samples or change gain and
 baseline; use it to correct a mislabeled header, not to convert units.

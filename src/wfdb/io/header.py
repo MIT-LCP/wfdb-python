@@ -12,6 +12,14 @@ class HeaderSyntaxError(ValueError):
     """Invalid syntax found in a WFDB header file."""
 
 
+def _decode_header_bytes(content: bytes) -> str:
+    """Decode a whole header as UTF-8, falling back to Latin-1."""
+    try:
+        return content.decode("utf-8")
+    except UnicodeDecodeError:
+        return content.decode("latin-1")
+
+
 # Record line pattern. Format:
 # RECORD_NAME/NUM_SEG NUM_SIG SAMP_FREQ/COUNT_FREQ(BASE_COUNT_VAL) SAMPS_PER_SIG
 # BASE_TIME BASE_DATE
@@ -113,13 +121,14 @@ def parse_header_content(
 
     """
     header_lines, comment_lines = [], []
-    for line in header_content.splitlines():
-        line = line.strip()
+    for raw_line in header_content.split("\n"):
+        line = raw_line.removesuffix("\r")
+        stripped = line.strip()
         # Comment line
-        if line.startswith("#"):
-            comment_lines.append(line)
+        if stripped.startswith("#"):
+            comment_lines.append(line.lstrip())
         # Non-empty non-comment line = header line.
-        elif line:
-            header_lines.append(line)
+        elif stripped:
+            header_lines.append(stripped)
 
     return header_lines, comment_lines

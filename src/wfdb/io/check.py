@@ -10,7 +10,7 @@ import requests
 
 from wfdb.io import _coreio, _signal
 from wfdb.io.archive import WFDBArchive, is_archive_path
-from wfdb.io.header import HeaderSyntaxError
+from wfdb.io.header import HeaderSyntaxError, _decode_header_bytes
 from wfdb.io.record import (
     MultiRecord,
     _parse_header_content,
@@ -118,9 +118,9 @@ class _Source:
             return self.archive.read_header(archive_name)
         path = self.header_path(name)
         if _is_remote(path):
-            with _coreio._fsspec_open(path, "rt") as header:
-                return header.read()
-        return path.read_text()
+            with _coreio._fsspec_open(path, "rb") as header:
+                return _decode_header_bytes(header.read())
+        return _decode_header_bytes(path.read_bytes())
 
     def read_first_frame(self, name):
         if not self.archive:

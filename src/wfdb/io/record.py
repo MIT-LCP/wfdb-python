@@ -31,6 +31,7 @@ from wfdb.io._coreio import (
 )
 from wfdb.io._deprecation import deprecated_legacy_name
 from wfdb.io.archive import WFDBArchive, archive_for_writing, is_archive_path
+from wfdb.io.header import _decode_header_bytes
 from wfdb.io.headers import (
     MultiSegmentHeader,
     MultiSegmentHeaderBundle,
@@ -3108,8 +3109,8 @@ def _read_header_fields(record_name, pn_dir, wfdb_archive=None):
 
     # If this is a cloud path, use fsspec to open the file
     if any(dir_name.startswith(proto) for proto in READ_URI_PROTOCOLS):
-        with _fsspec_open(_join_path(dir_name, file_name), mode="r") as f:
-            header_content = f.read()
+        with _fsspec_open(_join_path(dir_name, file_name), mode="rb") as f:
+            header_content = _decode_header_bytes(f.read())
 
     # If the PhysioNet database path is provided, construct the download path using the
     # database version
@@ -3123,11 +3124,9 @@ def _read_header_fields(record_name, pn_dir, wfdb_archive=None):
         dir_name = os.path.abspath(dir_name)
         with _fsspec_open(
             os.path.join(dir_name, file_name),
-            "r",
-            encoding="ascii",
-            errors="ignore",
+            "rb",
         ) as f:
-            header_content = f.read()
+            header_content = _decode_header_bytes(f.read())
 
     return _header._parse_header_fields(header_content)
 
