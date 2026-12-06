@@ -298,7 +298,7 @@ def _serialize_multi_header_lines(
     write_fields: Sequence[str],
 ) -> list[str]:
     """Serialize a multi-segment header without reading a MultiRecord."""
-    lines = [_record_header_line(record_fields, write_fields, close_counter=False)]
+    lines = [_record_header_line(record_fields, write_fields, close_counter=True)]
     for name, length in segments:
         lines.append(
             SEGMENT_SPECS.loc["seg_name", "delimiter"]

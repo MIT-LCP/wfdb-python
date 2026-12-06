@@ -1475,6 +1475,17 @@ class TestMultiRecord:
         record = wfdb.rdrecord(str(tmp_path / "v"), physical=False)
         np.testing.assert_array_equal(record.d_signal[:, 0], np.arange(5))
 
+    def test_multi_wrsamp_closes_base_counter(self, tmp_path):
+        """The multi-segment record line closes the base counter field."""
+        multi = wfdb.rdrecord("sample-data/multi-segment/041s/041s", m2s=False)
+        multi.counter_freq = 250
+        multi.base_counter = 100
+
+        multi.wrsamp(write_dir=str(tmp_path))
+
+        line = (tmp_path / "041s.hea").read_text().splitlines()[0]
+        assert line == "041s/2 7 125/250(100) 2000 08:26:04 26/10/1994"
+
     def test_write_mixed_null_signals(self, tmp_path):
         """A record with both null signals and signals with samples is rejected."""
         record = wfdb.Record(
