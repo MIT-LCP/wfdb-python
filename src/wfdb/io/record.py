@@ -2590,8 +2590,14 @@ class MultiRecord(BaseRecord, _header.MultiHeaderMixin):
                             elif physical:
                                 mismatched_fields.append(field)
                             else:
-                                raise Exception(
-                                    "This variable layout multi-segment record cannot be converted to single segment, in digital format."
+                                raise ValueError(
+                                    f"Cannot combine {self.record_name} as digital "
+                                    f"values: channel {sig_name!r} has different "
+                                    f"{field} across segments "
+                                    f"({reference_fields[field][ch]!r} and "
+                                    f"{item_ch!r}); use "
+                                    'read_record(..., kind="digital") for a '
+                                    "calibration-rescaled read."
                                 )
             # Remove mismatched signal fields for physical signals
             for field in set(mismatched_fields):

@@ -219,18 +219,120 @@ def test_empty_selection_has_clear_error(capsys, kind, layout):
 
 
 @pytest.mark.parametrize("layout", ["uniform", "expanded"])
-def test_mismatched_digital_calibration_names_channel_and_field(layout):
-    """A variable-layout digital read identifies its conflicting calibration."""
+def test_variable_digital_calibration_matches_layout(layout):
+    """Each segment's digital values use the layout calibration."""
     path = "sample-data/multi-segment/s00001/s00001-2896-10-10-00-31"
-    with pytest.raises(
-        ValueError,
-        match=r"channel 'MCL1' has different adc_gain across segments "
-        r"\(26\.0 and 66\.0\)",
+    read = wfdb.read_record(
+        path, kind="digital", layout=layout, start=2225802, stop=2225810
+    )
+    values = read.signals.values
+    channel = values[:, 2] if layout == "uniform" else values[2]
+    np.testing.assert_array_equal(channel, [38, 28, 19, 14, 4, 0, 0, -4])
+    assert read.metadata.signals[2].adc_gain == 122
+    assert read.metadata.signals[2].baseline == 0
+    converted = read.to_physical().signals.values
+    physical = wfdb.read_record(
+        path, kind="physical", layout=layout, start=2225802, stop=2225810
+    ).signals.values
+    converted_channel = converted[:, 2] if layout == "uniform" else converted[2]
+    physical_channel = physical[:, 2] if layout == "uniform" else physical[2]
+    np.testing.assert_allclose(converted_channel, physical_channel, atol=1 / 122)
+
+
+def _variable_calibration_record(tmp_path, *, gain=3, baseline=1):
+    """Make two short segments with different gains and one missing value."""
+    for name, values, segment_gain, segment_baseline in (
+        ("part1", [-1, 1, 2], 2, 0),
+        ("part2", [0, 2, -32768], 6, 1),
     ):
-        wfdb.read_record(
-            path,
+        wfdb.write_signals(
+            tmp_path / name,
+            np.ma.array(
+                np.array(values, dtype=np.int16).reshape(-1, 1),
+                mask=np.array([value == -32768 for value in values]).reshape(-1, 1),
+            ),
+            fs=125,
             kind="digital",
-            layout=layout,
-            start=2225802,
-            stop=2225810,
+            formats="16",
+            channel_names=("I",),
+            units=("mV",),
+            adc_gain=(segment_gain,),
+            baseline=(segment_baseline,),
         )
+    (tmp_path / "layout.hea").write_text(
+        f"layout 1 125 0\n~ 0 {gain}({baseline})/mV 16 0 0 0 0 I\n"
+    )
+    (tmp_path / "multi.hea").write_text("multi/3 1 125 6\nlayout 0\npart1 3\npart2 3\n")
+    return tmp_path / "multi"
+
+
+@pytest.mark.parametrize("layout", ["uniform", "expanded"])
+def test_variable_digital_half_up_warning_and_mask(tmp_path, layout):
+    """Half steps round up, and rescaling leaves missing samples masked."""
+    path = _variable_calibration_record(tmp_path)
+    with pytest.warns(RuntimeWarning, match="Loss of precision.*below 1"):
+        read = wfdb.read_record(path, kind="digital", layout=layout)
+    values = read.signals.values
+    channel = values[:, 0] if layout == "uniform" else values[0]
+    np.testing.assert_array_equal(channel.compressed(), [0, 3, 4, 1, 2])
+    np.testing.assert_array_equal(
+        np.ma.getmaskarray(channel), [False, False, False, False, False, True]
+    )
+
+
+def test_variable_digital_gap_and_segment_mask(tmp_path):
+    """A missing segment and a missing sample retain separate mask positions."""
+    path = _variable_calibration_record(tmp_path)
+    (tmp_path / "multi.hea").write_text(
+        "multi/4 1 125 8\nlayout 0\npart1 3\n~ 2\npart2 3\n"
+    )
+    with pytest.warns(RuntimeWarning, match="Loss of precision"):
+        read = wfdb.read_record(path, kind="digital", layout="uniform")
+    np.testing.assert_array_equal(
+        np.ma.getmaskarray(read.signals.values[:, 0]),
+        [False, False, False, True, True, False, False, True],
+    )
+    np.testing.assert_array_equal(
+        read.signals.values[:, 0].compressed(), [0, 3, 4, 1, 2]
+    )
+
+
+def test_variable_digital_allows_storage_marker_in_combined_view(tmp_path):
+    """A combined view has a mask, so a source-format marker can be valid."""
+    path = _variable_calibration_record(tmp_path, gain=2, baseline=-32767)
+    with pytest.warns(RuntimeWarning, match="Loss of precision"):
+        read = wfdb.read_record(path, kind="digital", layout="uniform", resolution=16)
+    values = read.signals.values[:, 0]
+    assert values[0] == -32768
+    assert not np.ma.getmaskarray(values)[0]
+    assert np.ma.getmaskarray(values)[-1]
+
+
+def test_variable_digital_rejects_resolution_overflow(tmp_path):
+    """Rescaling fails when valid samples cannot fit the requested dtype."""
+    path = _variable_calibration_record(tmp_path, gain=2, baseline=32768)
+    with pytest.raises(ValueError, match="requested digital resolution 16"):
+        wfdb.read_record(path, kind="digital", layout="uniform", resolution=16)
+
+
+def test_variable_digital_can_exceed_segment_storage_format():
+    """A combined view can hold values outside a segment's 8-bit format."""
+    path = "sample-data/multi-segment/s00001/s00001-2896-10-10-00-31"
+    read = wfdb.read_record(
+        path, kind="digital", layout="uniform", start=10005, stop=10017
+    )
+    assert np.any(np.abs(read.signals.values[:, 0].compressed()) > 127)
+
+
+def test_legacy_variable_digital_error_points_to_modern_reader():
+    """Legacy flattening still refuses mixed gains with a useful error."""
+    path = "sample-data/multi-segment/s00001/s00001-2896-10-10-00-31"
+    with pytest.warns(DeprecationWarning):
+        with pytest.raises(
+            ValueError,
+            match=r"channel 'MCL1'.*adc_gain.*26\.0 and 66\.0.*"
+            r"read_record\(\.\.\., kind=\"digital\"\)",
+        ):
+            wfdb.rdrecord(
+                path, physical=False, m2s=True, sampfrom=2225802, sampto=2225810
+            )

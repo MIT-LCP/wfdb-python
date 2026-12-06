@@ -101,3 +101,5 @@ jobs:
         run: command -v bxb
       - name: Compare all four seeds with bxb
         run: uv run --python 3.11 pytest -q tests/test_beat_comparison.py::test_matches_wfdb_bxb
+      - name: Compare variable-layout digital reads with rdsamp
+        run: uv run --python 3.11 pytest -q tests/test_wfdb_differential.py

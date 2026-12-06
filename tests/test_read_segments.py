@@ -267,14 +267,18 @@ def test_mismatched_calibration_does_not_block_uncombined_digital_read(layout):
         "start": 2225802,
         "stop": 2225810,
     }
-    with pytest.raises(ValueError, match="different adc_gain"):
-        wfdb.read_record(path, **options)
+    combined = wfdb.read_record(path, **options)
     read = wfdb.read_segments(path, **options)
     assert len(read.segments) == 2
     assert all(part.data is not None for part in read.segments)
     assert read.segments[0].data.source_header.record_name != (
         read.segments[1].data.source_header.record_name
     )
+    assert combined.metadata.signals[2].adc_gain == 122
+    assert [part.data.metadata.signals[1].adc_gain for part in read.segments] == [
+        26,
+        66,
+    ]
 
 
 def test_single_segment_source_and_invalid_names_are_clear():
