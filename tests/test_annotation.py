@@ -671,3 +671,57 @@ def test_wrann_custom_label_must_be_latin1(tmp_path):
             write_dir=str(tmp_path),
         )
     assert not (tmp_path / "custom.atr").exists()
+
+
+def test_custom_label_without_description_round_trips(tmp_path):
+    """A custom type may define only its number and mnemonic."""
+    wfdb.wrann(
+        "custom",
+        "atr",
+        np.array([10, 20]),
+        symbol=["X", "Y"],
+        custom_labels=[(42, "X", "Arousal"), (43, "Y", None)],
+        write_dir=str(tmp_path),
+    )
+    source = tmp_path / "custom.atr"
+    assert b"43 Y" in source.read_bytes()
+    assert b"43 Y None" not in source.read_bytes()
+
+    modern = wfdb.read_annotations(
+        source, label_fields=["label_store", "symbol", "description"]
+    )
+    legacy = wfdb.rdann(
+        str(tmp_path / "custom"),
+        "atr",
+        return_label_elements=["label_store", "symbol", "description"],
+    )
+    for annotation in (modern, legacy):
+        assert annotation.custom_labels.values.tolist() == [
+            [42, "X", "Arousal"],
+            [43, "Y", None],
+        ]
+        assert annotation.description == ["Arousal", None]
+
+    wfdb.write_annotations(tmp_path / "roundtrip.atr", modern)
+    reread = wfdb.read_annotations(tmp_path / "roundtrip.atr")
+    assert reread.custom_labels.values.tolist() == modern.custom_labels.values.tolist()
+    assert b"43 Y None" not in (tmp_path / "roundtrip.atr").read_bytes()
+
+
+def test_malformed_custom_label_definition_names_the_line(tmp_path):
+    """A malformed definition should not fail with a parser IndexError."""
+    wfdb.wrann(
+        "custom",
+        "atr",
+        np.array([10]),
+        symbol=["Y"],
+        custom_labels=[(43, "Y", None)],
+        write_dir=str(tmp_path),
+    )
+    path = tmp_path / "custom.atr"
+    path.write_bytes(path.read_bytes().replace(b"43 Y", b"x3 Y"))
+
+    with pytest.raises(ValueError, match="x3 Y"):
+        wfdb.read_annotations(path)
+    with pytest.raises(ValueError, match="x3 Y"):
+        wfdb.rdann(str(tmp_path / "custom"), "atr")

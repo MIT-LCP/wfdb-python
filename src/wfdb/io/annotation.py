@@ -14,8 +14,10 @@ from wfdb.io.archive import WFDBArchive, is_archive_path
 
 
 def _is_missing_label(value):
-    """Return whether a label conversion produced an unmapped NaN value."""
-    return isinstance(value, (float, np.floating)) and np.isnan(value)
+    """Return whether a label has no symbol or description."""
+    return value is None or (
+        isinstance(value, (float, np.floating)) and np.isnan(value)
+    )
 
 
 class Annotation:
@@ -788,11 +790,13 @@ class Annotation:
                         + " field must not contain whitespace characters"
                     )
 
-                if not isinstance(description[i], str_types):
+                if description[i] is not None and not isinstance(
+                    description[i], str_types
+                ):
                     raise TypeError(
                         "The description values of the "
                         + field
-                        + " field must be strings"
+                        + " field must be strings or None"
                     )
 
                 # Would be good to enforce this but existing garbage annotations have
@@ -1020,6 +1024,7 @@ class Annotation:
                         "description": description,
                     }
                 )
+            custom_labels["description"] = pd.Series(description, dtype=object)
 
         # Assign label_store values to the custom labels if not defined
         if "label_store" not in list(custom_labels):
@@ -1214,6 +1219,8 @@ class Annotation:
 
         if self.custom_labels is not None:
             self.standardize_custom_labels()
+            if self.custom_labels["description"].isna().any():
+                label_map["description"] = label_map["description"].astype(object)
             for i in self.custom_labels.index:
                 label_map.loc[i] = self.custom_labels.loc[i]
 
@@ -1646,6 +1653,8 @@ class Annotation:
         # Merge the standard WFDB labels with the custom labels.
         # custom labels values overwrite standard WFDB if overlap.
         if custom_labels is not None:
+            if custom_labels["description"].isna().any():
+                label_map["description"] = label_map["description"].astype(object)
             for i in custom_labels.index:
                 label_map.loc[i] = custom_labels.loc[i]
             # This doesn't work...
@@ -1851,11 +1860,14 @@ def custom_triplet_bytes(custom_triplet):
 
     """
     # Structure: 0, NOTE, len(aux_note), aux_note, (0 null if necessary), where
-    # aux_note is '<label_store><space><symbol><space><description>'. The
-    # symbol may have more than one character. As for any note, its length
-    # is stored in one byte, so it can have at most 255 Latin-1 characters.
+    # aux_note is '<label_store><space><symbol>' with an optional description
+    # after one more space. The symbol may have more than one character. As
+    # for any note, its length is stored in one byte, so it can have at most
+    # 255 Latin-1 characters.
     label_store, symbol, description = custom_triplet
-    note = f"{label_store} {symbol} {description}"
+    note = f"{label_store} {symbol}"
+    if description is not None:
+        note += f" {description}"
     try:
         encoded = note.encode("latin-1")
     except UnicodeEncodeError:
@@ -2153,7 +2165,7 @@ def wrann(
         - The integer values used to store custom annotation labels in the file
           (optional).
         - Their short display symbols
-        - Their long descriptions.
+        - Their long descriptions, or ``None`` when absent.
 
         This input argument may come in four formats:
 
@@ -2348,7 +2360,8 @@ def read_annotations(
     Notes
     -----
     If a requested symbol or description has no known mapping, the raw
-    ``label_store`` codes are also retained for lossless writing.
+    ``label_store`` codes are also retained for lossless writing. A custom
+    type with no description has ``None`` for that field.
 
     """
     record._check_new_read_range(start, stop)
@@ -2545,6 +2558,10 @@ def rdann(
         fs=fs,
         custom_labels=custom_labels,
     )
+    if custom_labels is not None and any(
+        description is None for _, _, description in custom_labels
+    ):
+        annotation.standardize_custom_labels()
 
     # Apply the desired index range
     if sampfrom > 0:
@@ -2974,7 +2991,7 @@ def update_extra_fields(subtype, chan, num, aux_note, update):
 
 rx_fs = re.compile(r"## time resolution: (?P<fs>\d+\.?\d*)")
 rx_custom_label = re.compile(
-    r"(?P<label_store>\d+) (?P<symbol>\S+) (?P<description>.+)"
+    r"(?P<label_store>\d+) (?P<symbol>\S+)(?: (?P<description>.+))? ?"
 )
 
 
@@ -3068,14 +3085,27 @@ def interpret_defintion_annotations(potential_definition_inds, aux_note):
                         continue
                 if aux_note[i] == "## annotation type definitions":
                     i += 1
-                    while aux_note[i] != "## end of definitions":
-                        (
-                            label_store,
-                            symbol,
-                            description,
-                        ) = rx_custom_label.findall(aux_note[i])[0]
-                        custom_labels.append((int(label_store), symbol, description))
+                    while i < len(aux_note) and aux_note[i] != "## end of definitions":
+                        line = aux_note[i]
+                        match = (
+                            rx_custom_label.fullmatch(line.rstrip("\r\n"))
+                            if line
+                            else None
+                        )
+                        if match is None:
+                            raise ValueError(
+                                f"Invalid custom annotation type definition line: {line!r}"
+                            )
+                        custom_labels.append(
+                            (
+                                int(match["label_store"]),
+                                match["symbol"],
+                                match["description"],
+                            )
+                        )
                         i += 1
+                    if i == len(aux_note):
+                        raise ValueError("Missing '## end of definitions' line")
                     i += 1
             else:
                 i += 1
