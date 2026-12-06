@@ -21,10 +21,6 @@
     "multi-segment-variable-rounding": {
       "status": "differs",
       "issue": 933
-    },
-    "skew": {
-      "status": "differs",
-      "issue": 934
     }
   }
 }

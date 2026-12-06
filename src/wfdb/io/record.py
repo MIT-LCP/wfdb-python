@@ -4046,15 +4046,23 @@ def _rdrecord(
 
     # A single segment record
     elif isinstance(record, Record):
-        markerless_tails = [
-            min(
-                sampto - sampfrom,
-                max(0, sampto + (record.skew[channel] or 0) - record.sig_len),
+        markerless_tails = (
+            _signal._format8_missing_skew_tails(
+                record.file_name,
+                record.fmt,
+                record.samps_per_frame,
+                record.byte_offset,
+                record.skew,
+                channels,
+                sampfrom,
+                sampto,
+                dir_name,
+                pn_dir,
+                wfdb_archive,
             )
-            if not ignore_skew and record.fmt[channel] == "8"
-            else 0
-            for channel in channels
-        ]
+            if not ignore_skew
+            else [0] * len(channels)
+        )
         if not physical and any(markerless_tails):
             raise ValueError(
                 "Cannot represent the skewed tail of a format 8 signal in a "
