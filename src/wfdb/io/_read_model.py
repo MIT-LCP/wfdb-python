@@ -385,12 +385,22 @@ def read_single_segment(
     # A format-8 file has no reserved integer marker for the samples beyond a
     # skewed channel's end. The decoder uses zero in those positions; the view
     # must identify them independently of their value.
-    missing_tail = [
-        min(stop - start, max(0, stop + (signal.skew or 0) - length))
-        if signal.fmt == "8" and signal_alignment == "aligned"
-        else 0
-        for signal in selected
-    ]
+    missing_tail = (
+        _signal._format8_missing_skew_tails(
+            [signal.file_name for signal in signals],
+            [signal.fmt for signal in signals],
+            [signal.samps_per_frame for signal in signals],
+            [signal.byte_offset for signal in signals],
+            [signal.skew for signal in signals],
+            channels,
+            start,
+            stop,
+            dir_name,
+            wfdb_archive=wfdb_archive,
+        )
+        if signal_alignment == "aligned"
+        else [0] * len(selected)
+    )
     if kind == "physical":
         values = _dac_values(
             digital,
