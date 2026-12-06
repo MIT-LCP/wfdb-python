@@ -65,6 +65,18 @@ BIT_RES = {
     "524": 24,
 }
 
+
+def _default_adc_res(fmt):
+    """Return the WFDB specification's default ADC resolution for a format."""
+    if fmt == "80":
+        return 8
+    if fmt == "160":
+        return 16
+    if fmt in ("310", "311"):
+        return 10
+    return 12
+
+
 # Numpy dtypes used to load dat files of each format.
 DATA_LOAD_TYPES = {
     "8": "<i1",

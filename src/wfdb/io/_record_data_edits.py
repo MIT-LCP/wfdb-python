@@ -547,6 +547,11 @@ def _replace_record_metadata(
                 adc_gain=signal.adc_gain
                 if calibration is None
                 else calibration[0][index],
+                uncalibrated=(
+                    getattr(signal, "uncalibrated", False)
+                    if calibration is None
+                    else False
+                ),
                 baseline=signal.baseline
                 if calibration is None
                 else calibration[1][index],

@@ -583,6 +583,12 @@ class RecordData:
         model = _WriteModel.from_record(
             source, field, "expanded" if expanded else "uniform", signal_alignment
         )
+        if calibration is None and self._model is not None:
+            model.uncalibrated_channels = tuple(
+                index
+                for index, signal in enumerate(self._model.selected_header.signals)
+                if getattr(signal, "uncalibrated", False)
+            )
         model.write(
             name,
             directory,

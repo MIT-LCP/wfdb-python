@@ -5111,8 +5111,25 @@ def _write_model_header(writer, expanded, write_dir, archive):
         for field in (*_header.RECORD_SPECS.index, *_header.SIGNAL_SPECS.index)
     }
     header_fields["comments"] = values["comments"]
+    if writer.uncalibrated_channels:
+        header_fields["adc_gain"] = list(header_fields["adc_gain"])
+        for channel in writer.uncalibrated_channels:
+            header_fields["adc_gain"][channel] = 0.0
 
     def validate(field, required_channels="all", signal_snapshot=None):
+        if field == "adc_gain" and writer.uncalibrated_channels:
+            # Conversion used the effective gain of 200. The outgoing header
+            # keeps zero to distinguish an uncalibrated source signal.
+            effective = list(header_fields[field])
+            for channel in writer.uncalibrated_channels:
+                effective[channel] = 200.0
+            _check_field_value(
+                field,
+                effective,
+                required_channels,
+                lookup=header_fields.__getitem__,
+            )
+            return
         _check_field_value(
             field,
             header_fields[field],
@@ -5572,6 +5589,7 @@ class _WriteModel:
     skew: tuple[int | None, ...] | None
     from_segments: bool
     checksums_from_values: bool = False
+    uncalibrated_channels: tuple[int, ...] = ()
 
     def _warn_about_replacing_other_files(self, write_dir):
         """Warn from this model's current destination fields."""
