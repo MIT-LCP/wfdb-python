@@ -205,6 +205,9 @@ def _dac_values(values, formats, gains, baselines, expanded, resolution):
     if expanded:
         converted = []
         for array, fmt, gain, baseline in zip(values, formats, gains, baselines):
+            if fmt == "0":
+                converted.append(np.full(array.shape, np.nan, dtype=dtype))
+                continue
             missing = array == _signal._digi_nan(fmt)
             physical = array.astype(dtype, copy=False)
             np.subtract(physical, baseline, physical)
@@ -212,7 +215,14 @@ def _dac_values(values, formats, gains, baselines, expanded, resolution):
             physical[missing] = np.nan
             converted.append(physical)
         return converted
-    missing = values == _signal._digi_nan(formats)
+    if "0" in formats:
+        missing = np.zeros(values.shape, dtype=bool)
+        for index, fmt in enumerate(formats):
+            missing[:, index] = (
+                True if fmt == "0" else values[:, index] == _signal._digi_nan(fmt)
+            )
+    else:
+        missing = values == _signal._digi_nan(formats)
     converted = values.astype(dtype, copy=False)
     np.subtract(converted, baselines, converted)
     np.divide(converted, gains, converted)
@@ -225,14 +235,27 @@ def _digital_mask(values, channels, expanded):
     if expanded:
         masks = None
         for index, (array, signal) in enumerate(zip(values, channels)):
-            missing = array == _signal._digi_nan(signal.fmt)
+            missing = (
+                np.ones(array.shape, dtype=bool)
+                if signal.fmt == "0"
+                else array == _signal._digi_nan(signal.fmt)
+            )
             if np.any(missing):
                 if masks is None:
                     masks = [np.ma.nomask] * len(values)
                 masks[index] = missing
         return None if masks is None else tuple(masks)
-    markers = [_signal._digi_nan(signal.fmt) for signal in channels]
-    masks = values == (markers[0] if len(set(markers)) == 1 else markers)
+    if any(signal.fmt == "0" for signal in channels):
+        masks = np.zeros(values.shape, dtype=bool)
+        for index, signal in enumerate(channels):
+            masks[:, index] = (
+                True
+                if signal.fmt == "0"
+                else values[:, index] == _signal._digi_nan(signal.fmt)
+            )
+    else:
+        markers = [_signal._digi_nan(signal.fmt) for signal in channels]
+        masks = values == (markers[0] if len(set(markers)) == 1 else markers)
     return masks if np.any(masks) else None
 
 

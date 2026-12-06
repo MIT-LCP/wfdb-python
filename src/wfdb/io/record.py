@@ -4046,6 +4046,15 @@ def _rdrecord(
 
     # A single segment record
     elif isinstance(record, Record):
+        if not physical:
+            for channel in channels:
+                if record.fmt[channel] == "0":
+                    raise ValueError(
+                        f"Signal {record.sig_name[channel]!r} (channel {channel}) "
+                        "has format 0 and cannot be represented in a digital "
+                        'legacy Record; use read_record(..., kind="digital") '
+                        "for masked values."
+                    )
         markerless_tails = (
             _signal._format8_missing_skew_tails(
                 record.file_name,
