@@ -1,0 +1,30 @@
+{
+  "spec_repository": "https://github.com/wfdb/wfdb-spec",
+  "spec_commit": "8170251a5f8d2379a0f0a687ab89e224a032e5ab",
+  "known_gaps": {
+    "annotation-definitions": {
+      "status": "error",
+      "issue": 936
+    },
+    "format0": {
+      "status": "unsupported",
+      "issue": 935
+    },
+    "header-partial-signal-fields": {
+      "status": "differs",
+      "issue": 937
+    },
+    "header-signal-defaults": {
+      "status": "differs",
+      "issue": 937
+    },
+    "multi-segment-variable-rounding": {
+      "status": "differs",
+      "issue": 933
+    },
+    "skew": {
+      "status": "differs",
+      "issue": 934
+    }
+  }
+}
