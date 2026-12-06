@@ -48,6 +48,28 @@ jobs:
           MPLBACKEND: Agg
         run: uv run --python 3.11 --resolution lowest-direct pytest
 
+  # Read the WFDB specification's test records with this checkout. The
+  # specification commit and the known gaps are in tests/spec_conformance.json.
+  spec-conformance:
+    name: WFDB specification test records
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0
+      - name: Install Python 3.13
+        run: uv python install 3.13
+      - name: Check out the pinned WFDB specification
+        shell: bash
+        run: |
+          set -euo pipefail
+          commit=$(python3 -c "import json; print(json.load(open('tests/spec_conformance.json'))['spec_commit'])")
+          git clone --quiet https://github.com/wfdb/wfdb-spec.git "$RUNNER_TEMP/wfdb-spec"
+          git -C "$RUNNER_TEMP/wfdb-spec" checkout --quiet "$commit"
+          echo "WFDB_SPEC_DIR=$RUNNER_TEMP/wfdb-spec" >> "$GITHUB_ENV"
+      - name: Read the test records
+        run: uv run --python 3.13 pytest -v tests/test_spec_conformance.py
+
   bxb-comparison:
     name: bxb differential / WFDB 10.7.0
     runs-on: ubuntu-24.04

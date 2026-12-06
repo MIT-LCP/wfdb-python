@@ -88,3 +88,17 @@ Tests that stream or download data from PhysioNet are marked with `network`. Mos
 ```sh
 pytest -m "not network"
 ```
+
+### WFDB specification test records
+
+The [WFDB specification](https://github.com/wfdb/wfdb-spec) has test records with the values a reader should produce, and an adapter that reads them with WFDB Python. `tests/test_spec_conformance.py` runs them against this checkout. It is skipped unless `WFDB_SPEC_DIR` points to a checkout of the specification at the commit pinned in `tests/spec_conformance.json`:
+
+```sh
+git clone https://github.com/wfdb/wfdb-spec.git ../wfdb-spec
+git -C ../wfdb-spec checkout "$(python -c "import json; print(json.load(open('tests/spec_conformance.json'))['spec_commit'])")"
+WFDB_SPEC_DIR=../wfdb-spec pytest tests/test_spec_conformance.py
+```
+
+Every case must give the expected values, except the known gaps in `tests/spec_conformance.json`, each recorded with its current status and the issue that tracks it. A case that stops passing fails the test, and so does a known gap that starts passing: remove it from the list and close its issue.
+
+To test against a newer version of the specification, update `spec_commit` in its own pull request, and add a known gap, with an issue, for any new case that WFDB Python does not yet read as specified.
