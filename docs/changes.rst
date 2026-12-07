@@ -7,6 +7,59 @@ This page lists recent changes in the `wfdb` package (since version 4.0.0) that 
 
 .. towncrier release notes start
 
+Version 6.2.0 (Dec 2026)
+------------------------
+
+This release closes the remaining differences covered by the WFDB
+specification's test records. Some reads now return different values for
+format 0 signals, samples after a skewed record's declared length, omitted
+calibration fields, and combined variable-layout digital records. See the
+entries below before comparing these results with an earlier release.
+
+**Read and write custom annotation types without descriptions**
+  ``read_annotations`` and ``rdann`` now accept custom type definitions that
+  give only a numeric code and mnemonic. A missing description is ``None``
+  and remains absent when the annotation is written again. Malformed
+  definition lines raise a ``ValueError`` naming the line.
+
+**Write physical multi-segment reads with differing calibrations**
+  ``write_record`` and ``RecordData.write`` now derive a complete calibration
+  when a flattened physical read retains a baseline but has no single gain
+  across its source segments. An explicit ``formats=`` choice is now respected
+  when deriving that calibration.
+
+**Close the base counter in multi-segment headers**
+  ``MultiRecord.wrsamp`` now writes the closing parenthesis after a base
+  counter in the record line, matching the single-segment writer.
+
+**Read stored samples past a skewed record's declared length**
+  Aligned reads now use complete frames that exist after the header's
+  declared length, up to the skew needed by the selected signals. Only
+  samples absent from the signal file are marked missing.
+
+**Report uncalibrated gains and default ADC resolution in modern metadata**
+  ``read_header``, ``RecordData.metadata``, and
+  ``SegmentedRecordData.metadata`` now report ``adc_gain=None`` for an
+  omitted or zero gain, and the WFDB specification's default ADC resolution
+  for an omitted or zero value. Physical conversion still uses gain 200.
+  Writing an uncalibrated ``RecordData`` keeps the signal uncalibrated.
+  Legacy record fields are unchanged.
+
+**Rescale combined variable-layout digital reads**
+  Modern combined digital reads now return values rescaled to the layout
+  header's gain and baseline, using WFDB's round-half-up rule. Missing samples
+  remain masked. Reads warn when rescaling loses precision and raise if a
+  result cannot fit the requested digital resolution. Legacy
+  ``rdrecord(..., physical=False, m2s=True)`` still rejects conflicting
+  calibrations, now with a descriptive ``ValueError``.
+
+**Read missing format 0 signals**
+  ``read_record`` and ``read_segments`` now return fully masked digital
+  values or ``NaN`` physical values for format 0 signals. Legacy physical
+  reads also return ``NaN``; legacy digital reads raise a clear ``ValueError``
+  pointing to ``read_record(..., kind="digital")``. Other signals in the
+  record remain readable.
+
 Version 6.1.0 (Dec 2026)
 ------------------------
 
