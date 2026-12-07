@@ -5735,12 +5735,15 @@ class _WriteModel:
         physical = self.field in ("p_signal", "e_p_signal")
 
         if physical:
-            if self.fmt is None and (
-                self.adc_gain is not None or self.baseline is not None
-            ):
-                raise ValueError("fmt is required when adc_gain or baseline is set")
-            if (self.adc_gain is None) != (self.baseline is None):
-                raise ValueError("adc_gain and baseline must be provided together")
+            # Flattened reads can retain a baseline when segment gains
+            # disagree. Their incomplete calibration is replaced below.
+            if not self.from_segments:
+                if self.fmt is None and (
+                    self.adc_gain is not None or self.baseline is not None
+                ):
+                    raise ValueError("fmt is required when adc_gain or baseline is set")
+                if (self.adc_gain is None) != (self.baseline is None):
+                    raise ValueError("adc_gain and baseline must be provided together")
         else:
             missing = [
                 field
