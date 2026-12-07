@@ -235,6 +235,12 @@ class RecordData:
         if self.signals.kind == "physical":
             values = _copy_signal_arrays(self.signals, f"float{resolution}")
             return _converted_read(self, values, "physical")
+        if self._model is not None and self._model.source_layout == "variable":
+            # A layout header declares logical calibration but no storage
+            # format. Convert masked, rescaled values without asking Record
+            # for a format that this selected view cannot have.
+            values = _variable_digital_to_physical(self, resolution)
+            return _converted_read(self, values, "physical")
         record = self._record
         _require_calibration(record)
         expanded = isinstance(self.signals, ExpandedSignals)
@@ -851,6 +857,33 @@ def _copy_signal_arrays(signals, dtype=None):
     if isinstance(signals, ExpandedSignals):
         return [copy_array(values) for values in signals.values]
     return copy_array(signals.values)
+
+
+def _variable_digital_to_physical(read: RecordData, resolution: int):
+    """Convert a combined variable-layout read using its layout calibration."""
+    channels = read._model.selected_header.signals
+    if any(signal.adc_gain is None or signal.baseline is None for signal in channels):
+        raise ValueError("Cannot convert variable-layout values without calibration")
+    dtype = f"float{resolution}"
+    if isinstance(read.signals, ExpandedSignals):
+        return tuple(
+            np.where(
+                np.ma.getmaskarray(values),
+                np.nan,
+                (np.ma.getdata(values) - signal.baseline) / signal.adc_gain,
+            ).astype(dtype)
+            for values, signal in zip(read.signals.values, channels)
+        )
+    values = read.signals.values
+    result = np.empty(values.shape, dtype=dtype)
+    for channel, signal in enumerate(channels):
+        column = values[:, channel]
+        result[:, channel] = np.where(
+            np.ma.getmaskarray(column),
+            np.nan,
+            (np.ma.getdata(column) - signal.baseline) / signal.adc_gain,
+        )
+    return result
 
 
 def _require_calibration(record) -> None:

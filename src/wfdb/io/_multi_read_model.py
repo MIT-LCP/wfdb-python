@@ -1,5 +1,6 @@
 """Assemble selected multi-segment samples without a mutable MultiRecord."""
 
+import warnings
 from dataclasses import replace
 
 import numpy as np
@@ -228,6 +229,21 @@ def read_multi_segment(
                     mark_missing(channel, first, last, True)
                 continue
             source = model.values[local] if expanded else model.values[:, local]
+            if variable and kind == "digital":
+                source_signal = model.selected_header.signals[local]
+                source = _rescale_segment_values(
+                    source,
+                    None
+                    if model.mask is None
+                    else model.mask[local]
+                    if expanded
+                    else model.mask[:, local],
+                    source_signal,
+                    reference[channel],
+                    resolution,
+                    wanted,
+                    name,
+                )
             if expanded:
                 values[channel][first:last] = source
                 if kind == "digital" and model.mask is not None:
@@ -343,6 +359,8 @@ def _reference_signals(
                     names.index(wanted_names[channel])
                 ]
                 for name in values:
+                    if kind == "digital" and name in ("adc_gain", "baseline", "units"):
+                        continue
                     item = getattr(entry, name)
                     if values[name] is None:
                         values[name] = item
@@ -366,6 +384,12 @@ def _reference_signals(
             for name in mismatched:
                 values[name] = None
             global_mismatches.update(mismatched)
+            if kind == "digital":
+                values.update(
+                    adc_gain=signal.adc_gain,
+                    baseline=signal.baseline,
+                    units=signal.units,
+                )
         result.append(
             replace(
                 signal,
@@ -386,3 +410,44 @@ def _reference_signals(
             for signal in result
         ]
     return tuple(result), tuple(sorted(global_mismatches))
+
+
+def _rescale_segment_values(
+    source, missing, segment, layout, resolution, channel_name, segment_name
+):
+    """Map valid segment integers to the layout calibration as WFDB C does."""
+    scale = layout.adc_gain / segment.adc_gain
+    if scale == 1 and layout.baseline == segment.baseline:
+        return source
+    if scale < 1:
+        warnings.warn(
+            f"Loss of precision in channel {channel_name!r} in segment "
+            f"{segment_name!r}: calibration scale {scale:g} is below 1",
+            RuntimeWarning,
+            stacklevel=2,
+        )
+    valid = np.ones(source.shape, dtype=bool)
+    if missing is not None:
+        valid &= ~np.broadcast_to(missing, source.shape)
+    converted = np.empty(source.shape, dtype=f"int{resolution}")
+    converted[~valid] = 0
+    if not np.any(valid):
+        return converted
+    adjusted = np.floor(
+        source[valid].astype(np.float64) * scale
+        + layout.baseline
+        - scale * segment.baseline
+        + 0.5
+    )
+    dtype = np.iinfo(converted.dtype)
+    if (
+        not np.all(np.isfinite(adjusted))
+        or np.any(adjusted < dtype.min)
+        or np.any(adjusted > dtype.max)
+    ):
+        raise ValueError(
+            f"Rescaled channel {channel_name!r} in segment {segment_name!r} "
+            f"does not fit the requested digital resolution {resolution}"
+        )
+    converted[valid] = adjusted.astype(converted.dtype)
+    return converted

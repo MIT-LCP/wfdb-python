@@ -301,14 +301,20 @@ def test_variable_layout_uses_agreed_format_with_or_without_gaps(
 def test_variable_layout_requires_format_for_absent_channels(tmp_path):
     """A short selection cannot infer formats for never-present channels."""
     source = "sample-data/multi-segment/s00001/s00001-2896-10-10-00-31"
-    read = wfdb.read_record(source, stop=10000, kind="digital", layout="uniform")
-    with pytest.raises(ValueError, match=r"formats for channel\(s\) 2, 3"):
+    read = wfdb.read_record(
+        source,
+        start=2225802,
+        stop=2225806,
+        kind="digital",
+        layout="uniform",
+    )
+    with pytest.raises(ValueError, match=r"formats for channel\(s\) 0, 3"):
         read.write(tmp_path / "copy")
     assert not list(tmp_path.iterdir())
     read.write(tmp_path / "copy", formats="80")
     header = wfdb.read_header(tmp_path / "copy")
     assert [signal.format for signal in header.signals] == ["80"] * 4
-    assert (tmp_path / "copy.dat").stat().st_size == 10000 * 4
+    assert (tmp_path / "copy.dat").stat().st_size == 4 * 4
 
 
 def test_signal_read_write_groups_explicit_channel_formats(tmp_path):

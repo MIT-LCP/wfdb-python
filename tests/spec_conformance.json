@@ -1,10 +1,5 @@
 {
   "spec_repository": "https://github.com/wfdb/wfdb-spec",
-  "spec_commit": "d97f5d4ed5da8a574fb56c074d3b32e11a965387",
-  "known_gaps": {
-    "multi-segment-variable-rounding": {
-      "status": "differs",
-      "issue": 933
-    }
-  }
+  "spec_commit": "f3f03ce43788889f39ca591179429eb5d0660d26",
+  "known_gaps": {}
 }

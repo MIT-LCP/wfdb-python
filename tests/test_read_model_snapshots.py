@@ -144,14 +144,6 @@ EMPTY_SELECTION_ERROR = {
     "error": "No selected channels are present in the requested sample range",
     "stdout": "",
 }
-MISMATCHED_DIGITAL_ERROR = {
-    "error_type": "ValueError",
-    "error": (
-        "Cannot combine s00001-2896-10-10-00-31 as digital values: "
-        "channel 'MCL1' has different adc_gain across segments (26.0 and 66.0)"
-    ),
-    "stdout": "",
-}
 
 
 def _plain(value):
@@ -323,9 +315,20 @@ def test_read_matches_v5_17_snapshot(case, kind, layout):
         assert snapshot(case, kind, layout) == EMPTY_SELECTION_ERROR
         return
     if case == "multi_variable_boundary_two" and kind == "digital":
-        # v5.17.0 used bare Exception with no channel or field details.
+        # #933 now rescales these segments to the layout calibration.
         assert expected["error_type"] == "Exception"
-        assert snapshot(case, kind, layout) == MISMATCHED_DIGITAL_ERROR
+        actual = snapshot(case, kind, layout)
+        assert "error_type" not in actual
+        return
+    if case in ("multi_variable_names", "multi_variable_boundary_one") and kind == (
+        "digital"
+    ):
+        # Values and source coordinates are unchanged. Channel calibration
+        # now comes from the layout header, which also changes conversion and
+        # legacy-projection diagnostics.
+        actual = snapshot(case, kind, layout)
+        for field in ("arrays", "provenance", "stdout"):
+            assert actual[field] == expected[field]
         return
     _compare_with_old_defaults(snapshot(case, kind, layout), expected, case)
 
@@ -334,6 +337,18 @@ def test_read_matches_v5_17_snapshot(case, kind, layout):
 def test_read_record_matches_v5_18_read_signals(case, kind, layout):
     """The 6.0 reader retains 5.18.0 values, masks, and metadata."""
     expected = json.loads(V5_18_FIXTURE.read_text())[f"{case}:{kind}:{layout}"]
+    if case == "multi_variable_boundary_two" and kind == "digital":
+        # The released reader rejected this calibration mismatch.
+        assert expected["error_type"] == "ValueError"
+        assert "error_type" not in snapshot(case, kind, layout)
+        return
+    if case in ("multi_variable_names", "multi_variable_boundary_one") and kind == (
+        "digital"
+    ):
+        actual = snapshot(case, kind, layout)
+        for field in ("arrays", "provenance", "stdout"):
+            assert actual[field] == expected[field]
+        return
     if case == "single_format_24":
         # #923 preserves the second # in this header's comment. The release
         # snapshot predates that intended change to metadata and provenance.
