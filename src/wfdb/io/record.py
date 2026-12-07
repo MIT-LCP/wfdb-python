@@ -5490,7 +5490,17 @@ class _FlattenedWriteFields(typing.NamedTuple):
 
 
 def _flattened_write_fields(
-    *, n_sig, units, formats, file_names, gains, baselines, digital, physical, expanded
+    *,
+    n_sig,
+    units,
+    formats,
+    file_names,
+    gains,
+    baselines,
+    digital,
+    physical,
+    expanded,
+    formats_explicit=False,
 ):
     """Choose flattened write fields from explicit metadata and signal arrays."""
     if units is None:
@@ -5522,8 +5532,15 @@ def _flattened_write_fields(
             and complete_gain
             and complete_baseline
         ):
+            if formats_explicit and (not formats_complete or formats_share_files):
+                raise ValueError("Explicit formats cannot be written as selected")
             return _FlattenedWriteFields(
-                units, ["32"] * n_sig, gains, baselines, None, True
+                units,
+                formats if formats_explicit else ["32"] * n_sig,
+                gains,
+                baselines,
+                None,
+                True,
             )
         return _FlattenedWriteFields(units, formats, gains, baselines, None, False)
 
@@ -5552,7 +5569,7 @@ def _flattened_write_fields(
     return _FlattenedWriteFields(units, formats, gains, baselines, digital, False)
 
 
-def _apply_flattened_write_fields(writer, expanded):
+def _apply_flattened_write_fields(writer, expanded, *, formats_explicit=False):
     """Apply explicit flattened fields to either writable representation."""
     fields = _flattened_write_fields(
         n_sig=writer.n_sig,
@@ -5564,6 +5581,7 @@ def _apply_flattened_write_fields(writer, expanded):
         digital=writer.e_d_signal if expanded else writer.d_signal,
         physical=writer.e_p_signal if expanded else writer.p_signal,
         expanded=expanded,
+        formats_explicit=formats_explicit,
     )
     writer.units = fields.units
     writer.fmt = fields.formats
@@ -5727,6 +5745,7 @@ class _WriteModel:
         derive_features: bool = True,
         refresh_features: bool = False,
         signed_checksums: bool = False,
+        formats_explicit: bool = False,
     ) -> None:
         """Validate, prepare, and encode this model without a Record adapter."""
         self.record_name = name
@@ -5771,7 +5790,9 @@ class _WriteModel:
                 # The modern Record writer defaults the selected header
                 # before adapting flattened segments to their target format.
                 self._prepare_defaults()
-            _apply_flattened_write_fields(self, expanded)
+            _apply_flattened_write_fields(
+                self, expanded, formats_explicit=formats_explicit
+            )
             digital = self.e_d_signal if expanded else self.d_signal
             if digital is None:
                 physical_checked = self._validate_physical_values_if_ready()

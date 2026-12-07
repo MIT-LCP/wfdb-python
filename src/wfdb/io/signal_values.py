@@ -602,6 +602,7 @@ class RecordData:
             derive_features=False,
             refresh_features=True,
             signed_checksums=True,
+            formats_explicit=formats is not None,
         )
 
 
