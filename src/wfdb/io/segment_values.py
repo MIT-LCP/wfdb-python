@@ -19,6 +19,11 @@ from wfdb.io._read_model import (
 )
 from wfdb.io.archive import WFDBArchive, is_archive_path
 from wfdb.io.headers import MultiSegmentHeader, SingleSegmentHeader, _from_parsed_header
+from wfdb.io.metadata import (
+    ChannelMetadata,
+    LogicalSignalMetadata,
+    SignalStorageMetadata,
+)
 from wfdb.io.record import SourceSelection
 from wfdb.io.signal_values import ExpandedSignals, RecordData, _from_read_model
 
@@ -45,6 +50,7 @@ class SegmentedRecordMetadata:
     base_date: datetime.date | None
     base_time: datetime.time | None
     comments: tuple[str, ...]
+    channels: tuple[ChannelMetadata, ...] = ()
 
     @property
     def n_signals(self) -> int:
@@ -104,6 +110,29 @@ def _selected_master_metadata(
         base_date=selected_date,
         base_time=selected_time,
         comments=source_header.comments,
+        channels=tuple(
+            ChannelMetadata(
+                logical=LogicalSignalMetadata(
+                    name=signal.name,
+                    units=signal.units,
+                    adc_gain=signal.adc_gain,
+                    baseline=signal.baseline,
+                ),
+                storage=SignalStorageMetadata(
+                    file_name=signal.file_name,
+                    format=signal.format,
+                    samples_per_frame=signal.samples_per_frame,
+                    byte_offset=signal.byte_offset,
+                    adc_res=signal.adc_res,
+                    adc_zero=signal.adc_zero,
+                    init_value=signal.init_value,
+                    checksum=signal.checksum,
+                    block_size=signal.block_size,
+                ),
+            )
+            for channel in selection.channels
+            for signal in (channel_header.signals[channel],)
+        ),
     )
 
 
@@ -148,6 +177,15 @@ class SegmentedRecordData:
     def __setstate__(self, state: dict) -> None:
         """Restore selected metadata absent from 5.18 and 6.0 pickles."""
         self.__dict__.update(state)
+        if "metadata" in state and "channels" not in vars(self.metadata):
+            channels = _selected_master_metadata(
+                self.source_header,
+                self.channel_header,
+                self.source_selection,
+                self.metadata.kind,
+                self.metadata.signal_layout,
+            ).channels
+            object.__setattr__(self.metadata, "channels", channels)
         if "metadata" not in state:
             first_data = next(
                 (segment.data for segment in self.segments if segment.data is not None),

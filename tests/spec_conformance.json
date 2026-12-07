@@ -1,15 +1,7 @@
 {
   "spec_repository": "https://github.com/wfdb/wfdb-spec",
-  "spec_commit": "4aa71645244280e6e935c382263fc35d383dd4de",
+  "spec_commit": "d97f5d4ed5da8a574fb56c074d3b32e11a965387",
   "known_gaps": {
-    "header-partial-signal-fields": {
-      "status": "differs",
-      "issue": 937
-    },
-    "header-signal-defaults": {
-      "status": "differs",
-      "issue": 937
-    },
     "multi-segment-variable-rounding": {
       "status": "differs",
       "issue": 933

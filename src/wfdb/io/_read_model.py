@@ -266,7 +266,9 @@ def _metadata_for_view(fields, signals, comments, kind, layout):
             logical=LogicalSignalMetadata(
                 name=signal.sig_name,
                 units=signal.units,
-                adc_gain=signal.adc_gain,
+                adc_gain=(
+                    None if getattr(signal, "uncalibrated", False) else signal.adc_gain
+                ),
                 baseline=signal.baseline,
             ),
             storage=SignalStorageMetadata(
@@ -274,7 +276,11 @@ def _metadata_for_view(fields, signals, comments, kind, layout):
                 format=signal.fmt,
                 samples_per_frame=_plain_int(signal.samps_per_frame),
                 byte_offset=_plain_int(signal.byte_offset),
-                adc_res=_plain_int(signal.adc_res),
+                adc_res=(
+                    _signal._default_adc_res(signal.fmt)
+                    if signal.adc_res in (None, 0)
+                    else _plain_int(signal.adc_res)
+                ),
                 adc_zero=_plain_int(signal.adc_zero),
                 init_value=_plain_int(signal.init_value),
                 checksum=_plain_int(signal.checksum),

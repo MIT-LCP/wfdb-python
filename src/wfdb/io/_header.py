@@ -187,6 +187,7 @@ class _ParsedSignalLine:
     checksum: int | None
     block_size: int | None
     sig_name: str | None
+    uncalibrated: bool = False
 
 
 @dataclass(frozen=True)
@@ -1597,6 +1598,7 @@ def _parse_signal_lines(signal_lines):
     # Each dictionary field is a list
     for field in SIGNAL_SPECS.index:
         signal_fields[field] = n_sig * [None]
+    signal_fields["uncalibrated"] = n_sig * [False]
 
     # Read string fields from signal line
     for ch in range(n_sig):
@@ -1619,6 +1621,8 @@ def _parse_signal_lines(signal_lines):
             signal_fields["block_size"][ch],
             signal_fields["sig_name"][ch],
         ) = match.groups()
+        raw_gain = signal_fields["adc_gain"][ch]
+        signal_fields["uncalibrated"][ch] = raw_gain == "" or float(raw_gain) == 0
 
         for field in SIGNAL_SPECS.index:
             # Replace empty strings with their read defaults (which are mostly None)
@@ -1671,7 +1675,8 @@ def _parse_header_fields(
             signal_fields = _parse_signal_lines(header_lines[1:])
             signals = tuple(
                 _ParsedSignalLine(
-                    **{field: signal_fields[field][ch] for field in SIGNAL_SPECS.index}
+                    **{field: signal_fields[field][ch] for field in SIGNAL_SPECS.index},
+                    uncalibrated=signal_fields["uncalibrated"][ch],
                 )
                 for ch in range(len(header_lines) - 1)
             )

@@ -3,7 +3,7 @@
 import datetime
 from dataclasses import dataclass
 
-from wfdb.io import _header
+from wfdb.io import _header, _signal
 
 
 @dataclass(frozen=True)
@@ -13,8 +13,10 @@ class SignalHeader:
     The values describe the stored signal, including its file layout and
     calibration, not a selected or aligned array returned by ``rdrecord``.
     ``baseline`` is resolved to ``adc_zero`` when given, or zero otherwise.
-    Omitted optional fields such as ``adc_zero``, ``adc_res``, and
-    ``init_value`` remain ``None`` even when WFDB defines an effective default.
+    An omitted or zero gain is reported as ``None`` (uncalibrated); conversion
+    still uses WFDB's default gain of 200. Omitted or zero ADC resolution is
+    reported as the format's default. Other omitted optional fields such as
+    ``adc_zero`` and ``init_value`` remain ``None``.
     """
 
     name: str | None
@@ -135,10 +137,16 @@ def _from_parsed_header(
                 samples_per_frame=signal.samps_per_frame,
                 skew=signal.skew,
                 byte_offset=signal.byte_offset,
-                adc_gain=signal.adc_gain,
+                adc_gain=(
+                    None if getattr(signal, "uncalibrated", False) else signal.adc_gain
+                ),
                 baseline=signal.baseline,
                 units=signal.units,
-                adc_res=signal.adc_res,
+                adc_res=(
+                    _signal._default_adc_res(signal.fmt)
+                    if signal.adc_res in (None, 0)
+                    else signal.adc_res
+                ),
                 adc_zero=signal.adc_zero,
                 init_value=signal.init_value,
                 checksum=signal.checksum,

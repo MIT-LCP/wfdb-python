@@ -244,7 +244,7 @@ def test_missing_adc_fields_are_filled_for_derived_declarations(tmp_path, edit):
     header = wfdb.rdheader(str(destination))
     assert header.adc_res == [24, 24]
     assert header.adc_zero == [0, 0]
-    assert read.source_header.signals[0].adc_res is None
+    assert read.source_header.signals[0].adc_res == 12
 
 
 def test_full_n8_write_accepts_explicit_format(tmp_path):
