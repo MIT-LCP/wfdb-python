@@ -5532,8 +5532,6 @@ def _flattened_write_fields(
             and complete_gain
             and complete_baseline
         ):
-            if formats_explicit and (not formats_complete or formats_share_files):
-                raise ValueError("Explicit formats cannot be written as selected")
             return _FlattenedWriteFields(
                 units,
                 formats if formats_explicit else ["32"] * n_sig,
