@@ -100,6 +100,7 @@ SAMPLE_VALUE_RANGE = {
 # Digital value used to represent a missing/invalid sample, in each of the
 # WFDB dat formats.
 INVALID_SAMPLE_VALUE = {
+    "0": None,
     "80": -(2**7),
     "508": -(2**7),
     "310": -(2**9),
@@ -1162,6 +1163,12 @@ def _rd_segment(
     signals = [None] * len(channels)
 
     for fn in w_file_name:
+        if w_fmt[fn] == "0":
+            for channel in w_channel[fn]:
+                output = channels.index(channel)
+                count = (sampto - sampfrom) * samps_per_frame[channel]
+                signals[output] = np.zeros(count, dtype=f"int{return_res}")
+            continue
         # Get the list of all signals contained in the dat file
         datsignals = _rd_dat_signals(
             file_name=fn,
