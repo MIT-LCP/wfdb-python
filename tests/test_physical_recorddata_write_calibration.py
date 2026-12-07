@@ -131,6 +131,80 @@ def test_flattened_physical_calibration_is_not_reinferred(tmp_path):
     assert [item.baseline for item in written.metadata.signals] == baselines
 
 
+@pytest.mark.parametrize("layout", ["uniform", "expanded"])
+@pytest.mark.parametrize("writer", ["function", "method"])
+@pytest.mark.parametrize("formats", [None, "16"])
+@pytest.mark.parametrize(
+    "path,start,stop",
+    [
+        (
+            "sample-data/multi-segment/s25047/s25047-2704-05-04-10-44",
+            25000,
+            55000,
+        ),
+        (
+            "sample-data/multi-segment/s00001/s00001-2896-10-10-00-31",
+            2225802,
+            2225810,
+        ),
+    ],
+)
+def test_flattened_physical_write_with_incomplete_calibration(
+    tmp_path, path, start, stop, formats, writer, layout
+):
+    """Writing a combined read derives one complete target calibration."""
+    read = wfdb.read_record(
+        path, kind="physical", layout=layout, start=start, stop=stop
+    )
+    assert any(
+        (signal.adc_gain is None) != (signal.baseline is None)
+        for signal in read.metadata.signals
+    )
+    original = (
+        tuple(values.copy() for values in read.signals.values)
+        if layout == "expanded"
+        else read.signals.values.copy()
+    )
+    destination = tmp_path / "combined"
+    if writer == "method":
+        read.write(destination, formats=formats)
+    else:
+        wfdb.write_record(destination, read, formats=formats)
+    restored = wfdb.read_record(destination, kind="physical", layout=layout)
+    if formats is not None:
+        assert [channel.storage.format for channel in restored.metadata.channels] == [
+            formats
+        ] * read.metadata.n_signals
+    for before, after, signal in zip(
+        original if layout == "expanded" else original.T,
+        restored.signals.values if layout == "expanded" else restored.signals.values.T,
+        restored.metadata.signals,
+    ):
+        np.testing.assert_array_equal(np.isnan(after), np.isnan(before))
+        np.testing.assert_allclose(after, before, atol=0.5 / signal.adc_gain, rtol=0)
+    for before, after in zip(
+        original if layout == "expanded" else original.T,
+        read.signals.values if layout == "expanded" else read.signals.values.T,
+    ):
+        np.testing.assert_array_equal(after, before)
+
+
+def test_flattened_physical_write_uses_per_channel_formats(tmp_path):
+    """Requested mixed formats survive flattened calibration and file naming."""
+    read = wfdb.read_record(
+        "sample-data/multi-segment/s25047/s25047-2704-05-04-10-44",
+        kind="physical",
+        layout="uniform",
+        start=25000,
+        stop=55000,
+    )
+    destination = tmp_path / "mixed"
+    read.write(destination, formats=("16", "212", "24"))
+    header = wfdb.read_header(destination)
+    assert [signal.format for signal in header.signals] == ["16", "212", "24"]
+    assert len({signal.file_name for signal in header.signals}) == 3
+
+
 def test_ambiguous_flattened_formats_need_explicit_choice(tmp_path):
     """Calibration cannot be silently replaced by inferred storage fields."""
     read = wfdb.read_record(

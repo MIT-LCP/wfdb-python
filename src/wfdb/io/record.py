@@ -5490,7 +5490,17 @@ class _FlattenedWriteFields(typing.NamedTuple):
 
 
 def _flattened_write_fields(
-    *, n_sig, units, formats, file_names, gains, baselines, digital, physical, expanded
+    *,
+    n_sig,
+    units,
+    formats,
+    file_names,
+    gains,
+    baselines,
+    digital,
+    physical,
+    expanded,
+    formats_explicit=False,
 ):
     """Choose flattened write fields from explicit metadata and signal arrays."""
     if units is None:
@@ -5523,7 +5533,12 @@ def _flattened_write_fields(
             and complete_baseline
         ):
             return _FlattenedWriteFields(
-                units, ["32"] * n_sig, gains, baselines, None, True
+                units,
+                formats if formats_explicit else ["32"] * n_sig,
+                gains,
+                baselines,
+                None,
+                True,
             )
         return _FlattenedWriteFields(units, formats, gains, baselines, None, False)
 
@@ -5552,7 +5567,7 @@ def _flattened_write_fields(
     return _FlattenedWriteFields(units, formats, gains, baselines, digital, False)
 
 
-def _apply_flattened_write_fields(writer, expanded):
+def _apply_flattened_write_fields(writer, expanded, *, formats_explicit=False):
     """Apply explicit flattened fields to either writable representation."""
     fields = _flattened_write_fields(
         n_sig=writer.n_sig,
@@ -5564,6 +5579,7 @@ def _apply_flattened_write_fields(writer, expanded):
         digital=writer.e_d_signal if expanded else writer.d_signal,
         physical=writer.e_p_signal if expanded else writer.p_signal,
         expanded=expanded,
+        formats_explicit=formats_explicit,
     )
     writer.units = fields.units
     writer.fmt = fields.formats
@@ -5727,6 +5743,7 @@ class _WriteModel:
         derive_features: bool = True,
         refresh_features: bool = False,
         signed_checksums: bool = False,
+        formats_explicit: bool = False,
     ) -> None:
         """Validate, prepare, and encode this model without a Record adapter."""
         self.record_name = name
@@ -5735,12 +5752,15 @@ class _WriteModel:
         physical = self.field in ("p_signal", "e_p_signal")
 
         if physical:
-            if self.fmt is None and (
-                self.adc_gain is not None or self.baseline is not None
-            ):
-                raise ValueError("fmt is required when adc_gain or baseline is set")
-            if (self.adc_gain is None) != (self.baseline is None):
-                raise ValueError("adc_gain and baseline must be provided together")
+            # Flattened reads can retain a baseline when segment gains
+            # disagree. Their incomplete calibration is replaced below.
+            if not self.from_segments:
+                if self.fmt is None and (
+                    self.adc_gain is not None or self.baseline is not None
+                ):
+                    raise ValueError("fmt is required when adc_gain or baseline is set")
+                if (self.adc_gain is None) != (self.baseline is None):
+                    raise ValueError("adc_gain and baseline must be provided together")
         else:
             missing = [
                 field
@@ -5768,7 +5788,9 @@ class _WriteModel:
                 # The modern Record writer defaults the selected header
                 # before adapting flattened segments to their target format.
                 self._prepare_defaults()
-            _apply_flattened_write_fields(self, expanded)
+            _apply_flattened_write_fields(
+                self, expanded, formats_explicit=formats_explicit
+            )
             digital = self.e_d_signal if expanded else self.d_signal
             if digital is None:
                 physical_checked = self._validate_physical_values_if_ready()
