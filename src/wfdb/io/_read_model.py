@@ -41,6 +41,7 @@ class _ReadModel:
     source_layout: str | None = None
     unset_signal_fields: tuple[str, ...] = ()
     segment_headers: tuple[tuple[str, _header._ParsedSingleSegmentHeader], ...] = ()
+    loaded_source_channels: tuple[int, ...] | None = None
 
     def to_record(self, current_values):
         """Project current values to a legacy Record only when requested."""
