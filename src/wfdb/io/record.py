@@ -41,6 +41,9 @@ from wfdb.io.headers import (
 from wfdb.io.metadata import RecordMetadata, _from_record
 from wfdb.io.signal_values import RecordData
 
+if typing.TYPE_CHECKING:
+    from wfdb.io.annotation import Annotation
+
 # -------------- WFDB Signal Calibration and Classification ---------- #
 
 
@@ -5234,6 +5237,150 @@ def _write_prepared_files(writer, expanded, write_dir, wfdb_archive):
                 )
 
 
+def _check_annotations_to_write(annotations):
+    """Check the `annotations` argument of the record writers.
+
+    Returns a list of (annotator, Annotation) pairs.
+    """
+    from wfdb.io.annotation import _NON_ANNOTATION_EXTENSIONS, Annotation
+
+    if annotations is None:
+        return []
+    if not isinstance(annotations, Mapping):
+        raise TypeError(
+            "annotations must be a mapping of annotator names to Annotation "
+            "objects, such as {'atr': annotation}"
+        )
+    checked = []
+    seen = {}
+    for annotator, annotation in annotations.items():
+        if not isinstance(annotator, str) or not re.fullmatch(
+            r"[A-Za-z0-9][A-Za-z0-9_-]*", annotator
+        ):
+            raise ValueError(
+                f"Invalid annotator name {annotator!r}: use letters, digits, "
+                "hyphens and underscores, such as 'atr'"
+            )
+        if "." + annotator.lower() in _NON_ANNOTATION_EXTENSIONS:
+            raise ValueError(
+                f"{annotator!r} is the extension of a record file, not an annotator"
+            )
+        if annotator.lower() in seen:
+            raise ValueError(
+                f"The annotator names {seen[annotator.lower()]!r} and {annotator!r} "
+                "differ only in case"
+            )
+        seen[annotator.lower()] = annotator
+        if not isinstance(annotation, Annotation):
+            raise TypeError(
+                f"annotations[{annotator!r}] must be an Annotation, "
+                f"not {type(annotation).__name__}"
+            )
+        checked.append((annotator, annotation))
+    return checked
+
+
+def _model_frame_count(model):
+    """Return the number of frames in the values a write model holds."""
+    if model.layout == "uniform":
+        return len(model.values)
+    if not len(model.values):
+        return 0
+    return len(model.values[0]) // model.samps_per_frame[0]
+
+
+def _check_annotation_positions(checked, n_frames):
+    """Check that annotations lie within the record they are written with.
+
+    Annotations read from a selection that does not start at frame 0 have
+    sample numbers relative to the start of the source record, but the
+    selection is written as a record that starts at frame 0. If every
+    annotation lies outside the record, this is almost certainly such an
+    offset, so it is an error. If only some do, a warning is given.
+    """
+    hint = (
+        "if the annotations were read with start=..., read them with "
+        "relative_samples=True so that their sample numbers match the "
+        "selection"
+    )
+    for annotator, annotation in checked:
+        samples = np.asarray(annotation.sample)
+        if not samples.size:
+            continue
+        outside = int(np.count_nonzero((samples < 0) | (samples >= n_frames)))
+        if outside == samples.size:
+            raise ValueError(
+                f"Every annotation in annotations[{annotator!r}] is outside the "
+                f"record, which has {n_frames} frames; {hint}"
+            )
+        if outside:
+            warnings.warn(
+                f"{outside} of the {samples.size} annotations in "
+                f"annotations[{annotator!r}] are outside the record, which has "
+                f"{n_frames} frames; {hint}",
+                UserWarning,
+                stacklevel=_caller_stacklevel(),
+            )
+
+
+def _write_model_and_annotations(
+    model, name, write_dir, stem, archive_path, annotations, **options
+):
+    """Write a prepared record and its annotation files.
+
+    Parameters
+    ----------
+    model : _WriteModel
+        The prepared record.
+    name : str
+        The record name.
+    write_dir : str
+        The directory or cloud URI of the record's files.
+    stem : str
+        The path of the record without an extension, which annotation files
+        are named after.
+    archive_path : str or None
+        The full path of the .wfdb archive to write, or None to write separate
+        files.
+    annotations : mapping of str to Annotation, or None
+        The annotation files to write, by annotator name.
+    **options
+        Passed to `_WriteModel.write`.
+
+    """
+    from wfdb.io.annotation import write_annotations
+
+    checked = _check_annotations_to_write(annotations)
+    if checked:
+        _check_annotation_positions(checked, _model_frame_count(model))
+    if archive_path is None and not checked:
+        model.write(name, write_dir, None, **options)
+        return
+
+    with tempfile.TemporaryDirectory(prefix="wfdb-annotations-") as staging:
+        # Encode the annotations first, so that an annotation that cannot be
+        # written is reported before any of the record's files are written
+        files = []
+        for annotator, annotation in checked:
+            file = os.path.join(staging, f"{name}.{annotator}")
+            write_annotations(file, annotation)
+            files.append(file)
+
+        if archive_path is not None:
+            # The archive is opened here at its full path, so that it is not
+            # placed relative to write_dir a second time. It is saved only if
+            # everything is written.
+            with WFDBArchive(archive_path, mode="w") as archive:
+                model.write(name, write_dir, archive, **options)
+                for file in files:
+                    archive.add_file(file)
+            return
+
+        model.write(name, write_dir, None, **options)
+        for annotator, annotation in checked:
+            write_annotations(f"{stem}.{annotator}", annotation)
+
+
 def _destination_file_names(file_names, name: str, n_signals: int) -> list[str]:
     """Keep signal file groups while assigning names at the destination."""
     if file_names is None:
@@ -6053,6 +6200,7 @@ def write_record(
     formats: str | tuple[str, ...] | list[str] | None = None,
     adc_gain: list[float] | tuple[float, ...] | None = None,
     baseline: list[int] | tuple[int, ...] | None = None,
+    annotations: "Mapping[str, Annotation] | None" = None,
 ) -> None:
     """Write the current values of a ``Record`` or ``RecordData`` to ``path``.
 
@@ -6089,6 +6237,17 @@ def write_record(
     baseline : sequence of int, optional
         Signed 32-bit baseline for each physical ``RecordData`` channel.
         Provide together with ``adc_gain``. Not accepted for ``Record``.
+    annotations : mapping of str to Annotation, optional
+        Annotation files to write with the record, by annotator name, such as
+        ``{"atr": annotation}``. Each is written as a file named after the
+        record with the annotator as its extension, such as ``100.atr``: in
+        the archive for a ``.wfdb`` path, or next to the header file
+        otherwise. Every annotation is checked before any file is written.
+        Sample numbers must be relative to the start of the values written:
+        read the annotations of a selection with ``relative_samples=True``.
+        An archive is saved only if everything is written; separate files
+        are written one at a time, so a failure while writing them, such as
+        a full disk, can leave the record without some of its annotations.
 
     Returns
     -------
@@ -6141,6 +6300,7 @@ def write_record(
             formats=formats,
             adc_gain=adc_gain,
             baseline=baseline,
+            annotations=annotations,
         )
         return
     if isinstance(record, MultiRecord):
@@ -6191,7 +6351,9 @@ def write_record(
     model = _WriteModel.from_record(
         record, selected_field, selected_layout, signal_alignment
     )
-    model.write(record_name, write_dir, archive_path)
+    _write_model_and_annotations(
+        model, record_name, write_dir, stem, archive_path, annotations
+    )
 
 
 def wrsamp(
