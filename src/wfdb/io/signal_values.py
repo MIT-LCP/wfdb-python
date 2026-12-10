@@ -510,6 +510,7 @@ class RecordData:
         formats: str | tuple[str, ...] | list[str] | None = None,
         adc_gain: list[float] | tuple[float, ...] | None = None,
         baseline: list[int] | tuple[int, ...] | None = None,
+        annotations=None,
     ) -> None:
         """Write this selected view under a new record name.
 
@@ -554,6 +555,24 @@ class RecordData:
         baseline : sequence of int, optional
             Signed 32-bit baseline for each physical channel. Provide together
             with ``adc_gain``.
+        annotations : mapping of str to Annotation, optional
+            Annotation files to write with the record, by annotator name, such
+            as ``{"atr": annotation}``. Each is written as a file named after
+            the record with the annotator as its extension, such as
+            ``100.atr``: in the archive for a ``.wfdb`` path, or next to the
+            header file otherwise. Every annotation is checked before any file
+            is written.
+
+        Examples
+        --------
+        Store a selection of record 100 and its annotations in one archive:
+
+        >>> import wfdb
+        >>> record = wfdb.read_record("sample-data/100", stop=2000,
+        ...                           layout="uniform")
+        >>> annotations = wfdb.read_annotations("sample-data/100.atr",
+        ...                                     stop=2000)
+        >>> record.write("copy.wfdb", annotations={"atr": annotations})
         """
         if self.metadata.n_signals == 0:
             raise ValueError("Cannot write a RecordData with no selected channels")
@@ -577,7 +596,7 @@ class RecordData:
                 )
             source.adc_gain = list(calibration[0])
             source.baseline = list(calibration[1])
-        from wfdb.io.record import _WriteModel
+        from wfdb.io.record import _write_model_and_annotations, _WriteModel
 
         field = ("e_" if expanded else "") + (
             "p_signal" if self.signals.kind == "physical" else "d_signal"
@@ -595,10 +614,13 @@ class RecordData:
                 for index, signal in enumerate(self._model.selected_header.signals)
                 if getattr(signal, "uncalibrated", False)
             )
-        model.write(
+        _write_model_and_annotations(
+            model,
             name,
             directory,
+            destination[: -len(".wfdb")] if archive else destination,
             destination if archive else None,
+            annotations,
             derive_features=False,
             refresh_features=True,
             signed_checksums=True,
