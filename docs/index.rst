@@ -23,6 +23,17 @@ The exact API of all accessible functions and classes, as given by the docstring
    processing
 
 
+Guides
+------
+
+How to use the package, with examples.
+
+.. toctree::
+   :maxdepth: 2
+
+   io-guide
+
+
 Core Components
 ---------------
 

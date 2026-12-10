@@ -133,7 +133,7 @@ wfdb.write_signals(
 
 This writes `example.hea` and `example.dat`. The input has one column per
 channel; `formats` specifies the WFDB storage format. See the
-[writing guide](https://wfdb.readthedocs.io/en/latest/io.html) for expanded
+[writing guide](https://wfdb.readthedocs.io/en/latest/io-guide.html) for expanded
 signals, digital calibration, missing samples, archives, and
 `write_annotations`.
 
@@ -150,16 +150,16 @@ The checker reports header syntax problems, missing referenced signal or
 segment files, and problems in the first signal frame. It checks `.hea` files
 and `.wfdb` archives while ignoring unrelated PDFs and CSVs. This is a
 preflight check, not a full scan of every sample or annotation. See the
-[checking guide](https://wfdb.readthedocs.io/en/latest/io.html#checking-wfdb-records)
+[checking guide](https://wfdb.readthedocs.io/en/latest/io-guide.html#checking-wfdb-records)
 for `check_record()` and `check_dataset()`.
 
 ## More ways to use WFDB
 
 - **Remote records:** Use a `physionet://` URI, an HTTP URL, or a supported
   `fsspec` cloud URI such as `s3://` or `gs://`. See
-  [source locations](https://wfdb.readthedocs.io/en/latest/io.html#source-locations).
+  [source locations](https://wfdb.readthedocs.io/en/latest/io-guide.html#source-locations).
 - **Archives:** Read and write `.wfdb` archives. See the
-  [archive guide](https://wfdb.readthedocs.io/en/latest/io.html#wfdb-archives).
+  [archive guide](https://wfdb.readthedocs.io/en/latest/io-guide.html#wfdb-archives).
 - **Signal processing:** Resample signals and detect beats with the
   [processing tools](https://wfdb.readthedocs.io/en/latest/processing.html).
 - **Conversions:** See the
