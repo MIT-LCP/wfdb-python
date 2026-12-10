@@ -1,13 +1,17 @@
 """Write new single-segment records from signal arrays."""
 
 import os
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import date, datetime, time
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from wfdb.io._signal import WRITABLE_FMTS
 from wfdb.io.signal_values import _digital_values_for_write
+
+if TYPE_CHECKING:
+    from wfdb.io.annotation import Annotation
 
 
 def _channels(values, kind, samples_per_frame):
@@ -195,7 +199,7 @@ def write_signals(
     base_date=None,
     base_time=None,
     comments=None,
-    annotations=None,
+    annotations: "Mapping[str, Annotation] | None" = None,
 ) -> None:
     """Write a single-segment WFDB record from physical or digital arrays.
 

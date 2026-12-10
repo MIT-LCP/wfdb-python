@@ -41,6 +41,9 @@ from wfdb.io.headers import (
 from wfdb.io.metadata import RecordMetadata, _from_record
 from wfdb.io.signal_values import RecordData
 
+if typing.TYPE_CHECKING:
+    from wfdb.io.annotation import Annotation
+
 # -------------- WFDB Signal Calibration and Classification ---------- #
 
 
@@ -5243,6 +5246,49 @@ def _check_annotations_to_write(annotations):
     return checked
 
 
+def _model_frame_count(model):
+    """Return the number of frames in the values a write model holds."""
+    if model.layout == "uniform":
+        return len(model.values)
+    if not len(model.values):
+        return 0
+    return len(model.values[0]) // model.samps_per_frame[0]
+
+
+def _check_annotation_positions(checked, n_frames):
+    """Check that annotations lie within the record they are written with.
+
+    Annotations read from a selection that does not start at frame 0 have
+    sample numbers relative to the start of the source record, but the
+    selection is written as a record that starts at frame 0. If every
+    annotation lies outside the record, this is almost certainly such an
+    offset, so it is an error. If only some do, a warning is given.
+    """
+    hint = (
+        "if the annotations were read with start=..., read them with "
+        "relative_samples=True so that their sample numbers match the "
+        "selection"
+    )
+    for annotator, annotation in checked:
+        samples = np.asarray(annotation.sample)
+        if not samples.size:
+            continue
+        outside = int(np.count_nonzero((samples < 0) | (samples >= n_frames)))
+        if outside == samples.size:
+            raise ValueError(
+                f"Every annotation in annotations[{annotator!r}] is outside the "
+                f"record, which has {n_frames} frames; {hint}"
+            )
+        if outside:
+            warnings.warn(
+                f"{outside} of the {samples.size} annotations in "
+                f"annotations[{annotator!r}] are outside the record, which has "
+                f"{n_frames} frames; {hint}",
+                UserWarning,
+                stacklevel=_caller_stacklevel(),
+            )
+
+
 def _write_model_and_annotations(
     model, name, write_dir, stem, archive_path, annotations, **options
 ):
@@ -5271,6 +5317,8 @@ def _write_model_and_annotations(
     from wfdb.io.annotation import write_annotations
 
     checked = _check_annotations_to_write(annotations)
+    if checked:
+        _check_annotation_positions(checked, _model_frame_count(model))
     if archive_path is None and not checked:
         model.write(name, write_dir, None, **options)
         return
@@ -6118,7 +6166,7 @@ def write_record(
     formats: str | tuple[str, ...] | list[str] | None = None,
     adc_gain: list[float] | tuple[float, ...] | None = None,
     baseline: list[int] | tuple[int, ...] | None = None,
-    annotations: Mapping[str, typing.Any] | None = None,
+    annotations: "Mapping[str, Annotation] | None" = None,
 ) -> None:
     """Write the current values of a ``Record`` or ``RecordData`` to ``path``.
 
@@ -6161,6 +6209,11 @@ def write_record(
         record with the annotator as its extension, such as ``100.atr``: in
         the archive for a ``.wfdb`` path, or next to the header file
         otherwise. Every annotation is checked before any file is written.
+        Sample numbers must be relative to the start of the values written:
+        read the annotations of a selection with ``relative_samples=True``.
+        An archive is saved only if everything is written; separate files
+        are written one at a time, so a failure while writing them, such as
+        a full disk, can leave the record without some of its annotations.
 
     Returns
     -------

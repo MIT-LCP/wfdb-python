@@ -2084,8 +2084,8 @@ def write_annotations(
     path = os.fspath(path)
     if is_archive_path(path):
         raise ValueError(
-            "Annotations cannot be added to an existing .wfdb archive; write "
-            "them with the record instead, with "
+            "Annotations cannot be written into a .wfdb archive on their own; "
+            "write them with the record instead, with "
             "write_record(path, record, annotations={'atr': annotation})"
         )
     stem, extension = _split_annotation_filename(path)

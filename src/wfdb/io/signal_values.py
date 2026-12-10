@@ -4,12 +4,16 @@ import copy
 import datetime
 import operator
 import os
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 import numpy as np
 
 from wfdb.io.metadata import RecordMetadata
+
+if TYPE_CHECKING:
+    from wfdb.io.annotation import Annotation
 
 SignalKind = Literal["physical", "digital"]
 
@@ -510,7 +514,7 @@ class RecordData:
         formats: str | tuple[str, ...] | list[str] | None = None,
         adc_gain: list[float] | tuple[float, ...] | None = None,
         baseline: list[int] | tuple[int, ...] | None = None,
-        annotations=None,
+        annotations: "Mapping[str, Annotation] | None" = None,
     ) -> None:
         """Write this selected view under a new record name.
 
@@ -561,7 +565,10 @@ class RecordData:
             the record with the annotator as its extension, such as
             ``100.atr``: in the archive for a ``.wfdb`` path, or next to the
             header file otherwise. Every annotation is checked before any file
-            is written.
+            is written. Sample numbers must be relative to the start of the
+            values written: read the annotations of a selection with
+            ``relative_samples=True``. An archive is saved only if everything
+            is written; separate files are written one at a time.
 
         Examples
         --------

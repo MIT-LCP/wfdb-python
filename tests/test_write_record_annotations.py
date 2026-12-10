@@ -185,3 +185,44 @@ def test_failed_write_keeps_existing_archive(tmp_path, record, annotations):
         record.write(path, annotations={"atr": unlabelled})
     assert path.read_bytes() == before
     assert os.listdir(tmp_path) == ["copy.wfdb"]
+
+
+def test_annotations_of_a_selection_need_relative_samples(tmp_path):
+    """Annotations with absolute sample numbers do not fit a selection."""
+    record = wfdb.read_record(
+        "sample-data/100", start=1000, stop=2000, layout="uniform"
+    )
+    absolute = wfdb.read_annotations("sample-data/100.atr", start=1000, stop=2000)
+    with pytest.raises(ValueError, match="relative_samples=True"):
+        record.write(tmp_path / "sel.wfdb", annotations={"atr": absolute})
+    assert os.listdir(tmp_path) == []
+
+    relative = wfdb.read_annotations(
+        "sample-data/100.atr", start=1000, stop=2000, relative_samples=True
+    )
+    record.write(tmp_path / "sel.wfdb", annotations={"atr": relative})
+    result = wfdb.read_annotations(tmp_path / "sel.wfdb", annotator="atr")
+    _assert_same_annotations(result, relative)
+
+
+def test_some_annotations_outside_the_record_warn(tmp_path, annotations):
+    """A few annotations past the end of the record give a warning."""
+    record = wfdb.read_record("sample-data/100", stop=1000, layout="uniform")
+    with pytest.warns(UserWarning, match="are outside the record"):
+        record.write(tmp_path / "copy.wfdb", annotations={"atr": annotations})
+    result = wfdb.read_annotations(tmp_path / "copy.wfdb", annotator="atr")
+    _assert_same_annotations(result, annotations)
+
+
+def test_expanded_record_frame_count(tmp_path):
+    """Annotation positions are compared with frames, not samples."""
+    record = wfdb.read_record("sample-data/test01_00s_frame", stop=4, layout="expanded")
+    annotation = wfdb.Annotation(
+        record_name="x", extension="atr", sample=np.array([3]), symbol=["N"]
+    )
+    record.write(tmp_path / "copy.wfdb", annotations={"atr": annotation})
+    late = wfdb.Annotation(
+        record_name="x", extension="atr", sample=np.array([4]), symbol=["N"]
+    )
+    with pytest.raises(ValueError, match="has 4 frames"):
+        record.write(tmp_path / "late.wfdb", annotations={"atr": late})

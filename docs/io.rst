@@ -173,7 +173,15 @@ path ends in ``.wfdb``, and next to the header file otherwise. This is the way
 to store annotations in a ``.wfdb`` archive with these functions:
 ``write_annotations`` cannot add a file to an existing archive. Every
 annotation is checked before any file is written, and an archive is only
-saved if the record and all its annotations are written.
+saved if the record and all its annotations are written. Separate files are
+written one at a time, so a failure while writing them can leave the record
+without some of its annotations.
+
+Annotation sample numbers must be relative to the start of the record that is
+written. When writing a selection that does not start at the first frame,
+read its annotations with ``relative_samples=True``. If every annotation lies
+outside the written record, ``ValueError`` is raised; if only some do, a
+warning is given.
 
 .. code-block:: python
 
