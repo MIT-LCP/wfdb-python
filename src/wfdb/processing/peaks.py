@@ -80,13 +80,16 @@ def find_local_peaks(sig, radius):
     Returns
     -------
     ndarray
-        The locations of all of the local peaks of the input signal.
+        The locations of all local peaks. An empty signal returns an empty array.
 
     """
     from scipy.ndimage import maximum_filter1d
 
     # TODO: Fix flat mountain scenarios.
     sig = np.asarray(sig)
+    if sig.size == 0:
+        return np.empty(0)
+
     min_value, max_value = np.min(sig), np.max(sig)
     if min_value == max_value:
         return np.empty(0)
