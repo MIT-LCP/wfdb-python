@@ -158,6 +158,33 @@ Both accept ``signal_alignment`` and ``formats`` and produce the same files.
 already holds one signal form. ``formats`` applies only to ``RecordData``;
 a mutable ``Record`` uses its ``fmt`` field.
 
+``write_record``, ``Record.write``, ``RecordData.write`` and ``write_signals``
+can write annotation files with the record. Pass ``annotations``, a mapping
+of annotator names to ``Annotation`` objects. Each is written as a file named
+after the record with the annotator as its extension, in the archive when the
+path ends in ``.wfdb``, and next to the header file otherwise. This is the way
+to store annotations in a ``.wfdb`` archive with these functions:
+``write_annotations`` cannot add a file to an existing archive. Every
+annotation is checked before any file is written, and an archive is only
+saved if the record and all its annotations are written. Separate files are
+written one at a time, so a failure while writing them can leave the record
+without some of its annotations.
+
+Annotation sample numbers must be relative to the start of the record that is
+written. When writing a selection that does not start at the first frame,
+read its annotations with ``relative_samples=True``. If every annotation lies
+outside the written record, ``ValueError`` is raised; if only some do, a
+warning is given.
+
+.. code-block:: python
+
+    record = wfdb.read_record("sample-data/100", stop=2000, layout="uniform")
+    annotations = wfdb.read_annotations("sample-data/100.atr", stop=2000)
+    record.write("copy.wfdb", annotations={"atr": annotations})
+
+    # copy.wfdb contains copy.hea, copy.dat and copy.atr
+    annotations = wfdb.read_annotations("copy.wfdb", annotator="atr")
+
 ``write_signals(path, values, ...)`` writes a new single-segment record from
 arrays, without first constructing a ``Record``. It requires ``kind`` and
 ``formats`` explicitly. A 2D array is uniform; a sequence of 1D arrays is

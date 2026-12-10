@@ -235,7 +235,7 @@ def test_invalid_annotation_filename_is_rejected(path, tmp_path):
 def test_archives_and_physionet_destinations_are_rejected(tmp_path):
     """Unsupported destinations fail before writing any file."""
     source = wfdb.read_annotations("sample-data/100.atr", stop=3600)
-    with pytest.raises(ValueError, match="archives is unsupported"):
+    with pytest.raises(ValueError, match="write them with the record"):
         wfdb.write_annotations(tmp_path / "copy.wfdb", source)
     with pytest.raises(ValueError, match="physionet://"):
         wfdb.write_annotations("physionet://mitdb/1.0.0/copy.atr", source)
