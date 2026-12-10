@@ -160,6 +160,11 @@ class TestProcessing:
         """A list works as well as an array."""
         assert processing.find_local_peaks([0, 1, 2, 3, 2, 1, 0], 1).tolist() == [3]
 
+    @pytest.mark.parametrize("signal", [[], np.empty(0)])
+    def test_find_local_peaks_empty(self, signal):
+        peaks = processing.find_local_peaks(signal=signal, radius=1)
+        assert peaks.shape == (0,)
+
     @staticmethod
     def _scan_peaks(sig, radius):
         """Find local peaks one sample at a time, as find_local_peaks used to."""
