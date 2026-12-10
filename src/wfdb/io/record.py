@@ -2062,12 +2062,21 @@ class MultiRecord(BaseRecord, _header.MultiHeaderMixin):
     def wrsamp(self, expanded=False, write_dir="", wfdb_archive=None):
         """Write a multi-segment header and the headers and dat files of its segments.
 
-        The files are written into a temporary folder in `write_dir`, and
-        moved into `write_dir` once every segment has been written. If an
-        error occurs, no files are left in `write_dir`, and any files that
-        were being replaced are restored. The files are moved one at a time,
-        so a program reading them meanwhile, or a crash while they are moved,
-        can still see a mix of old and new files.
+        Without `wfdb_archive`, the files are written into a temporary folder
+        in `write_dir`, and moved into `write_dir` once every segment has been
+        written. If an error occurs, no files are left in `write_dir`, and any
+        files that were being replaced are restored. The files are moved one
+        at a time, so a program reading them meanwhile, or a crash while they
+        are moved, can still see a mix of old and new files.
+
+        With `wfdb_archive`, the main header and the header and signal files
+        of every segment are written into one .wfdb archive (see
+        :ref:`wfdb-archives`), and no other files are written. The main
+        header of an archive must be named after the archive, so the archive
+        for record 'v102s' must be named 'v102s.wfdb'. To use another name,
+        change `record_name` first. The archive is built in a temporary file
+        and replaces any existing archive only once it is complete, so if an
+        error occurs, an existing archive is left unchanged.
 
         Parameters
         ----------
@@ -2081,12 +2090,37 @@ class MultiRecord(BaseRecord, _header.MultiHeaderMixin):
             Write the record, including all its segments, into a .wfdb
             archive instead of writing separate files to `write_dir`. A
             path creates a new archive, replacing any existing archive at
-            that path. A WFDBArchive must be opened in write mode, and is
-            left open.
+            that path. A relative path is relative to `write_dir`, and the
+            .wfdb extension is added if it is missing. The file name, without
+            the extension, must be `record_name`. Archives can only be
+            written to local paths.
+
+            To add other files to the archive, such as annotation files,
+            pass a `wfdb.io.archive.WFDBArchive` opened in write mode
+            instead. It is left open, and the archive is saved when it is
+            closed.
 
         Returns
         -------
         N/A
+
+        Examples
+        --------
+        Write the multi-segment record 'v102s' into the archive 'v102s.wfdb',
+        and read it back:
+
+        >>> import wfdb
+        >>> record = wfdb.rdrecord('sample-data/multi-segment/fixed1/v102s',
+        ...                        m2s=False)
+        >>> record.wrsamp(wfdb_archive='v102s.wfdb')
+        >>> record = wfdb.rdrecord('v102s.wfdb', m2s=False)
+
+        Write the record and an annotation file into the same archive:
+
+        >>> from wfdb.io.archive import WFDBArchive
+        >>> with WFDBArchive('v102s.wfdb', mode='w') as archive:
+        ...     record.wrsamp(wfdb_archive=archive)
+        ...     archive.add_file('v102s.atr')
 
         """
         check_cloud_write(write_dir, wfdb_archive)
