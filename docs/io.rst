@@ -1172,11 +1172,42 @@ write a record into an archive, pass the path of the archive as the
     create_archive(["100.hea", "100.dat", "100.atr"], "100.wfdb")
     annotation = wfdb.rdann("100.wfdb", "atr")
 
-An archive holds a single record. For a multi-segment record, the
-archive contains the main header together with the header and signal
-files of each segment, and ``MultiRecord.wrsamp`` writes them all when
-given ``wfdb_archive``. Annotation files can be added alongside the
-record. Archives can be read from local files, HTTP URLs, supported cloud
+An archive holds a single record, and its header file must be named
+after the archive, so the archive's name is the record name with the
+``.wfdb`` extension. Writing record ``100`` to ``data.wfdb`` raises
+``ValueError``; change ``record_name`` first to use another name. A
+relative ``wfdb_archive`` path is relative to ``write_dir``.
+
+For a multi-segment record, the archive contains the main header
+together with the header and signal files of each segment.
+``MultiRecord.wrsamp`` writes them all when given ``wfdb_archive``. To
+add annotation files, or other files, to the same archive, open it with
+``WFDBArchive`` and pass the open archive as ``wfdb_archive``. The
+archive is saved when the ``with`` block ends.
+
+.. code-block:: python
+
+    import wfdb
+    from wfdb.io.archive import WFDBArchive
+
+    record = wfdb.rdrecord("sample-data/multi-segment/fixed1/v102s", m2s=False)
+
+    # Write the record and all its segments into v102s.wfdb
+    record.wrsamp(wfdb_archive="v102s.wfdb")
+
+    # Or write the record and an annotation file into the same archive
+    with WFDBArchive("v102s.wfdb", mode="w") as archive:
+        record.wrsamp(wfdb_archive=archive)
+        archive.add_file("v102s.atr")
+
+    # Read the record as one combined record, or as its segments
+    record = wfdb.rdrecord("v102s.wfdb")
+    multi = wfdb.rdrecord("v102s.wfdb", m2s=False)
+
+    # Read the header of one segment
+    header = wfdb.read_header("v102s.wfdb", segment="v102s_1")
+
+Archives can be read from local files, HTTP URLs, supported cloud
 storage, and ``physionet://`` URIs. Remote archives must support seeking;
 HTTP servers must support byte-range requests. Creating an archive in cloud
 storage or on PhysioNet is not supported.

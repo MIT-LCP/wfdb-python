@@ -18,7 +18,7 @@ WFDB Records
 
 .. autoclass:: wfdb.MultiRecord
     :members: get_frame_number, get_elapsed_time, get_absolute_time,
-              multi_to_single, contained_ranges, contained_combined_ranges
+              wrsamp, multi_to_single, contained_ranges, contained_combined_ranges
 
 
 WFDB Annotations
