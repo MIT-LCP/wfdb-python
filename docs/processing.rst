@@ -19,52 +19,75 @@ and detected indices. Supplying both spellings of one argument raises
 seconds, depending on ``qrs_units``. ``compute_hr`` always takes sample
 indices, so it uses ``qrs_indices``.
 
+.. py:module:: wfdb.processing
+
+.. contents:: On this page
+    :local:
+    :depth: 1
 
 Basic Utility
 -------------
 
 Basic signal processing functions
 
-.. automodule:: wfdb.processing
-    :members: resample_ann, resample_sig, resample_singlechan,
-              resample_multichan, normalize_bound, get_filter_gain
+.. autofunction:: resample_ann
+
+.. autofunction:: resample_sig
+
+.. autofunction:: resample_singlechan
+
+.. autofunction:: resample_multichan
+
+.. autofunction:: normalize_bound
+
+.. autofunction:: get_filter_gain
 
 Heart Rate
 ----------
 
-.. automodule:: wfdb.processing
-    :no-index:
-    :members: compute_hr, calc_rr, calc_mean_hr, ann2rr, rr2ann
+.. autofunction:: compute_hr
+
+.. autofunction:: calc_rr
+
+.. autofunction:: calc_mean_hr
+
+.. autofunction:: ann2rr
+
+.. autofunction:: rr2ann
 
 
 Peaks
 -----
 
-.. automodule:: wfdb.processing
-    :no-index:
-    :members: find_peaks, find_local_peaks, correct_peaks
+.. autofunction:: find_peaks
+
+.. autofunction:: find_local_peaks
+
+.. autofunction:: correct_peaks
 
 Filters
 -------
 
-.. automodule:: wfdb.processing
-    :no-index:
-    :members: sigavg
+.. autofunction:: sigavg
 
 QRS Detectors
 -------------
 
-.. automodule:: wfdb.processing
-    :no-index:
-    :members: XQRS, xqrs_detect, gqrs_detect
+.. autoclass:: XQRS
+
+.. autofunction:: xqrs_detect
+
+.. autofunction:: gqrs_detect
 
 
 Annotation Evaluators
 ---------------------
 
-.. automodule:: wfdb.processing
-    :no-index:
-    :members: Comparator, compare_annotations, benchmark_mitdb
+.. autoclass:: Comparator
+
+.. autofunction:: compare_annotations
+
+.. autofunction:: benchmark_mitdb
 
 ``Comparitor`` remains an alias for ``Comparator`` for existing code.
 
@@ -81,10 +104,12 @@ Beat-by-beat Comparison
     Their interface may change, and results should be checked against
     ``bxb`` before they are used for reporting.
 
-.. automodule:: wfdb.processing
-    :no-index:
-    :members: bxb, bxb_record, sumstats
+.. autofunction:: bxb
 
-.. autoclass:: wfdb.processing.BxbResult
+.. autofunction:: bxb_record
+
+.. autofunction:: sumstats
+
+.. autoclass:: BxbResult
     :members: count, matrix, statistics, rms_rr_error, shutdown_seconds,
               report, line_columns, lines

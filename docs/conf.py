@@ -37,6 +37,7 @@ autodoc_mock_imports = ["numpy", "matplotlib", "pandas", "scipy"]
 # ones.
 extensions = [
     "sphinx.ext.autodoc",
+    "sphinx.ext.autosummary",
     "numpydoc",
 ]
 
