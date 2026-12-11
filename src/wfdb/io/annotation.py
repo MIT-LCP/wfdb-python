@@ -2049,10 +2049,12 @@ def write_annotations(
     """Write an ``Annotation`` to a WFDB annotation filename.
 
     The source object is not changed. This writes a local file or a supported
-    cloud URI; ``physionet://`` destinations and ``.wfdb`` archives are not
-    supported. Empty annotations are valid and can still store sampling
-    frequency and custom label definitions. The legacy ``wrann`` function and
-    ``Annotation.wrann`` method keep their existing signatures.
+    cloud URI; ``physionet://`` destinations are not supported. To store
+    annotations in a ``.wfdb`` archive, write them with the record, with the
+    ``annotations`` argument of :func:`wfdb.write_record`. Empty annotations
+    are valid and can still store sampling frequency and custom label
+    definitions. The legacy ``wrann`` function and ``Annotation.wrann`` method
+    keep their existing signatures.
 
     Parameters
     ----------
@@ -2081,7 +2083,11 @@ def write_annotations(
 
     path = os.fspath(path)
     if is_archive_path(path):
-        raise ValueError("Writing annotations to .wfdb archives is unsupported")
+        raise ValueError(
+            "Annotations cannot be written into a .wfdb archive on their own; "
+            "write them with the record instead, with "
+            "write_record(path, record, annotations={'atr': annotation})"
+        )
     stem, extension = _split_annotation_filename(path)
 
     if is_cloud_path(path):

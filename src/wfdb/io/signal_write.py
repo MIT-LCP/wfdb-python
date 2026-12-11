@@ -1,13 +1,17 @@
 """Write new single-segment records from signal arrays."""
 
 import os
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import date, datetime, time
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from wfdb.io._signal import WRITABLE_FMTS
 from wfdb.io.signal_values import _digital_values_for_write
+
+if TYPE_CHECKING:
+    from wfdb.io.annotation import Annotation
 
 
 def _channels(values, kind, samples_per_frame):
@@ -195,6 +199,7 @@ def write_signals(
     base_date=None,
     base_time=None,
     comments=None,
+    annotations: "Mapping[str, Annotation] | None" = None,
 ) -> None:
     """Write a single-segment WFDB record from physical or digital arrays.
 
@@ -241,6 +246,9 @@ def write_signals(
         Record's starting time.
     comments : sequence of str, optional
         Header comments.
+    annotations : mapping of str to Annotation, optional
+        Annotation files to write with the record, by annotator name, as for
+        :func:`wfdb.write_record`.
 
     Returns
     -------
@@ -251,7 +259,7 @@ def write_signals(
     from wfdb.io._cloud import check_cloud_write, is_cloud_path
     from wfdb.io._coreio import _split_path
     from wfdb.io.archive import is_archive_path
-    from wfdb.io.record import _WriteModel
+    from wfdb.io.record import _write_model_and_annotations, _WriteModel
 
     (
         arrays,
@@ -353,4 +361,6 @@ def write_signals(
         raise ValueError("path must be a record stem without a file extension")
     check_cloud_write(write_dir, archive_path)
 
-    model.write(name, write_dir, archive_path)
+    _write_model_and_annotations(
+        model, name, write_dir, stem, archive_path, annotations
+    )
