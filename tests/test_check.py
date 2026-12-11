@@ -525,6 +525,7 @@ def test_check_remote_record_rejects_query_parameters():
 
 
 def test_check_http_record_and_archive():
+    pytest.importorskip("aiohttp")
     header = b"good 1 250 2\ngood.dat 16 200 11 0 0 0 0 ECG\n"
     signal = struct.pack("<hh", 0, 1)
     data = BytesIO()
@@ -557,6 +558,7 @@ class _StatusHTTPHandler(DummyHTTPRequestHandler):
 
 
 def test_check_http_distinguishes_missing_from_access_failures(capsys):
+    pytest.importorskip("aiohttp")
     files = {
         "/db/signal.hea": (b"signal 1 250 2\nsignal.dat 16 200 11 0 0 0 0 ECG\n"),
         "/db/lost.hea": b"lost 1 250 2\nlost.dat 16 200 11 0 0 0 0 ECG\n",
@@ -612,6 +614,7 @@ def test_check_http_distinguishes_missing_from_access_failures(capsys):
 
 
 def test_check_http_unreachable_host_is_not_reported_missing():
+    pytest.importorskip("aiohttp")
     issue = wfdb.check_record("http://127.0.0.1:9/db/good")[0]
     assert issue.code == "header"
     assert "could not be read" in issue.message
@@ -619,6 +622,7 @@ def test_check_http_unreachable_host_is_not_reported_missing():
 
 
 def test_check_http_empty_signal_matches_local(tmp_path):
+    pytest.importorskip("aiohttp")
     header = b"empty 1 250 0\nempty.dat 16 200 11 0 0 0 0 ECG\n"
     (tmp_path / "empty.hea").write_bytes(header)
     (tmp_path / "empty.dat").write_bytes(b"")

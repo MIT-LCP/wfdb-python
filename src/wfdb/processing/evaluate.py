@@ -3,6 +3,7 @@ from multiprocessing import Pool, cpu_count
 
 import numpy as np
 
+from wfdb._optional import import_optional
 from wfdb.io.annotation import rdann
 from wfdb.io.download import get_record_list
 from wfdb.io.record import rdsamp
@@ -351,7 +352,7 @@ class Comparator:
             The axes information for the plot.
 
         """
-        import matplotlib.pyplot as plt
+        plt = import_optional("matplotlib.pyplot", "plot", "Plotting")
 
         fig = plt.figure(figsize=figsize)
         ax = fig.add_subplot(1, 1, 1)

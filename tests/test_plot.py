@@ -1,12 +1,13 @@
 import shutil
 import warnings
 
-import matplotlib.pyplot as plt
 import numpy as np
 import pytest
 
 import wfdb
 from wfdb.plot import plot
+
+plt = pytest.importorskip("matplotlib.pyplot")
 
 
 def assert_axes_match_signal(axes, signal, t_divisor=1):

@@ -17,15 +17,28 @@ WFDB-Python requires Python 3.11 or newer:
 pip install wfdb
 ```
 
-With [uv](https://docs.astral.sh/uv/), use `uv add wfdb`. On some systems,
-`soundfile` also needs a separate installation of `libsndfile`; see its
+This installs everything needed to read and write local records and annotations.
+Some features need optional dependencies, which can be installed as extras:
+
+- `cloud`: read `physionet://` URIs and HTTP URLs, and download from PhysioNet
+- `plot`: plot records and annotations with Matplotlib
+- `all`: all of the above
+
+For example, to install WFDB-Python with all optional dependencies:
+
+```sh
+pip install "wfdb[all]"
+```
+
+With [uv](https://docs.astral.sh/uv/), use `uv add wfdb` (or `uv add "wfdb[all]"`).
+On some systems, `soundfile` also needs a separate installation of `libsndfile`; see its
 [installation notes](https://pypi.org/project/soundfile/).
 
 ## Start with a record
 
 Read ten seconds of ECG from the
 [MIT-BIH Arrhythmia Database](https://physionet.org/content/mitdb/)
-directly from PhysioNet:
+directly from PhysioNet (this needs the `cloud` extra):
 
 ```python
 import wfdb

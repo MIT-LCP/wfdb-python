@@ -13,6 +13,7 @@ from tests._legacy_reader import read_mutable_record
 @pytest.mark.parametrize("scheme", ["https", "http"])
 def test_explicit_http_paths_read_record_and_annotation(monkeypatch, scheme):
     """A URL stem locates headers, signal files, and annotations together."""
+    pytest.importorskip("aiohttp")
     base = f"{scheme}://mirror.example.org/files"
     opened = []
     original_open = fsspec.open

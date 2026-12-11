@@ -4,7 +4,6 @@ import shutil
 import wave
 from pathlib import Path
 
-import matplotlib.pyplot as plt
 import numpy as np
 import pytest
 from scipy.io import loadmat
@@ -302,6 +301,7 @@ class TestEdfToWfdb:
 
     def test_rdedfann_uses_fastest_signal_rate_for_mixed_rates(self, tmp_path):
         """WFDB annotations retain onset timing across mixed signal rates."""
+        plt = pytest.importorskip("matplotlib.pyplot")
         record_fields = [
             ("0", 8),
             ("", 80),

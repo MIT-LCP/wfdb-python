@@ -434,6 +434,7 @@ class DummyHTTPRequestHandler(http.server.BaseHTTPRequestHandler):
 
 def test_explicit_http_record_path_reads_files_from_one_server():
     """A record URL resolves its signal and annotation files on that server."""
+    pytest.importorskip("aiohttp")
     files = {
         f"/db/{name}": (Path("sample-data") / name).read_bytes()
         for name in ("100.hea", "100.dat", "100.atr")
@@ -453,6 +454,7 @@ def test_explicit_http_record_path_reads_files_from_one_server():
 
 def test_explicit_http_record_path_uses_uncompressed_byte_ranges():
     """Gzip-capable servers still return ranges of the original signal file."""
+    pytest.importorskip("aiohttp")
     files = {
         f"/db/{name}": (Path("sample-data") / name).read_bytes()
         for name in ("100-no-len.hea", "100.dat")
@@ -479,6 +481,7 @@ def test_explicit_http_record_path_uses_uncompressed_byte_ranges():
 
 def test_explicit_http_multi_segment_header_follows_relative_references():
     """A segment header named in an HTTP master stays on the same server."""
+    pytest.importorskip("aiohttp")
     source = Path("sample-data/multi-segment/041s")
     files = {f"/db/{path.name}": path.read_bytes() for path in source.glob("*.hea")}
     with DummyHTTPServer(files, allow_gzip=False) as server:

@@ -1,6 +1,9 @@
 plot
 ----
 
+Plotting needs Matplotlib, which is installed with the ``plot`` extra
+(``pip install "wfdb[plot]"``).
+
 ``RecordData.plot(...)`` plots the result of ``read_record`` directly, with
 optional annotations. ``plot_wfdb`` accepts both modern ``RecordData`` and
 legacy ``Record`` objects.

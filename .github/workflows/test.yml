@@ -48,6 +48,21 @@ jobs:
           MPLBACKEND: Agg
         run: uv run --python 3.11 --resolution lowest-direct pytest
 
+  # Make sure that wfdb works without the optional dependencies (extras)
+  test-no-extras:
+    name: Without optional dependencies
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0
+      - name: Install Python 3.14
+        run: uv python install 3.14
+      - name: Install libsndfile
+        run: sudo apt-get install -y libsndfile1
+      - name: Run tests
+        run: uv run --python 3.14 --no-dev --with pytest pytest
+
   # Read the WFDB specification's test records with this checkout. The
   # specification commit and the known gaps are in tests/spec_conformance.json.
   spec-conformance:
