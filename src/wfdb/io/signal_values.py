@@ -767,12 +767,13 @@ def _infer_flattened_physical_calibration(read: RecordData, source, formats):
         if (gain is None or baseline is None) and len(original) == 1:
             ((gain, baseline),) = original
 
-        candidates = [(write_format, gain, baseline)]
-        if not np.all(np.isnan(channel)):
-            layout_gain = None if layout.uncalibrated else layout.adc_gain
-            candidates.append((write_format, layout_gain, layout.baseline))
-            if write_format != "32":
-                candidates.append(("32", layout_gain, layout.baseline))
+        layout_gain = None if layout.uncalibrated else layout.adc_gain
+        candidates = [
+            (write_format, gain, baseline),
+            (write_format, layout_gain, layout.baseline),
+        ]
+        if write_format != "32":
+            candidates.append(("32", layout_gain, layout.baseline))
 
         for target, gain, baseline in candidates:
             if (

@@ -207,7 +207,7 @@ def test_flattened_physical_write_uses_per_channel_formats(tmp_path):
 
 @pytest.mark.parametrize("layout", ["uniform", "expanded"])
 def test_flattened_physical_write_preserves_complete_channels(tmp_path, layout):
-    """A missing ABP channel does not change the two ECG calibrations."""
+    """Preserve ECG calibration and use the layout calibration for missing ABP."""
     read = wfdb.read_record(
         "sample-data/multi-segment/s25047/s25047-2704-05-04-10-44",
         kind="physical",
@@ -220,8 +220,8 @@ def test_flattened_physical_write_preserves_complete_channels(tmp_path, layout):
     header = wfdb.read_header(target)
     assert [signal.name for signal in header.signals] == ["V", "ABP", "II"]
     assert [signal.format for signal in header.signals] == ["80", "32", "80"]
-    assert [signal.adc_gain for signal in header.signals] == [67, 1, 86]
-    assert [signal.baseline for signal in header.signals] == [0, 1, 0]
+    assert [signal.adc_gain for signal in header.signals] == [67, 1.25, 86]
+    assert [signal.baseline for signal in header.signals] == [0, -100, 0]
 
     written = wfdb.read_record(target, kind="physical", layout=layout)
     np.testing.assert_array_equal(written.signals.values, read.signals.values)
