@@ -30,9 +30,9 @@ def import_optional(name, extra, purpose):
     package = name.partition(".")[0]
     try:
         return importlib.import_module(name)
-    except ImportError as exc:
-        # Only a missing optional package itself gets the message, not a broken
-        # installation of one of its own dependencies
+    except ModuleNotFoundError as exc:
+        # Only a missing optional package itself gets the message, not a missing
+        # dependency of it or any other error raised while importing it
         if exc.name is not None and exc.name.partition(".")[0] != package:
             raise
         raise ImportError(

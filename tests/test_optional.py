@@ -47,6 +47,16 @@ def test_missing_dependency_of_the_package_is_not_masked(monkeypatch):
     assert "wfdb[plot]" not in str(excinfo.value)
 
 
+def test_other_import_error_of_the_package_is_not_masked(monkeypatch):
+    def broken_import(name):
+        raise ImportError("cannot import name 'foo' from 'matplotlib'", name=name)
+
+    monkeypatch.setattr("importlib.import_module", broken_import)
+    with pytest.raises(ImportError, match="cannot import name") as excinfo:
+        import_optional("matplotlib.pyplot", "plot", "Testing")
+    assert "wfdb[plot]" not in str(excinfo.value)
+
+
 def test_plot_items_without_matplotlib(missing):
     missing("matplotlib")
     with pytest.raises(ImportError, match=r"^Plotting requires .*wfdb\[plot\]"):
