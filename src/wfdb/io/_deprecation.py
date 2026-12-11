@@ -62,3 +62,24 @@ def deprecated_legacy_name(old_name, new_name):
         return wrapped
 
     return decorate
+
+
+def deprecated_internal_method(private_method):
+    """Keep a former public method available while its implementation is private."""
+    name = private_method.__name__.removeprefix("_")
+
+    @functools.wraps(private_method)
+    def alias(self, *args, **kwargs):
+        if not _is_internal_call(inspect.currentframe()):
+            _warn_at_caller(
+                f"{type(self).__name__}.{name} is an internal helper and is "
+                "deprecated; it will be removed in a future major release.",
+                DeprecationWarning,
+            )
+        return getattr(self, private_method.__name__)(*args, **kwargs)
+
+    alias.__name__ = name
+    alias.__qualname__ = private_method.__qualname__.replace("._", ".", 1)
+    alias.__doc__ = f"Deprecated alias for ``{private_method.__name__}``."
+    _warning_wrapper_codes.add(alias.__code__)
+    return alias

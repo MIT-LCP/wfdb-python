@@ -144,11 +144,14 @@ read and write them.
 
 .. autoclass:: Record
     :members: metadata, get_frame_number, get_elapsed_time, get_absolute_time,
-              write, wrsamp, adc, dac, to_dataframe
+              write, wrsamp, wrheader, adc, dac, to_dataframe, set_defaults,
+              set_d_features, set_p_features, calc_adc_params, calc_checksum,
+              smooth_frames, check_field
 
 .. autoclass:: MultiRecord
     :members: segment_views, get_frame_number, get_elapsed_time, get_absolute_time,
-              wrsamp, multi_to_single, contained_ranges, contained_combined_ranges
+              wrsamp, wrheader, set_defaults, check_field, multi_to_single,
+              contained_ranges, contained_combined_ranges
 
 .. autoclass:: SourceSegment
 

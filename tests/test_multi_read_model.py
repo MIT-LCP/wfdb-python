@@ -30,7 +30,7 @@ def _record_view(path, kind, layout, options):
         record = segmented.multi_to_single(
             physical=False, return_res=64, expanded=expanded
         )
-        record.convert_dtype(False, 64, not expanded)
+        record._convert_dtype(False, 64, not expanded)
         record._read_source = segmented._read_source
         mask = record_module._digital_missing_mask(record, expanded, segmented)
     return signal_values._from_record(record, kind, expanded, mask=mask)
