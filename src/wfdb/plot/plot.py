@@ -3,6 +3,7 @@ import warnings
 
 import numpy as np
 
+from wfdb._optional import import_optional
 from wfdb.io.record import rdrecord
 from wfdb.io.signal_values import ExpandedSignals, RecordData
 from wfdb.io.util import downround, upround
@@ -241,7 +242,7 @@ def plot_items(
     ...                 figsize=(10, 4), ecg_grids='all')
 
     """
-    import matplotlib.pyplot as plt
+    plt = import_optional("matplotlib.pyplot", "plot", "Plotting")
 
     # Convert signal to a list if needed
     signal = _expand_channels(signal)
@@ -412,7 +413,7 @@ def _create_figure(n_subplots, sharex, sharey, figsize):
     axes : list
         The information needed for each subplot.
     """
-    import matplotlib.pyplot as plt
+    plt = import_optional("matplotlib.pyplot", "plot", "Plotting")
 
     fig, axes = plt.subplots(
         nrows=n_subplots, ncols=1, sharex=sharex, sharey=sharey, figsize=figsize
@@ -1051,7 +1052,7 @@ def _plot_segmented_record(
     record, *, time_units="samples", title=None, figsize=None, return_fig=False
 ):
     """Plot loaded segments on one master-record timeline without rereading."""
-    import matplotlib.pyplot as plt
+    plt = import_optional("matplotlib.pyplot", "plot", "Plotting")
 
     factors = {"samples": 1, "seconds": 1, "minutes": 60, "hours": 3600}
     if time_units not in factors:

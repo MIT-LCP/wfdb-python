@@ -15,6 +15,8 @@ import wfdb
 from wfdb.io.convert.edf import rdedfann, read_edf
 from wfdb.io.convert.wav import read_wav
 
+pytest.importorskip("physionet")
+
 SAMPLE_DATA = Path("sample-data")
 
 

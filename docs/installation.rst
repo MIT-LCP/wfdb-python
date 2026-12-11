@@ -5,6 +5,26 @@ WFDB requires Python 3.11 or newer. Install the latest release from PyPI::
 
     pip install wfdb
 
+This installs everything needed to read and write local records and annotations.
+Some features need optional dependencies, which can be installed as extras:
+
+``cloud``
+    Read ``physionet://`` URIs and HTTP URLs, and download from PhysioNet (installs
+    ``physionet`` and ``aiohttp``).
+``plot``
+    Plot records and annotations (installs ``matplotlib``).
+``all``
+    All of the above.
+
+For example, to install WFDB with all optional dependencies, run::
+
+    pip install "wfdb[all]"
+
+A function that needs an optional dependency that is not installed raises an
+``ImportError`` that names the extra to install. Reading from other cloud storage,
+such as ``s3://`` or ``gs://``, needs the corresponding fsspec implementation (for
+example ``s3fs`` or ``gcsfs``), which is not part of any extra.
+
 To install from a checkout of the development repository, run::
 
     pip install .

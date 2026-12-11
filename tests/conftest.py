@@ -1,3 +1,5 @@
+import importlib.util
+
 import pytest
 import requests
 
@@ -37,6 +39,12 @@ def temp_path(tmp_path_factory):
 def source(request):
     """Run a test with local files, and (as a "network" test) with PhysioNet."""
     return request.param
+
+
+def pytest_runtest_setup(item):
+    """Skip tests that need PhysioNet if the cloud extra is not installed."""
+    if item.get_closest_marker("network") and not importlib.util.find_spec("physionet"):
+        pytest.skip("PhysioNet tests need the cloud extra (physionet is missing)")
 
 
 @pytest.hookimpl(wrapper=True)

@@ -101,6 +101,7 @@ def test_remote_archive_read_is_partial(memory_fs, tmp_path, monkeypatch):
 
 def test_read_http_archive_with_ranges(tmp_path):
     """HTTP archives use byte ranges, including signed-style URL queries."""
+    pytest.importorskip("aiohttp")
     archive_path = tmp_path / "100.wfdb"
     create_archive([SAMPLE_DATA / "100.hea", SAMPLE_DATA / "100.dat"], archive_path)
     with zipfile.ZipFile(archive_path, "a") as archive:
@@ -123,6 +124,7 @@ def test_read_http_archive_with_ranges(tmp_path):
 
 def test_http_archive_requires_ranges(tmp_path):
     """An HTTP server without byte ranges gives a useful error."""
+    pytest.importorskip("aiohttp")
     archive_path = tmp_path / "100.wfdb"
     create_archive([SAMPLE_DATA / "100.hea", SAMPLE_DATA / "100.dat"], archive_path)
 

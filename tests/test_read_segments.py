@@ -445,6 +445,7 @@ def test_shift_segmented_time_keeps_source_provenance():
 @pytest.mark.parametrize("filename", ["fixed_uniform.pkl", "variable_expanded.pkl"])
 def test_v6_segmented_pickles_restore_selected_metadata(filename):
     """Previously saved segmented reads remain usable after metadata was added."""
+    plt = pytest.importorskip("matplotlib.pyplot")
     with (OLD_PICKLES / filename).open("rb") as source:
         parts = pickle.load(source)
 
@@ -455,8 +456,6 @@ def test_v6_segmented_pickles_restore_selected_metadata(filename):
     )
     fig = parts.plot(return_fig=True)
     assert fig is not None
-    import matplotlib.pyplot as plt
-
     plt.close(fig)
     index = next(i for i, segment in enumerate(parts.segments) if segment.data)
     assert parts.with_segment(index, parts.segments[index].data).segments[index].data

@@ -8,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 import fsspec
 import numpy as np
 
+from wfdb._optional import import_optional
 from wfdb.io import _url
 from wfdb.io._deprecation import deprecated_legacy_name
 from wfdb.io.header import _decode_header_bytes
@@ -116,6 +117,7 @@ def _open_pn_file(pn_dir, file_name, mode="rb", **kwargs):
         for name in ("encoding", "errors", "newline")
         if kwargs.get(name) is not None
     }
+    import_optional("physionet", "cloud", "Reading from PhysioNet")
     return fsspec.open(uri, mode, **PHYSIONET_OPEN_OPTIONS, **text_options)
 
 
@@ -263,7 +265,7 @@ def list_databases(*, all_versions: bool = False) -> list:
     >>> records = wfdb.list_records(mitdb.slug, version=mitdb.version)
 
     """
-    import physionet
+    physionet = import_optional("physionet", "cloud", "Listing PhysioNet databases")
 
     return physionet.list_projects("database", all_versions=all_versions)
 
@@ -348,6 +350,7 @@ def _latest_version(db_dir):
     and then 2 seconds.
 
     """
+    import_optional("physionet", "cloud", "Reading from PhysioNet")
     import physionet
     from physionet.api.exceptions import NotFoundError, PhysioNetAPIError
 
@@ -550,6 +553,7 @@ def _project_files(db_dir):
     """
     if _physionet_uri(db_dir, "") is None:
         return None
+    import_optional("physionet", "cloud", "Reading from PhysioNet")
     fs = fsspec.filesystem("physionet", **PHYSIONET_OPEN_OPTIONS)
     prefix = db_dir.rstrip("/") + "/"
     return {path[len(prefix) :] for path in fs.find(db_dir) if path.startswith(prefix)}
@@ -584,7 +588,7 @@ def _download_files(db_dir, dl_dir, files, keep_subdirs, overwrite, verbose=True
     N/A
 
     """
-    import physionet
+    physionet = import_optional("physionet", "cloud", "Downloading from PhysioNet")
 
     slug, version, *subdirs = db_dir.strip("/").split("/")
     saved_as = {}

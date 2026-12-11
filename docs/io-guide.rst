@@ -1221,10 +1221,10 @@ Reading From PhysioNet
 ----------------------
 
 Records and annotations on PhysioNet can also be read with a
-``physionet://`` URI, using the ``physionet`` package (a dependency of
-``wfdb``). The URI is the database, its version and the record name, as in
-``physionet://mitdb/1.0.0/100``. Use ``latest`` as the version to read the
-newest one.
+``physionet://`` URI, using the ``physionet`` package (installed with the
+``cloud`` extra, ``pip install "wfdb[cloud]"``). The URI is the database,
+its version and the record name, as in ``physionet://mitdb/1.0.0/100``. Use
+``latest`` as the version to read the newest one.
 
 .. code-block:: python
 
@@ -1282,6 +1282,9 @@ the remote source is explicit:
     annotations = wfdb.read_annotations(
         "https://mirror.example.org/files/mitdb/1.0.0/100.atr"
     )
+
+Reading HTTP URLs needs ``aiohttp``, which is installed with the ``cloud``
+extra (``pip install "wfdb[cloud]"``).
 
 HTTP reads use range requests for signal files. The server must support byte
 ranges to read part of a signal file efficiently. These URLs do not use the

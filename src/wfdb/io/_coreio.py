@@ -6,6 +6,7 @@ from contextvars import ContextVar
 
 import fsspec
 
+from wfdb._optional import import_optional
 from wfdb.io import download
 from wfdb.io._deprecation import (
     _is_internal_call,
@@ -130,8 +131,10 @@ def _fsspec_open(path, mode="rb", **kwargs):
 
     """
     if os.fspath(path).startswith("physionet://"):
+        import_optional("physionet", "cloud", "Reading physionet:// URIs")
         kwargs = {**download.PHYSIONET_OPEN_OPTIONS, **kwargs}
     elif os.fspath(path).startswith(("https://", "http://")):
+        import_optional("aiohttp", "cloud", "Reading HTTP URLs")
         # Byte ranges refer to the uncompressed file, even when the server
         # would otherwise gzip its response.
         kwargs["headers"] = {

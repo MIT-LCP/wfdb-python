@@ -31,6 +31,14 @@ Development dependencies are specified in the `dev` [dependency group](https://d
 uv add --dev <somepackage>
 ```
 
+The `dev` group includes all extras (`wfdb[all]`), so the tests run with every optional dependency. Tests that need an optional dependency are skipped if it is not installed. To run the tests without the optional dependencies, as one of the CI jobs does:
+
+```sh
+uv run --no-dev --with pytest pytest
+```
+
+This syncs the project environment without the `dev` group, so run `uv sync` afterwards to restore it.
+
 Ruff is pinned to an exact version because new releases can change formatting and lint results. Dependabot opens monthly pull requests to bump it, along with the pinned documentation dependencies, uv-build, and the GitHub Actions.
 
 ## Creating Distributions
