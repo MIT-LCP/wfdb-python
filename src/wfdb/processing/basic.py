@@ -24,8 +24,9 @@ def resample_ann(ann_sample, fs, fs_target):
         Array of resampled annotation locations.
 
     """
-    ratio = fs_target / fs
-    return (ratio * ann_sample).astype(np.int64)
+    # Applying a rounded ratio first can shift exact sample boundaries down by one.
+    scaled = np.asarray(ann_sample, dtype=np.float64) * fs_target
+    return (scaled / fs).astype(np.int64)
 
 
 def resample_sig(x, fs, fs_target):

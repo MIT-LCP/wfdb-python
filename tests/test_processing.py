@@ -12,6 +12,13 @@ from wfdb import processing
 class TestProcessing:
     """Test processing functions"""
 
+    def test_resample_ann_exact_boundaries(self):
+        # At 700 Hz, sample 700 is exactly one second into the recording.
+        samples = np.array([0, 699, 700, 701, 1400], dtype=np.int16)
+        actual = processing.resample_ann(samples, 700, 360)
+        np.testing.assert_array_equal(actual, [0, 359, 360, 360, 720])
+        assert actual.dtype == np.int64
+
     def test_resample_single(self):
         sig, fields = wfdb.rdsamp("sample-data/100")
         ann = wfdb.rdann("sample-data/100", "atr")
