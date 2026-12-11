@@ -23,7 +23,7 @@ def test_signal_cohesion_without_channel_count(expanded):
         else "sig_len and n_sig do not match shape of d_signal"
     )
     with pytest.raises(ValueError, match=message):
-        record.check_sig_cohesion([], expanded)
+        record._check_sig_cohesion([], expanded)
     assert record.samps_per_frame == ([1] if expanded else [None])
 
 
@@ -31,4 +31,4 @@ def test_header_cohesion_without_channel_count():
     """The existing comparison error occurs before reading signal fields."""
     record = wfdb.Record(n_sig=None, file_name=["x.dat"], fmt=["16"])
     with pytest.raises(TypeError, match="'>' not supported"):
-        record.check_field_cohesion([], ["fmt"])
+        record._check_field_cohesion([], ["fmt"])

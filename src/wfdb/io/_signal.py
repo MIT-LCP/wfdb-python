@@ -7,6 +7,7 @@ import numpy as np
 
 from wfdb.io import _coreio, download, util
 from wfdb.io._coreio import READ_URI_PROTOCOLS
+from wfdb.io._deprecation import deprecated_internal_method
 
 MAX_I32 = 2147483647
 MIN_I32 = -2147483648
@@ -260,7 +261,7 @@ class SignalMixin:
 
     """
 
-    def wr_dats(self, expanded, write_dir, wfdb_archive=None, *, signal_snapshot=None):
+    def _wr_dats(self, expanded, write_dir, wfdb_archive=None, *, signal_snapshot=None):
         """Write all dat files of a record.
 
         Use expanded=True to use e_d_signal instead of d_signal.
@@ -285,7 +286,7 @@ class SignalMixin:
             return
 
         if signal_snapshot is None:
-            self.get_write_fields()
+            self._get_write_fields()
 
         if expanded:
             # Using list of arrays e_d_signal
@@ -298,17 +299,17 @@ class SignalMixin:
         # fields used to write the header.  (Note that for historical
         # reasons, this doesn't actually check any of the optional
         # header fields.)
-        self.check_sig_cohesion([], expanded, signal_snapshot=signal_snapshot)
+        self._check_sig_cohesion([], expanded, signal_snapshot=signal_snapshot)
 
         # Write each of the specified dat files
-        self.wr_dat_files(
+        self._wr_dat_files(
             expanded=expanded,
             write_dir=write_dir,
             wfdb_archive=wfdb_archive,
             signal_snapshot=signal_snapshot,
         )
 
-    def check_sig_cohesion(self, write_fields, expanded, *, signal_snapshot=None):
+    def _check_sig_cohesion(self, write_fields, expanded, *, signal_snapshot=None):
         """Check the cohesion of d_signal/e_d_signal with the other fields.
 
         Parameters
@@ -366,8 +367,8 @@ class SignalMixin:
             Whether to use the digital signal field to perform dac
             conversion to get the physical signal field beforehand.
         expanded : bool, optional
-            Whether to transform the `e_p_signal` attribute (True) or
-            the `p_signal` attribute (False). If True, the `samps_per_frame`
+            Whether to transform the ``e_p_signal`` attribute (True) or
+            the ``p_signal`` attribute (False). If True, ``samps_per_frame``
             attribute is also required.
 
         Returns
@@ -376,15 +377,9 @@ class SignalMixin:
 
         Notes
         -----
-        Regarding dac conversion:
-          - fmt, gain, and baseline must all be set in order to perform
-            dac.
-          - Unlike with adc, there is no way to infer these fields.
-          - Using the fmt, gain and baseline fields, dac is performed,
-            and (e_)p_signal is set.
-
-        *Developer note: Seems this function will be very infrequently used.
-         The set_d_features function seems far more useful.
+        To convert digital values first, ``fmt``, ``adc_gain``, and
+        ``baseline`` must be set. These fields cannot be inferred from
+        digital values.
 
         """
         if expanded:
@@ -425,15 +420,15 @@ class SignalMixin:
 
         Parameters
         ----------
-        do_adc : bools, optional
+        do_adc : bool, optional
             Whether to use the physical signal field to perform adc
             conversion to get the digital signal field beforehand.
         single_fmt : bool, optional
             Whether to use a single digital format during adc, if it is
             performed.
         expanded : bool, optional
-            Whether to transform the `e_p_signal` attribute (True) or
-            the `p_signal` attribute (False).
+            Whether to transform the ``e_p_signal`` attribute (True) or
+            the ``p_signal`` attribute (False).
 
         Returns
         -------
@@ -441,23 +436,11 @@ class SignalMixin:
 
         Notes
         -----
-        Regarding adc conversion:
-        - If fmt is unset:
-          - Neither adc_gain nor baseline may be set. If the digital values
-            used to store the signal are known, then the file format should
-            also be known.
-          - The most appropriate fmt for the signals will be calculated and the
-            `fmt` attribute will be set. Given that neither `adc_gain` nor
-            `baseline` is allowed to be set, optimal values for those fields will
-            then be calculated and set as well.
-        - If fmt is set:
-          - If both adc_gain and baseline are unset, optimal values for those
-            fields will be calculated the fields will be set.
-          - If both adc_gain and baseline are set, the function will continue.
-          - If only one of adc_gain and baseline are set, this function will
-            raise an error. It makes no sense to know only one of those fields.
-        - ADC will occur after valid values for fmt, adc_gain, and baseline are
-          present, using all three fields.
+        With ``do_adc=True``, an unset ``fmt`` is inferred from the physical
+        signal, provided neither ``adc_gain`` nor ``baseline`` is set. When
+        ``fmt`` is set, both calibration fields must be set or both unset. If
+        both are unset, they are calculated from the physical values. ADC then
+        uses ``fmt``, ``adc_gain``, and ``baseline`` to create digital values.
 
         """
         if expanded:
@@ -670,7 +653,7 @@ class SignalMixin:
             return None
         return physical
 
-    def calc_adc_gain_baseline(self, ch, minvals, maxvals):
+    def _calc_adc_gain_baseline(self, ch, minvals, maxvals):
         """Compute adc_gain and baseline parameters for a given channel.
 
         Parameters
@@ -801,7 +784,7 @@ class SignalMixin:
             maxvals = np.fmax.reduce(self.p_signal, axis=0).astype("float64")
 
             for ch in range(np.shape(self.p_signal)[1]):
-                adc_gain, baseline = self.calc_adc_gain_baseline(ch, minvals, maxvals)
+                adc_gain, baseline = self._calc_adc_gain_baseline(ch, minvals, maxvals)
                 adc_gains.append(adc_gain)
                 baselines.append(baseline)
 
@@ -817,7 +800,7 @@ class SignalMixin:
                 raise ValueError("Signal contains inf. Cannot perform adc.")
 
             for ch, _ in enumerate(self.e_p_signal):
-                adc_gain, baseline = self.calc_adc_gain_baseline(ch, minvals, maxvals)
+                adc_gain, baseline = self._calc_adc_gain_baseline(ch, minvals, maxvals)
                 adc_gains.append(adc_gain)
                 baselines.append(baseline)
 
@@ -826,7 +809,7 @@ class SignalMixin:
 
         return (adc_gains, baselines)
 
-    def convert_dtype(self, physical, return_res, smooth_frames):
+    def _convert_dtype(self, physical, return_res, smooth_frames):
         """Convert the dtype of the signal.
 
         Parameters
@@ -973,7 +956,7 @@ class SignalMixin:
                     wfdb_archive=wfdb_archive,
                 )
 
-    def wr_dat_files(
+    def _wr_dat_files(
         self, expanded=False, write_dir="", wfdb_archive=None, *, signal_snapshot=None
     ):
         """Write each of the specified dat files.
@@ -1020,6 +1003,12 @@ class SignalMixin:
 
         values = self.e_p_signal if sigtype == "physical" else self.e_d_signal
         return _smooth_frame_values(values, self.samps_per_frame, self.fmt, sigtype)
+
+    wr_dats = deprecated_internal_method(_wr_dats)
+    check_sig_cohesion = deprecated_internal_method(_check_sig_cohesion)
+    calc_adc_gain_baseline = deprecated_internal_method(_calc_adc_gain_baseline)
+    convert_dtype = deprecated_internal_method(_convert_dtype)
+    wr_dat_files = deprecated_internal_method(_wr_dat_files)
 
 
 # ------------------- Reading Signals -------------------#

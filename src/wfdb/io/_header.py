@@ -9,6 +9,7 @@ import numpy as np
 import pandas as pd
 
 from wfdb.io import _signal, util
+from wfdb.io._deprecation import deprecated_internal_method
 from wfdb.io.header import (
     HeaderSyntaxError,
     parse_header_content,
@@ -656,7 +657,7 @@ class BaseHeaderMixin:
 
     """
 
-    def get_write_subset(self, spec_type, signal_snapshot=None):
+    def _get_write_subset(self, spec_type, signal_snapshot=None):
         """Get the fields used to write a 'record' or 'signal' header.
 
         Helper function for `get_write_fields`. Gets the default required fields, the
@@ -760,7 +761,7 @@ class BaseHeaderMixin:
 
         return write_fields
 
-    def preprocess_header(self, field):
+    def _preprocess_header(self, field):
         """Get and process the fields as needed before writing"""
         original_field = getattr(self, field)
         string_field = str(original_field)
@@ -798,6 +799,9 @@ class BaseHeaderMixin:
         """
         _write_header_lines(self.record_name, header_lines, write_dir, wfdb_archive)
 
+    get_write_subset = deprecated_internal_method(_get_write_subset)
+    preprocess_header = deprecated_internal_method(_preprocess_header)
+
 
 class HeaderMixin(BaseHeaderMixin):
     """Mixin class with single-segment header methods. Inherited by Record class.
@@ -833,11 +837,11 @@ class HeaderMixin(BaseHeaderMixin):
         """
         self.check_field("n_sig")
         snapshot = _capture_write_signal_fields(self, SIGNAL_SPECS.index)
-        rfields, sfields = self.get_write_fields(snapshot)
+        rfields, sfields = self._get_write_fields(snapshot)
         for f in rfields:
-            self.set_default(f)
+            self._set_default(f)
         for f in sfields:
-            self.set_default(f, signal_snapshot=snapshot)
+            self._set_default(f, signal_snapshot=snapshot)
 
     def wrheader(self, write_dir="", expanded=True, wfdb_archive=None):
         """Write a WFDB header file.
@@ -892,7 +896,7 @@ class HeaderMixin(BaseHeaderMixin):
             header_fields, expanded, validate, write_dir, wfdb_archive
         )
 
-    def get_write_fields(self, signal_snapshot=None):
+    def _get_write_fields(self, signal_snapshot=None):
         """Get the header fields to write, split into record and signal fields.
 
         Returns the default required fields, the user defined fields, and their
@@ -931,7 +935,7 @@ class HeaderMixin(BaseHeaderMixin):
             )
 
         # Record specification fields
-        rec_write_fields = self.get_write_subset("record")
+        rec_write_fields = self._get_write_subset("record")
 
         # Add comments if any
         if self.comments != None:
@@ -941,7 +945,7 @@ class HeaderMixin(BaseHeaderMixin):
         self.check_field("n_sig")
 
         if self.n_sig > 0:
-            sig_write_fields = self.get_write_subset("signal", signal_snapshot)
+            sig_write_fields = self._get_write_subset("signal", signal_snapshot)
         else:
             sig_write_fields = None
 
@@ -956,7 +960,7 @@ class HeaderMixin(BaseHeaderMixin):
             signal_snapshot,
         )
 
-    def set_default(self, field, *, signal_snapshot=None):
+    def _set_default(self, field, *, signal_snapshot=None):
         """Set a missing attribute to its default value, if it has one.
 
         Not responsible for initializing the attribute. That is done by the constructor.
@@ -983,7 +987,7 @@ class HeaderMixin(BaseHeaderMixin):
         if value is not None:
             setattr(self, field, value)
 
-    def check_field_cohesion(
+    def _check_field_cohesion(
         self, rec_write_fields, sig_write_fields, signal_snapshot=None
     ):
         """Check the cohesion of fields used to write the header.
@@ -1038,7 +1042,7 @@ class HeaderMixin(BaseHeaderMixin):
                         "Each file_name (dat file) specified must have the same byte offset"
                     )
 
-    def wr_header_file(
+    def _wr_header_file(
         self,
         rec_write_fields,
         sig_write_fields,
@@ -1065,6 +1069,11 @@ class HeaderMixin(BaseHeaderMixin):
             sig_write_fields,
         )
         self._write_header_lines(lines, write_dir, wfdb_archive)
+
+    get_write_fields = deprecated_internal_method(_get_write_fields)
+    set_default = deprecated_internal_method(_set_default)
+    check_field_cohesion = deprecated_internal_method(_check_field_cohesion)
+    wr_header_file = deprecated_internal_method(_wr_header_file)
 
 
 class MultiHeaderMixin(BaseHeaderMixin):
@@ -1097,8 +1106,8 @@ class MultiHeaderMixin(BaseHeaderMixin):
         N/A
 
         """
-        for field in self.get_write_fields():
-            self.set_default(field)
+        for field in self._get_write_fields():
+            self._set_default(field)
 
     def wrheader(self, write_dir="", wfdb_archive=None):
         """Write a multi-segment WFDB header file.
@@ -1138,11 +1147,11 @@ class MultiHeaderMixin(BaseHeaderMixin):
             write_fields.append("comments")
         for field in write_fields:
             self.check_field(field, header_fields=header_fields)
-        self.check_field_cohesion(header_fields=header_fields)
+        self._check_field_cohesion(header_fields=header_fields)
         segments = tuple(
             zip(header_fields["seg_name"], header_fields["seg_len"], strict=True)
         )
-        self.wr_header_file(
+        self._wr_header_file(
             write_fields,
             write_dir,
             wfdb_archive,
@@ -1150,7 +1159,7 @@ class MultiHeaderMixin(BaseHeaderMixin):
             segments=segments,
         )
 
-    def get_write_fields(self):
+    def _get_write_fields(self):
         """Get the list of fields used to write the multi-segment header.
 
         Parameters
@@ -1165,7 +1174,7 @@ class MultiHeaderMixin(BaseHeaderMixin):
 
         """
         # Record specification fields
-        write_fields = self.get_write_subset("record")
+        write_fields = self._get_write_subset("record")
 
         # Segment specification fields are all mandatory
         write_fields = write_fields + ["seg_name", "seg_len"]
@@ -1175,7 +1184,7 @@ class MultiHeaderMixin(BaseHeaderMixin):
             write_fields.append("comments")
         return write_fields
 
-    def set_default(self, field):
+    def _set_default(self, field):
         """Set a field to its default value if there is a default.
 
         Parameters
@@ -1198,7 +1207,7 @@ class MultiHeaderMixin(BaseHeaderMixin):
                 return
             setattr(self, field, RECORD_SPECS[field].write_def)
 
-    def check_field_cohesion(self, *, header_fields=None):
+    def _check_field_cohesion(self, *, header_fields=None):
         """Check the cohesion of fields used to write the header.
 
         Parameters
@@ -1227,7 +1236,7 @@ class MultiHeaderMixin(BaseHeaderMixin):
                 "The sum of the 'seg_len' fields do not match the 'sig_len' field"
             )
 
-    def wr_header_file(
+    def _wr_header_file(
         self,
         write_fields,
         write_dir,
@@ -1247,7 +1256,7 @@ class MultiHeaderMixin(BaseHeaderMixin):
         lines = _serialize_multi_header_lines(record_fields, segments, write_fields)
         self._write_header_lines(lines, write_dir, wfdb_archive)
 
-    def get_sig_segments(self, sig_name=None):
+    def _get_sig_segments(self, sig_name=None):
         """Get the numbers of the segments that contain a signal.
 
         A list of signals returns a dictionary of segment numbers. Only works if
@@ -1273,12 +1282,12 @@ class MultiHeaderMixin(BaseHeaderMixin):
 
         # Default value = all signal names.
         if sig_name is None:
-            sig_name = self.get_sig_name()
+            sig_name = self._get_sig_name()
 
         if isinstance(sig_name, list):
             sig_dict = {}
             for sig in sig_name:
-                sig_dict[sig] = self.get_sig_segments(sig)
+                sig_dict[sig] = self._get_sig_segments(sig)
             return sig_dict
         elif isinstance(sig_name, str):
             sig_segs = []
@@ -1289,7 +1298,7 @@ class MultiHeaderMixin(BaseHeaderMixin):
         else:
             raise TypeError("sig_name must be a string or a list of strings")
 
-    def get_sig_name(self):
+    def _get_sig_name(self):
         """Get the signal names for the entire record.
 
         Parameters
@@ -1426,6 +1435,13 @@ class MultiHeaderMixin(BaseHeaderMixin):
                 )
 
         return combined_ranges
+
+    get_write_fields = deprecated_internal_method(_get_write_fields)
+    set_default = deprecated_internal_method(_set_default)
+    check_field_cohesion = deprecated_internal_method(_check_field_cohesion)
+    wr_header_file = deprecated_internal_method(_wr_header_file)
+    get_sig_name = deprecated_internal_method(_get_sig_name)
+    get_sig_segments = deprecated_internal_method(_get_sig_segments)
 
 
 def wfdb_strptime(time_string: str) -> datetime.time:

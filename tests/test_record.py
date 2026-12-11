@@ -1852,7 +1852,7 @@ class TestSigCohesion:
         record = self._record(d_signal=d_signal)
 
         with pytest.raises(IndexError, match="Channel 0 contain values outside"):
-            record.check_sig_cohesion([], expanded=False)
+            record._check_sig_cohesion([], expanded=False)
 
     @pytest.mark.parametrize("value", [-129, 128])
     def test_out_of_range_expanded(self, value):
@@ -1862,16 +1862,16 @@ class TestSigCohesion:
         record = self._record(e_d_signal=e_d_signal, samps_per_frame=(2, 1))
 
         with pytest.raises(IndexError, match="Channel 1 contain values outside"):
-            record.check_sig_cohesion([], expanded=True)
+            record._check_sig_cohesion([], expanded=True)
 
     def test_limits_allowed(self):
         """The smallest and largest values of each format are allowed."""
         d_signal = np.array([[-32768, -128], [32767, 127]])
-        self._record(d_signal=d_signal).check_sig_cohesion([], expanded=False)
+        self._record(d_signal=d_signal)._check_sig_cohesion([], expanded=False)
 
         e_d_signal = [np.array([-32768, 0, 0, 32767]), np.array([-128, 127])]
         record = self._record(e_d_signal=e_d_signal, samps_per_frame=(2, 1))
-        record.check_sig_cohesion([], expanded=True)
+        record._check_sig_cohesion([], expanded=True)
 
 
 class TestDownload:

@@ -29,7 +29,7 @@ from wfdb.io._coreio import (
     _split_path,
     warn_deprecated_pn_dir,
 )
-from wfdb.io._deprecation import deprecated_legacy_name
+from wfdb.io._deprecation import deprecated_internal_method, deprecated_legacy_name
 from wfdb.io.archive import WFDBArchive, archive_for_writing, is_archive_path
 from wfdb.io.header import _decode_header_bytes
 from wfdb.io.headers import (
@@ -903,7 +903,7 @@ class BaseRecord:
             lookup=lookup,
         )
 
-    def check_read_inputs(
+    def _check_read_inputs(
         self, sampfrom, sampto, channels, physical, smooth_frames, return_res
     ):
         """Ensure that input read parameters (from rdsamp) are valid for the record.
@@ -967,6 +967,8 @@ class BaseRecord:
         self.base_date, self.base_time = _adjust_time(
             self.base_date, self.base_time, self.fs, sampfrom
         )
+
+    check_read_inputs = deprecated_internal_method(_check_read_inputs)
 
 
 class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
@@ -3359,9 +3361,9 @@ def _read_segment_headers(record, dir_name, pn_dir, wfdb_archive):
         for s in record.seg_name
     ]
     # Fill in the sig_name attribute
-    record.sig_name = record.get_sig_name()
+    record.sig_name = record._get_sig_name()
     # Fill in the sig_segments attribute
-    record.sig_segments = record.get_sig_segments()
+    record.sig_segments = record._get_sig_segments()
 
 
 def _parse_header_content(header_content):
@@ -4065,7 +4067,7 @@ def _rdrecord(
         channels = list(range(record.n_sig))
 
     # Ensure that input fields are valid for the record
-    record.check_read_inputs(
+    record._check_read_inputs(
         sampfrom, sampto, channels, physical, smooth_frames, return_res
     )
 
@@ -4281,7 +4283,7 @@ def _rdrecord(
 
     # Perform dtype conversion if necessary
     if isinstance(record, Record) and record.n_sig > 0:
-        record.convert_dtype(physical, return_res, smooth_frames)
+        record._convert_dtype(physical, return_res, smooth_frames)
 
     record._read_source = _ReadSource(
         source_header, sampfrom, sampto, tuple(channels), signal_header
@@ -4454,7 +4456,7 @@ def iter_dataframes(
                     record = segmented.multi_to_single(
                         physical=False, return_res=resolution, expanded=False
                     )
-                    record.convert_dtype(False, resolution, True)
+                    record._convert_dtype(False, resolution, True)
                     mask = _digital_missing_mask(record, False, segmented)
                     del segmented
                 else:
@@ -5229,7 +5231,7 @@ def _write_prepared_files(writer, expanded, write_dir, wfdb_archive):
             if isinstance(writer, _WriteModel):
                 _write_model_dats(writer, snapshot, expanded, write_dir, archive)
             else:
-                writer.wr_dats(
+                writer._wr_dats(
                     expanded=expanded,
                     write_dir=write_dir,
                     wfdb_archive=archive,

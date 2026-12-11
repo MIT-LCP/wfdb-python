@@ -12,7 +12,7 @@ def test_multiple_invalid_adc_fields_follow_specification_order(tmp_path):
     record.adc_res = ["invalid", "invalid"]
     record.adc_zero = ["invalid", "invalid"]
 
-    selected = record.get_write_subset("signal")
+    selected = record._get_write_subset("signal")
     assert list(selected) == [
         field for field in SIGNAL_SPECS.index if field in selected
     ]

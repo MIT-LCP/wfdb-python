@@ -14,8 +14,8 @@ def test_modern_header_write_does_not_call_header_mixin(tmp_path, monkeypatch):
         pytest.fail("called an inherited header writer")
 
     monkeypatch.setattr(_header.HeaderMixin, "_write_checked_header", unexpected_call)
-    monkeypatch.setattr(_header.HeaderMixin, "check_field_cohesion", unexpected_call)
-    monkeypatch.setattr(_header.HeaderMixin, "wr_header_file", unexpected_call)
+    monkeypatch.setattr(_header.HeaderMixin, "_check_field_cohesion", unexpected_call)
+    monkeypatch.setattr(_header.HeaderMixin, "_wr_header_file", unexpected_call)
     monkeypatch.setattr(_header.BaseHeaderMixin, "_write_header_lines", unexpected_call)
     wfdb.write_signals(
         tmp_path / "copy",
