@@ -4,6 +4,7 @@ import copy
 import datetime
 import operator
 import os
+from collections import defaultdict
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Literal
@@ -592,6 +593,7 @@ class RecordData:
             expanded,
             selected_formats,
             source,
+            inferred_calibration,
         ) = _prepare_signal_read_write(
             self, path, formats, calibration_override=calibration is not None
         )
@@ -620,6 +622,8 @@ class RecordData:
                 index
                 for index, signal in enumerate(self._model.selected_header.signals)
                 if getattr(signal, "uncalibrated", False)
+                # A zero gain in the written header is decoded as 200.
+                and (not inferred_calibration or model.adc_gain[index] == 200.0)
             )
         _write_model_and_annotations(
             model,
@@ -714,7 +718,28 @@ def _prepare_signal_read_write(read, path, formats, *, calibration_override=Fals
     expanded = isinstance(read.signals, ExpandedSignals)
     selected_formats = _select_write_formats(read, formats)
     source = copy.copy(read._record)
-    if formats is not None or read.signals.kind == "digital" or calibration_override:
+    inferred = (
+        formats is None
+        and not calibration_override
+        and read.signals.kind == "physical"
+        and read._model is not None
+        and read._model.source_layout == "variable"
+        and read._model.loaded_source_channels is not None
+        and any(
+            values is None or any(value is None for value in values)
+            for values in (source.fmt, source.adc_gain, source.baseline)
+        )
+    )
+    if inferred:
+        selected_formats, source.adc_gain, source.baseline = (
+            _infer_flattened_physical_calibration(read, source, selected_formats)
+        )
+    if (
+        formats is not None
+        or read.signals.kind == "digital"
+        or calibration_override
+        or inferred
+    ):
         source.fmt = list(selected_formats)
         files = source.file_name or [None] * len(selected_formats)
         formats_by_file = {}
@@ -725,7 +750,82 @@ def _prepare_signal_read_write(read, path, formats, *, calibration_override=Fals
                 ]
                 break
             formats_by_file[file] = fmt
-    return destination, directory, name, archive, expanded, selected_formats, source
+    return (
+        destination,
+        directory,
+        name,
+        archive,
+        expanded,
+        selected_formats,
+        source,
+        inferred,
+    )
+
+
+def _infer_flattened_physical_calibration(read: RecordData, source, formats):
+    """Choose write calibration separately for each variable-layout channel."""
+    from wfdb.io import _signal
+    from wfdb.io.record import _write_adc_params
+
+    model = read._model
+    layout_signals = model.source_signal_header.signals
+    segment_names = {segment.name for segment in model.source_segments}
+    calibrations = defaultdict(set)
+    for name, header in model.segment_headers:
+        if name in segment_names:
+            for signal in header.signals:
+                calibration = (
+                    (None, None)
+                    if signal.uncalibrated
+                    else (signal.adc_gain, signal.baseline)
+                )
+                calibrations[signal.sig_name].add(calibration)
+
+    channels = read.signals.values
+    if not model.expanded:
+        channels = channels.T
+    target_formats, gains, baselines = [], [], []
+    for index, (channel, fmt) in enumerate(zip(channels, formats, strict=True)):
+        write_format = fmt if fmt in _signal.WRITABLE_FMTS else "32"
+        gain = source.adc_gain[index] if source.adc_gain is not None else None
+        baseline = source.baseline[index] if source.baseline is not None else None
+        layout = layout_signals[model.loaded_source_channels[index]]
+        # A mismatch in one channel can clear a field from the entire
+        # flattened header. Recover agreement from the loaded segments.
+        original = calibrations[layout.sig_name]
+        if (gain is None or baseline is None) and len(original) == 1:
+            ((gain, baseline),) = original
+
+        layout_gain = None if layout.uncalibrated else layout.adc_gain
+        candidates = [
+            (write_format, gain, baseline),
+            (write_format, layout_gain, layout.baseline),
+        ]
+        if write_format != "32":
+            candidates.append(("32", layout_gain, layout.baseline))
+
+        for target, gain, baseline in candidates:
+            if (
+                gain is None
+                or not (np.isfinite(gain) and gain > 0)
+                or baseline is None
+                or not _signal.MIN_I32 <= baseline <= _signal.MAX_I32
+            ):
+                continue
+            try:
+                _validate_physical_values_for_write(
+                    [channel], [target], [gain], [baseline], expanded=True
+                )
+            except ValueError:
+                continue
+            break
+        else:
+            target = "32"
+            [gain], [baseline] = _write_adc_params([channel], [target], expanded=True)
+        target_formats.append(target)
+        gains.append(gain)
+        baselines.append(baseline)
+    return tuple(target_formats), gains, baselines
 
 
 def _select_write_formats(read: RecordData, formats):

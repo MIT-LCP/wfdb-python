@@ -84,9 +84,11 @@ def test_conflicting_segment_gains_do_not_write_uncalibrated_header(tmp_path):
         source, kind="physical", layout="uniform", start=0, stop=5000
     )
     assert all(signal.adc_gain is None for signal in read.metadata.signals)
-    read.write(tmp_path / "copy")
-    lines = (tmp_path / "copy.hea").read_text().splitlines()[1:4]
-    assert all(" 1(1)/NU " in line for line in lines)
+    target = tmp_path / "copy"
+    read.write(target)
+    written = wfdb.read_header(target)
+    assert [signal.adc_gain for signal in written.signals] == [86, 86, 1.25]
+    assert [signal.baseline for signal in written.signals] == [0, 0, -100]
 
 
 @pytest.mark.parametrize(

@@ -205,6 +205,77 @@ def test_flattened_physical_write_uses_per_channel_formats(tmp_path):
     assert len({signal.file_name for signal in header.signals}) == 3
 
 
+@pytest.mark.parametrize("layout", ["uniform", "expanded"])
+def test_flattened_physical_write_preserves_complete_channels(tmp_path, layout):
+    """Preserve ECG calibration and use the layout calibration for missing ABP."""
+    read = wfdb.read_record(
+        "sample-data/multi-segment/s25047/s25047-2704-05-04-10-44",
+        kind="physical",
+        layout=layout,
+        start=30000,
+        stop=31000,
+        channel_names=["V", "ABP", "II"],
+    )
+    target = _same_written_bytes(tmp_path, read)
+    header = wfdb.read_header(target)
+    assert [signal.name for signal in header.signals] == ["V", "ABP", "II"]
+    assert [signal.format for signal in header.signals] == ["80", "32", "80"]
+    assert [signal.adc_gain for signal in header.signals] == [67, 1.25, 86]
+    assert [signal.baseline for signal in header.signals] == [0, -100, 0]
+
+    written = wfdb.read_record(target, kind="physical", layout=layout)
+    np.testing.assert_array_equal(written.signals.values, read.signals.values)
+
+
+def test_flattened_physical_write_uses_matching_layout_calibration(tmp_path):
+    """Select calibration from the layout header across a segment boundary."""
+    read = wfdb.read_record(
+        "sample-data/multi-segment/s25047/s25047-2704-05-04-10-44",
+        kind="physical",
+        layout="uniform",
+        start=54370,
+        stop=54381,
+        channel_names=["ABP", "V", "II"],
+        force_channels=False,
+    )
+    assert read.source_selection.channels == (2, 1, 0)
+    read = read.with_channels(names=["ECG-V", "ECG-II"])
+    target = tmp_path / "combined"
+    read.write(target)
+    written = wfdb.read_record(target, kind="physical", layout="uniform")
+    assert [signal.adc_gain for signal in written.metadata.signals] == [67, 86]
+    assert all(channel.storage.format == "80" for channel in written.metadata.channels)
+    np.testing.assert_allclose(
+        written.signals.values, read.signals.values, rtol=0, atol=0.5 / 67
+    )
+
+
+def test_flattened_physical_write_records_actual_gain(tmp_path):
+    """A zero gain in the layout must not hide the gain used to encode samples."""
+    wfdb.write_signals(
+        tmp_path / "part",
+        np.array([[2], [2]], dtype=np.int16),
+        fs=125,
+        kind="digital",
+        formats="16",
+        channel_names=["I"],
+        units=["mV"],
+        adc_gain=[400],
+        baseline=[0],
+        missing="none",
+    )
+    (tmp_path / "layout.hea").write_text(
+        "layout 2 125 0\n~ 0 0(0)/mV 16 0 0 0 0 I\n~ 0 1(0)/mmHg 16 0 0 0 0 ABP\n"
+    )
+    (tmp_path / "multi.hea").write_text("multi/2 2 125 2\nlayout 0\npart 2\n")
+    read = wfdb.read_record(tmp_path / "multi", kind="physical", layout="uniform")
+    target = tmp_path / "combined"
+    read.write(target)
+    assert wfdb.read_header(target).signals[0].adc_gain == 400
+    written = wfdb.read_record(target, kind="physical", layout="uniform")
+    np.testing.assert_array_equal(written.signals.values, read.signals.values)
+
+
 def test_ambiguous_flattened_formats_need_explicit_choice(tmp_path):
     """Calibration cannot be silently replaced by inferred storage fields."""
     read = wfdb.read_record(

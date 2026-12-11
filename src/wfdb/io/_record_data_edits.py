@@ -154,6 +154,11 @@ def _selected_model(read, values, mask, selected, start, stop, channels):
         source_start=model.source_start + start,
         source_stop=model.source_start + stop,
         source_channels=tuple(model.source_channels[index] for index in channels),
+        loaded_source_channels=tuple(
+            model.loaded_source_channels[index] for index in channels
+        )
+        if model.loaded_source_channels is not None
+        else None,
         values=values,
         mask=mask,
         metadata=metadata,
