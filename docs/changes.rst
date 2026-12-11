@@ -7,6 +7,55 @@ This page lists recent changes in the `wfdb` package (since version 4.0.0) that 
 
 .. towncrier release notes start
 
+Version 6.3.0 (Dec 2026)
+------------------------
+
+This release adds an ``annotations`` argument to the record writers, so that a
+record and its annotations can be written together, including into one
+``.wfdb`` archive. It fixes archives given by a relative path, the calibration
+of flattened physical writes, and ``find_local_peaks`` with an empty signal.
+The documentation now separates the API reference from the I/O guide.
+
+**Write annotation files with a record**
+  ``write_record``, ``Record.write``, ``RecordData.write`` and
+  ``write_signals`` have a new ``annotations`` argument, a mapping of annotator
+  names to ``Annotation`` objects, such as ``{"atr": annotation}``. The
+  annotation files are written with the record, into the archive when the
+  path ends in ``.wfdb``, so a record and its annotations can now be stored
+  in one archive with these functions. Every annotation is checked before
+  any file is written. Annotations that all lie outside the written record,
+  such as those of a selection read without ``relative_samples=True``, raise
+  ``ValueError``.
+
+**Fix relative archive paths in the record writers**
+  ``write_record``, ``Record.write``, ``RecordData.write`` and
+  ``write_signals`` wrote an archive given by a relative path in a
+  subdirectory with the same name: ``out/copy.wfdb`` was written to
+  ``out/out/copy.wfdb``. It is now written to ``out/copy.wfdb``.
+
+**Preserve per-channel calibration when writing flattened physical waveforms**
+  A flattened variable-layout read keeps compatible source formats and calibration
+  for its complete channels. Incomplete channels use the layout calibration when
+  possible or derive their own calibration.
+
+**Handle empty signals in find_local_peaks**
+  ``find_local_peaks`` now returns an empty array for an empty signal.
+
+**Separate the API reference from the I/O guide**
+  The ``io`` page of the documentation is an API reference again, with a
+  summary table at the start of each section, and the explanations and
+  examples are in a new I/O guide. Every function and class on the ``io``,
+  ``wfdb`` and ``processing`` pages now has a working permalink, such as
+  ``io.html#wfdb.io.MultiRecord``, and ``MultiRecord.wrsamp`` is listed with
+  the other methods of ``wfdb.io.MultiRecord``.
+
+**Document writing multi-segment records to .wfdb archives**
+  ``MultiRecord.wrsamp`` is now included in the API reference. Its
+  documentation, and the section on ``.wfdb`` archives, now explain that an
+  archive must be named after its record, that a relative ``wfdb_archive``
+  path is relative to ``write_dir``, and how to add annotation files to the
+  same archive, with examples.
+
 Version 6.2.0 (Dec 2026)
 ------------------------
 
