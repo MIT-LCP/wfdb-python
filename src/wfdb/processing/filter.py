@@ -99,15 +99,18 @@ def sigavg(
         )
 
     rec = rdrecord(record_name, pn_dir=pn_dir, physical=False)
-    ann = annotation.rdann(record_name, extension)
+    ann = annotation.rdann(
+        record_name, extension, return_label_elements=["symbol", "label_store"]
+    )
 
-    if stop_time == -1:
-        stop_time = max(ann.sample) / ann.fs
-    samp_start = int(start_time * ann.fs)
-    samp_stop = int(stop_time * ann.fs)
-    filtered_samples = ann.sample[
-        (ann.sample >= samp_start) & (ann.sample <= samp_stop)
-    ]
+    # is_qrs is indexed by WFDB code. The symbol table has gaps, and two
+    # annotations at the same sample can have different codes.
+    selected = np.isin(ann.label_store, np.flatnonzero(annotation.is_qrs))
+    selected &= ann.sample >= int(start_time * ann.fs)
+    if stop_time != -1:
+        selected &= ann.sample <= int(stop_time * ann.fs)
+    if ann_type != "all":
+        selected &= np.isin(ann.symbol, ann_type)
 
     times = np.arange(
         int(start_range * rec.fs) / rec.fs,
@@ -118,22 +121,8 @@ def sigavg(
 
     n_beats = 0
     initial_sig_avgs = np.zeros((times.shape[0], rec.n_sig))
-    all_symbols = [a.symbol for a in annotation.ann_labels]
 
-    for samp in filtered_samples:
-        samp_i = np.where(ann.sample == samp)[0][0]
-        current_ann = ann.symbol[samp_i]
-        if (ann_type != "all") and (
-            ((type(ann_type) is str) and (current_ann != ann_type))
-            or ((type(ann_type) is list) and (current_ann not in ann_type))
-        ):
-            continue
-        try:
-            if not annotation.is_qrs[all_symbols.index(current_ann)]:
-                continue
-        except ValueError:
-            continue
-
+    for samp in ann.sample[selected]:
         for c, i in enumerate(indices):
             for j in range(rec.n_sig):
                 # A negative NumPy index wraps to the end of the record.
