@@ -40,13 +40,21 @@ def _average(tmp_path, samples, symbols, *, custom_labels=None, **kwargs):
     return result["ECG"].iloc[0]
 
 
-@pytest.mark.parametrize("selection", ["all", ["N", "B", "t", ")"]])
-def test_sigavg_uses_annotation_codes(tmp_path, selection):
-    # B (25) is a beat. The T peak (27) and waveform end (40) are not.
+@pytest.mark.parametrize(
+    "selection, expected",
+    [
+        ("all", 15),  # Only N and B are beats.
+        ("t", 40),
+        (["N", "t"], 25),
+        (["N", "B", "t", ")"], 37.5),
+    ],
+)
+def test_sigavg_uses_annotation_codes(tmp_path, selection, expected):
+    # Explicit symbols replace the default set of beats, as in sigavg -p.
     mean = _average(
         tmp_path, [10, 20, 40, 80], ["N", "B", "t", ")"], ann_type=selection
     )
-    assert mean == 15
+    assert mean == expected
 
 
 @pytest.mark.parametrize(
@@ -55,6 +63,7 @@ def test_sigavg_uses_annotation_codes(tmp_path, selection):
         (["+", "N", "V"], "all"),
         (["N", "+", "V"], "all"),
         (["N", "V", "V"], "V"),
+        (["N", "t", "t"], "t"),
     ],
 )
 def test_sigavg_uses_each_annotations_own_symbol(tmp_path, symbols, selection):
@@ -69,6 +78,18 @@ def test_sigavg_respects_renamed_beat(tmp_path):
 def test_sigavg_default_stop_includes_last_beat(tmp_path):
     # Converting sample 29 to seconds and back at 100 Hz truncates to 28.
     assert _average(tmp_path, [10, 29], ["N", "N"]) == 19.5
+
+
+def test_sigavg_stop_time_excludes_annotation_at_stop(tmp_path):
+    assert _average(tmp_path, [10, 20], ["N", "N"], stop_time=0.2) == 10
+
+
+def test_sigavg_rounds_time_limits_to_nearest_sample(tmp_path):
+    # At 100 Hz, 0.125 s rounds up to 13 and 0.29 * 100 is just below 29.
+    mean = _average(
+        tmp_path, [12, 13, 28], ["N", "N", "N"], start_time=0.125, stop_time=0.29
+    )
+    assert mean == 20.5
 
 
 def test_sigavg_time_range_and_symbol_filter(tmp_path):

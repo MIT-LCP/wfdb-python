@@ -192,6 +192,20 @@ def test_pn_dir_reads_through_physionet(
     np.testing.assert_array_equal(record.p_signal, expected.p_signal)
 
 
+def test_sigavg_reads_annotations_from_pn_dir(
+    physionet_cache, offline, tmp_path, monkeypatch
+):
+    from wfdb.processing import sigavg
+
+    cache_sample_files(physionet_cache, "demo", ["100.hea", "100.dat", "100.atr"])
+    expected = sigavg("sample-data/100", "atr", return_df=True)
+    monkeypatch.chdir(tmp_path)
+
+    with pytest.warns(FutureWarning, match="pn_dir is deprecated"):
+        actual = sigavg("100", "atr", pn_dir="demo/1.0", return_df=True)
+    assert actual.equals(expected)
+
+
 def test_pn_dir_rdheader_and_rdann(physionet_cache, offline):
     cache_sample_files(physionet_cache, "demo", ["100.hea", "100.atr"])
 
