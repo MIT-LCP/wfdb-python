@@ -12,6 +12,63 @@ from wfdb import processing
 class TestProcessing:
     """Test processing functions"""
 
+    def test_resample_ann_exact_boundaries(self):
+        # At 700 Hz, sample 700 is exactly one second into the recording.
+        samples = np.array([0, 699, 700, 701, 1400], dtype=np.int16)
+        actual = processing.resample_ann(samples, 700, 360)
+        np.testing.assert_array_equal(actual, [0, 359, 360, 360, 720])
+        assert actual.dtype == np.int64
+
+    @pytest.mark.parametrize(
+        "resample, channels",
+        [(processing.resample_singlechan, 1), (processing.resample_multichan, 2)],
+    )
+    @pytest.mark.parametrize(
+        "length, output_length, expected",
+        [
+            (701, 360, [0, 180, 359, 359]),
+            (702, 361, [0, 180, 359, 360]),
+        ],
+    )
+    def test_resample_paired_endpoint(
+        self, resample, channels, length, output_length, expected
+    ):
+        # Sample 700 is exactly one second in. Only the longer output has index 360.
+        x = np.arange(length, dtype=float)
+        if channels == 2:
+            x = np.column_stack((x, -x))
+        ann = wfdb.Annotation(
+            "test",
+            "atr",
+            sample=np.array([0, 350, 699, 700]),
+            symbol=["N", "N", "N", "V"],
+        )
+        y, result = resample(x, ann, fs=700, fs_target=360)
+
+        assert y.shape == (output_length, *x.shape[1:])
+        np.testing.assert_array_equal(result.sample, expected)
+        assert result.symbol == ["N", "N", "N", "V"]
+        assert result.fs == 360
+        np.testing.assert_array_equal(ann.sample, [0, 350, 699, 700])
+
+    def test_resample_paired_trailing_samples(self):
+        # Several annotations can fall in the same truncated output interval.
+        ann = wfdb.Annotation("test", "atr", sample=np.array([0, 19, 20, 21, 22]))
+        y, result = processing.resample_singlechan(np.zeros(23), ann, 1000, 100)
+        assert len(y) == 2
+        np.testing.assert_array_equal(result.sample, [0, 1, 1, 1, 1])
+
+    @pytest.mark.parametrize("sample", [-1, 701])
+    def test_resample_paired_invalid_input(self, sample):
+        ann = wfdb.Annotation("test", "atr", sample=np.array([sample]))
+        with pytest.raises(ValueError, match="input signal"):
+            processing.resample_singlechan(np.zeros(701), ann, 700, 360)
+
+    def test_resample_no_output_samples(self):
+        ann = wfdb.Annotation("test", "atr", sample=np.array([0]))
+        with pytest.raises(ValueError, match="no samples"):
+            processing.resample_singlechan(np.zeros(2), ann, 1000, 100)
+
     def test_resample_single(self):
         sig, fields = wfdb.rdsamp("sample-data/100")
         ann = wfdb.rdann("sample-data/100", "atr")
