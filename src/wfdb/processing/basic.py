@@ -9,6 +9,9 @@ from wfdb.processing._api_aliases import keyword_alias
 def resample_ann(ann_sample, fs, fs_target):
     """Compute the new annotation indices.
 
+    This conversion uses only the sampling frequencies. To keep annotations
+    within a resampled signal, use `resample_singlechan` or `resample_multichan`.
+
     Parameters
     ----------
     ann_sample : ndarray
@@ -50,6 +53,11 @@ def resample_sig(x, fs, fs_target):
     resampled_t : ndarray
         Array of the resampled signal locations.
 
+    Raises
+    ------
+    ValueError
+        If the target frequency would yield fewer than one sample.
+
     """
     t = np.arange(x.shape[0]).astype("float64")
 
@@ -57,6 +65,9 @@ def resample_sig(x, fs, fs_target):
         return x, t
 
     new_length = int(x.shape[0] * fs_target / fs)
+    if new_length == 0:
+        raise ValueError("The resampled signal would contain no samples")
+
     # Fill NaN values before resampling. Leading and trailing NaN values take
     # the nearest valid value, since interpolate() leaves leading ones as NaN.
     nan_mask = np.isnan(x)
@@ -79,8 +90,34 @@ def resample_sig(x, fs, fs_target):
     return resampled_x, resampled_t
 
 
+def _resample_paired_ann(ann, fs, fs_target, input_length, output_length):
+    """Keep annotations paired with the samples returned by resample_sig."""
+    samples = np.asarray(ann.sample)
+    if not np.all((samples >= 0) & (samples < input_length)):
+        raise ValueError("Annotation indices must lie within the input signal")
+
+    # resample_sig rounds the length down. Events in the remaining fraction
+    # of an output interval share the final sample, retaining their order.
+    new_sample = resample_ann(samples, fs, fs_target)
+    np.minimum(new_sample, output_length - 1, out=new_sample)
+    return Annotation(
+        record_name=ann.record_name,
+        extension=ann.extension,
+        sample=new_sample,
+        symbol=ann.symbol,
+        subtype=ann.subtype,
+        chan=ann.chan,
+        num=ann.num,
+        aux_note=ann.aux_note,
+        fs=fs_target,
+    )
+
+
 def resample_singlechan(x, ann, fs, fs_target):
     """Resample a single-channel signal with its annotations.
+
+    Annotations must lie within the input signal. If downsampling truncates
+    the final interval, its annotations are kept on the last output sample.
 
     Parameters
     ----------
@@ -100,27 +137,23 @@ def resample_singlechan(x, ann, fs, fs_target):
     resampled_ann : WFDB Annotation
         Annotation containing resampled annotation locations.
 
+    Raises
+    ------
+    ValueError
+        If an annotation is outside the input signal or the target frequency
+        would yield fewer than one sample.
+
     """
     resampled_x, _ = resample_sig(x, fs, fs_target)
-    new_sample = resample_ann(ann.sample, fs, fs_target)
-
-    resampled_ann = Annotation(
-        record_name=ann.record_name,
-        extension=ann.extension,
-        sample=new_sample,
-        symbol=ann.symbol,
-        subtype=ann.subtype,
-        chan=ann.chan,
-        num=ann.num,
-        aux_note=ann.aux_note,
-        fs=fs_target,
-    )
-
+    resampled_ann = _resample_paired_ann(ann, fs, fs_target, len(x), len(resampled_x))
     return resampled_x, resampled_ann
 
 
 def resample_multichan(xs, ann, fs, fs_target, resamp_ann_chan=0):
     """Resample multiple channels with their annotations.
+
+    Annotations must lie within the input signal. If downsampling truncates
+    the final interval, its annotations are kept on the last output sample.
 
     Parameters
     ----------
@@ -132,7 +165,7 @@ def resample_multichan(xs, ann, fs, fs_target, resamp_ann_chan=0):
         The original frequency.
     fs_target : int, float
         The target frequency.
-    resample_ann_channel : int, optional
+    resamp_ann_chan : int, optional
         The signal channel used to compute new annotation indices.
 
     Returns
@@ -142,6 +175,12 @@ def resample_multichan(xs, ann, fs, fs_target, resamp_ann_chan=0):
     resampled_ann : WFDB Annotation
         Annotation containing resampled annotation locations.
 
+    Raises
+    ------
+    ValueError
+        If an annotation is outside the input signal or the target frequency
+        would yield fewer than one sample.
+
     """
     assert resamp_ann_chan < xs.shape[1]
 
@@ -150,18 +189,8 @@ def resample_multichan(xs, ann, fs, fs_target, resamp_ann_chan=0):
         resampled_x, _ = resample_sig(xs[:, chan], fs, fs_target)
         lx.append(resampled_x)
 
-    new_sample = resample_ann(ann.sample, fs, fs_target)
-
-    resampled_ann = Annotation(
-        record_name=ann.record_name,
-        extension=ann.extension,
-        sample=new_sample,
-        symbol=ann.symbol,
-        subtype=ann.subtype,
-        chan=ann.chan,
-        num=ann.num,
-        aux_note=ann.aux_note,
-        fs=fs_target,
+    resampled_ann = _resample_paired_ann(
+        ann, fs, fs_target, len(xs), len(lx[resamp_ann_chan])
     )
 
     return np.column_stack(lx), resampled_ann
