@@ -90,7 +90,7 @@ def resample_sig(x, fs, fs_target):
     return resampled_x, resampled_t
 
 
-def _resample_paired_ann(ann, fs, fs_target, input_length, output_length):
+def _resample_paired_ann(ann, fs_target, input_length, output_length):
     """Keep annotations paired with the samples returned by resample_sig.
 
     Each annotation moves to the nearest output sample, rounding half up, and is
@@ -154,7 +154,7 @@ def resample_singlechan(x, ann, fs, fs_target):
 
     """
     resampled_x, _ = resample_sig(x, fs, fs_target)
-    resampled_ann = _resample_paired_ann(ann, fs, fs_target, len(x), len(resampled_x))
+    resampled_ann = _resample_paired_ann(ann, fs_target, len(x), len(resampled_x))
     return resampled_x, resampled_ann
 
 
@@ -200,7 +200,7 @@ def resample_multichan(xs, ann, fs, fs_target, resamp_ann_chan=0):
         lx.append(resampled_x)
 
     resampled_ann = _resample_paired_ann(
-        ann, fs, fs_target, len(xs), len(lx[resamp_ann_chan])
+        ann, fs_target, len(xs), len(lx[resamp_ann_chan])
     )
 
     return np.column_stack(lx), resampled_ann
