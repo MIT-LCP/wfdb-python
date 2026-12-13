@@ -42,8 +42,10 @@ def sigavg(
         characters, the argument will be interpreted as PATH/BASE_RECORD.
         Both relative and absolute paths are accepted. If the `pn_dir`
         parameter is set, this parameter should contain just the base
-        record name, and the files fill be searched for remotely.
+        record name, and the files will be searched for remotely.
         Otherwise, the data files will be searched for in the local path.
+    extension : str
+        The annotation file extension, for example, 'atr'.
     pn_dir : str, optional
         Option used to stream data from Physionet. The Physionet
         database directory from which to find the required record files.
@@ -53,23 +55,23 @@ def sigavg(
         Whether to return a Pandas dataframe (True) or just print the output
         (False).
     start_range : float, int, optional
-        Set the measurement window relative to QRS annotations. Negative
+        Set the measurement window relative to the selected annotations. Negative
         values correspond to offsets that precede the annotations. The default
         is -0.05 seconds.
     stop_range : float, int, optional
-        Set the measurement window relative to QRS annotations. Negative
+        Set the measurement window relative to the selected annotations. Negative
         values correspond to offsets that precede the annotations. The default
         is 0.05 seconds.
     ann_type : list[str], str, optional
-        Include annotations of the specified types only (i.e. 'N'). Multiple
-        types are also accepted (i.e. ['V','N']). The default is 'all' which
-        means to include all QRS annotations.
+        The default, 'all', selects all QRS annotations. A symbol or list of
+        symbols replaces this default. For example, 't' selects T-wave peaks
+        and ['N', 't'] selects both normal beats and T-wave peaks.
     start_time : float, int, optional
-        Begin at the specified time in record. The default is 0 which denotes
-        the start of the record.
+        Include annotations at or after this time in seconds (default 0).
+        Time limits are rounded to the nearest sample, with ties rounded up.
     stop_time : float, int, optional
-        Process until the specified time in record. The default is -1 which
-        denotes the end of the record.
+        Exclude annotations at or after this time in seconds. The default
+        of -1 includes annotations through the end of the record.
     verbose : bool, optional
         Whether to print the headers (True) or not (False).
 
@@ -99,15 +101,24 @@ def sigavg(
         )
 
     rec = rdrecord(record_name, pn_dir=pn_dir, physical=False)
-    ann = annotation.rdann(record_name, extension)
+    use_qrs = ann_type == "all"
+    ann = annotation.rdann(
+        record_name,
+        extension,
+        pn_dir=pn_dir,
+        return_label_elements=["label_store" if use_qrs else "symbol"],
+    )
 
-    if stop_time == -1:
-        stop_time = max(ann.sample) / ann.fs
-    samp_start = int(start_time * ann.fs)
-    samp_stop = int(stop_time * ann.fs)
-    filtered_samples = ann.sample[
-        (ann.sample >= samp_start) & (ann.sample <= samp_stop)
-    ]
+    if use_qrs:
+        # is_qrs is indexed by WFDB code, not position in the symbol table.
+        selected = np.isin(ann.label_store, np.flatnonzero(annotation.is_qrs))
+    else:
+        selected = np.isin(ann.symbol, ann_type)
+
+    # Match WFDB sigavg's inclusive -f and exclusive -t sample limits.
+    selected &= ann.sample >= int(start_time * ann.fs + 0.5)
+    if stop_time != -1:
+        selected &= ann.sample < int(stop_time * ann.fs + 0.5)
 
     times = np.arange(
         int(start_range * rec.fs) / rec.fs,
@@ -118,22 +129,8 @@ def sigavg(
 
     n_beats = 0
     initial_sig_avgs = np.zeros((times.shape[0], rec.n_sig))
-    all_symbols = [a.symbol for a in annotation.ann_labels]
 
-    for samp in filtered_samples:
-        samp_i = np.where(ann.sample == samp)[0][0]
-        current_ann = ann.symbol[samp_i]
-        if (ann_type != "all") and (
-            ((type(ann_type) is str) and (current_ann != ann_type))
-            or ((type(ann_type) is list) and (current_ann not in ann_type))
-        ):
-            continue
-        try:
-            if not annotation.is_qrs[all_symbols.index(current_ann)]:
-                continue
-        except ValueError:
-            continue
-
+    for samp in ann.sample[selected]:
         for c, i in enumerate(indices):
             for j in range(rec.n_sig):
                 # A negative NumPy index wraps to the end of the record.
