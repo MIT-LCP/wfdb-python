@@ -91,14 +91,22 @@ def resample_sig(x, fs, fs_target):
 
 
 def _resample_paired_ann(ann, fs, fs_target, input_length, output_length):
-    """Keep annotations paired with the samples returned by resample_sig."""
+    """Keep annotations paired with the samples returned by resample_sig.
+
+    Each annotation moves to the nearest output sample, rounding half up, and is
+    clamped to the final sample when downsampling truncates the last interval.
+    """
     samples = np.asarray(ann.sample)
     if not np.all((samples >= 0) & (samples < input_length)):
         raise ValueError("Annotation indices must lie within the input signal")
 
-    # resample_sig rounds the length down. Events in the remaining fraction
-    # of an output interval share the final sample, retaining their order.
-    new_sample = resample_ann(samples, fs, fs_target)
+    # Map onto the grid resample_sig produced, rounding half up to the nearest
+    # output sample: a truncated position lands one sample before its event
+    # whenever the event falls in the later half of an output interval. Events in
+    # the remaining fraction of an interval share the final sample, retaining
+    # their order. Widen before scaling so integer annotations cannot overflow.
+    scaled = samples.astype(np.float64, copy=False) * output_length / input_length
+    new_sample = np.floor(scaled + 0.5).astype(np.int64)
     np.minimum(new_sample, output_length - 1, out=new_sample)
     return Annotation(
         record_name=ann.record_name,
@@ -116,8 +124,9 @@ def _resample_paired_ann(ann, fs, fs_target, input_length, output_length):
 def resample_singlechan(x, ann, fs, fs_target):
     """Resample a single-channel signal with its annotations.
 
-    Annotations must lie within the input signal. If downsampling truncates
-    the final interval, its annotations are kept on the last output sample.
+    Annotations must lie within the input signal. Each annotation is placed on
+    the nearest output sample, rounding half up. If downsampling truncates the
+    final interval, its annotations are kept on the last output sample.
 
     Parameters
     ----------
@@ -152,8 +161,9 @@ def resample_singlechan(x, ann, fs, fs_target):
 def resample_multichan(xs, ann, fs, fs_target, resamp_ann_chan=0):
     """Resample multiple channels with their annotations.
 
-    Annotations must lie within the input signal. If downsampling truncates
-    the final interval, its annotations are kept on the last output sample.
+    Annotations must lie within the input signal. Each annotation is placed on
+    the nearest output sample, rounding half up. If downsampling truncates the
+    final interval, its annotations are kept on the last output sample.
 
     Parameters
     ----------
