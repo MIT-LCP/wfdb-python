@@ -2521,7 +2521,9 @@ def rdann(
 
     # Get the indices of annotations that hold definition information about
     # the entire annotation file, and other empty annotations to be removed.
-    potential_definition_inds, rm_inds = get_special_inds(sample, label_store, aux_note)
+    potential_definition_inds, rm_inds = get_special_inds(
+        sample, label_store, aux_note, subtype
+    )
 
     # Try to extract information describing the annotation file
     fs, custom_labels = interpret_defintion_annotations(
@@ -3001,7 +3003,7 @@ rx_custom_label = re.compile(
 )
 
 
-def get_special_inds(sample, label_store, aux_note):
+def get_special_inds(sample, label_store, aux_note, subtype):
     """Get the indices of annotations to be removed from the annotation file.
 
     These are annotations that hold definition information about the entire annotation
@@ -3023,6 +3025,8 @@ def get_special_inds(sample, label_store, aux_note):
     aux_note : list
         A list containing the auxiliary information string (or None for
         annotations without notes) for each annotation.
+    subtype : list
+        The subtype of each annotation.
 
     Returns
     -------
@@ -3032,12 +3036,23 @@ def get_special_inds(sample, label_store, aux_note):
         The indices to be removed.
 
     """
-    s0_inds = np.where(sample == np.int64(0))[0]
-    note_inds = np.where(label_store == np.int64(22))[0]
-
-    # sample = 0 with aux_note means there should be an fs or custom label definition.
-    # Either way, they are to be removed.
-    potential_definition_inds = set(s0_inds).intersection(note_inds)
+    # Definition annotations are the comment annotations at time 0, with a
+    # subtype of 0, whose note starts with "#" or a type number. They end at
+    # the first annotation that is not one, so later comments at time 0 are
+    # annotations of the record.
+    potential_definition_inds = set()
+    for i, (ann_sample, ann_label, ann_subtype, note) in enumerate(
+        zip(sample, label_store, subtype, aux_note)
+    ):
+        if not (
+            ann_sample == 0
+            and ann_label == 22
+            and ann_subtype == 0
+            and note
+            and (note[0] == "#" or note[0].isdigit())
+        ):
+            break
+        potential_definition_inds.add(i)
 
     # Other indices which are not actual annotations.
     notann_inds = np.where(label_store == np.int64(0))[0]
