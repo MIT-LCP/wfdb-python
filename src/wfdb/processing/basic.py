@@ -7,8 +7,9 @@ from wfdb.processing._api_aliases import keyword_alias
 
 
 def resample_ann(ann_sample, fs, fs_target):
-    """Compute the new annotation indices.
+    """Round annotation indices to the nearest sample at the target frequency.
 
+    An annotation exactly halfway between two samples maps to the later sample.
     This conversion uses only the sampling frequencies. To keep annotations
     within a resampled signal, use `resample_singlechan` or `resample_multichan`.
 
@@ -29,7 +30,7 @@ def resample_ann(ann_sample, fs, fs_target):
     """
     # Applying a rounded ratio first can shift exact sample boundaries down by one.
     scaled = np.asarray(ann_sample, dtype=np.float64) * fs_target
-    return (scaled / fs).astype(np.int64)
+    return np.floor(scaled / fs + 0.5).astype(np.int64)
 
 
 def resample_sig(x, fs, fs_target):

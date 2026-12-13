@@ -16,8 +16,14 @@ class TestProcessing:
         # At 700 Hz, sample 700 is exactly one second into the recording.
         samples = np.array([0, 699, 700, 701, 1400], dtype=np.int16)
         actual = processing.resample_ann(samples, 700, 360)
-        np.testing.assert_array_equal(actual, [0, 359, 360, 360, 720])
+        np.testing.assert_array_equal(actual, [0, 359, 360, 361, 720])
         assert actual.dtype == np.int64
+
+    def test_resample_ann_rounds_half_up(self):
+        # Sample 18 maps to 12.5, so rounding to even would choose 12.
+        samples = np.array([17, 18, 19])
+        actual = processing.resample_ann(samples, 360, 250)
+        np.testing.assert_array_equal(actual, [12, 13, 13])
 
     @pytest.mark.parametrize(
         "resample, channels",
