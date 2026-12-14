@@ -905,10 +905,14 @@ class TestEdfToWfdb:
         assert record.base_date == datetime.date(year, 3, 4)
         assert record.base_time == datetime.time(8, 5, 3)
 
-    def test_wfdb_to_edf_start_year_2084_uses_two_digits(self, tmp_path):
-        """The last year that fits in the date field is written with two digits."""
+    @pytest.mark.parametrize(
+        "year, year_field",
+        [(1985, b"85"), (1999, b"99"), (2000, b"00"), (2070, b"70"), (2084, b"84")],
+    )
+    def test_wfdb_to_edf_start_year_two_digits(self, tmp_path, year, year_field):
+        """A year from 1985 to 2084 has two digits in the date field and reads back."""
         wrsamp(
-            "last",
+            "inside",
             fs=250,
             units=["mV"],
             sig_name=["ECG"],
@@ -917,13 +921,14 @@ class TestEdfToWfdb:
             adc_gain=[200.0],
             baseline=[0],
             base_time=datetime.time(8, 5, 3),
-            base_date=datetime.date(2084, 12, 31),
+            base_date=datetime.date(year, 12, 31),
             write_dir=str(tmp_path),
         )
-        output = tmp_path / "last.edf"
-        wfdb_to_edf(str(tmp_path / "last"), output_filename=str(output))
+        output = tmp_path / "inside.edf"
+        wfdb_to_edf(str(tmp_path / "inside"), output_filename=str(output))
 
-        assert output.read_bytes()[168:176] == b"31.12.84"
+        assert output.read_bytes()[168:176] == b"31.12." + year_field
+        assert read_edf(str(output)).base_date == datetime.date(year, 12, 31)
 
 
 class TestCsvToWfdb:

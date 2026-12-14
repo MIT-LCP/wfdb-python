@@ -230,12 +230,11 @@ def read_edf(
         # full year in the Startdate of the recording identification.
         start_year = _startdate_year(record_id)
     else:
+        # EDF reads a two-digit year 85 to 99 as 1985 to 1999 and 00 to 84 as
+        # 2000 to 2084.
         start_year = int(start_year)
-        # This should work for a while
-        if start_year < 1970:
-            start_year += 1900
-        if start_year < 1970:
-            start_year += 100
+        if start_year < 100:
+            start_year += 1900 if start_year >= 85 else 2000
 
     # Start time of recording (hh.mm.ss) (8 bytes)
     start_time = struct.unpack("<8s", edf_file.read(8))[0].decode(encoding)
