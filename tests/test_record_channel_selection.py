@@ -78,3 +78,30 @@ def test_variable_layout_selection_projects_layout_header_channels():
     assert layout.file_name == ["~", "~"]
     assert layout.fmt == ["0", "0"]
     assert layout.n_sig == selected.n_sig == 2
+
+
+MULTI_SEGMENT = "sample-data/multi-segment/p000878/p000878-2137-10-26-16-57"
+
+
+@pytest.mark.parametrize(
+    "path, selection",
+    [
+        ("sample-data/100", {"channels": [0, 0]}),
+        ("sample-data/100", {"channels": [1, 0, 1]}),
+        ("sample-data/100", {"channel_names": ["V5", "V5"]}),
+        (MULTI_SEGMENT, {"channels": [0, 0]}),
+        (MULTI_SEGMENT, {"channels": [1, 0, 1]}),
+        (MULTI_SEGMENT, {"channel_names": ["II", "II"]}),
+    ],
+)
+@pytest.mark.parametrize("physical", [True, False])
+def test_legacy_reader_rejects_repeated_channels(path, selection, physical):
+    """Asking rdrecord for one channel twice raises a clear error."""
+    with pytest.raises(ValueError, match="channels must not contain duplicates"):
+        wfdb.rdrecord(path, sampto=100, physical=physical, **selection)
+
+
+def test_rdsamp_rejects_repeated_channels():
+    """rdsamp shares the duplicate check with rdrecord."""
+    with pytest.raises(ValueError, match="channels must not contain duplicates"):
+        wfdb.rdsamp("sample-data/100", sampto=100, channels=[1, 1])

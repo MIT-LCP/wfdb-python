@@ -138,6 +138,8 @@ def _check_read_inputs(length, n_sig, start, stop, channels, physical, resolutio
         raise ValueError(
             "Input channels must all be lower than the total number of channels"
         )
+    if len(set(channels)) != len(channels):
+        raise ValueError("channels must not contain duplicates")
     if resolution not in (64, 32, 16, 8):
         raise ValueError("return_res must be one of the following: 64, 32, 16, 8")
     if physical and resolution == 8:
