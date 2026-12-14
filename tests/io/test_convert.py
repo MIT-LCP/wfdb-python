@@ -877,6 +877,54 @@ class TestEdfToWfdb:
         assert header[176:184] == b"08.05.03"
         assert "requires start date" in capsys.readouterr().out
 
+    @pytest.mark.parametrize("year", [1975, 2085, 2150])
+    def test_wfdb_to_edf_start_year_outside_two_digit_range(self, tmp_path, year):
+        """A year outside 1985 to 2084 is "yy" in the date field and reads back."""
+        wrsamp(
+            "outside",
+            fs=250,
+            units=["mV"],
+            sig_name=["ECG"],
+            d_signal=np.zeros((10, 1), dtype=np.int16),
+            fmt=["16"],
+            adc_gain=[200.0],
+            baseline=[0],
+            base_time=datetime.time(8, 5, 3),
+            base_date=datetime.date(year, 3, 4),
+            write_dir=str(tmp_path),
+        )
+        output = tmp_path / "outside.edf"
+        wfdb_to_edf(
+            str(tmp_path / "outside"), output_filename=str(output), edf_plus=True
+        )
+
+        header = output.read_bytes()[:256]
+        assert header[88:168].rstrip() == f"Startdate 04-MAR-{year}".encode()
+        assert header[168:176] == b"04.03.yy"
+        record = read_edf(str(output))
+        assert record.base_date == datetime.date(year, 3, 4)
+        assert record.base_time == datetime.time(8, 5, 3)
+
+    def test_wfdb_to_edf_start_year_2084_uses_two_digits(self, tmp_path):
+        """The last year that fits in the date field is written with two digits."""
+        wrsamp(
+            "last",
+            fs=250,
+            units=["mV"],
+            sig_name=["ECG"],
+            d_signal=np.zeros((10, 1), dtype=np.int16),
+            fmt=["16"],
+            adc_gain=[200.0],
+            baseline=[0],
+            base_time=datetime.time(8, 5, 3),
+            base_date=datetime.date(2084, 12, 31),
+            write_dir=str(tmp_path),
+        )
+        output = tmp_path / "last.edf"
+        wfdb_to_edf(str(tmp_path / "last"), output_filename=str(output))
+
+        assert output.read_bytes()[168:176] == b"31.12.84"
+
 
 class TestCsvToWfdb:
     """Tests for the io.convert.csv module."""
