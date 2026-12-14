@@ -51,6 +51,37 @@ class TestProcessing:
         assert result.fs == 360
         np.testing.assert_array_equal(ann.sample, [0, 350, 699, 700])
 
+    @pytest.mark.parametrize(
+        "resample, channels",
+        [(processing.resample_singlechan, 1), (processing.resample_multichan, 2)],
+    )
+    def test_resample_paired_rounds_to_nearest_sample(self, resample, channels):
+        # 340 * 360 / 701 is 174.6: the annotation belongs on output sample 175,
+        # where the impulse peak lands, not on 174 where truncating puts it. The
+        # int16 annotation also catches a multiply that overflows before scaling.
+        x = np.zeros(701)
+        x[340] = 1.0
+        if channels == 2:
+            x = np.column_stack((x, np.zeros(701)))
+        ann = wfdb.Annotation("test", "atr", sample=np.array([340], dtype=np.int16))
+        resampled_x, result = resample(x, ann, fs=700, fs_target=360)
+
+        peak = resampled_x[:, 0] if channels == 2 else resampled_x
+        assert np.argmax(peak) == 175
+        np.testing.assert_array_equal(result.sample, [175])
+
+    def test_resample_paired_matches_signal_peak_for_every_sample(self):
+        # Regression for the truncated mapping: an impulse at any input sample
+        # resamples onto the output sample its annotation lands on.
+        for sample in range(701):
+            x = np.zeros(701)
+            x[sample] = 1.0
+            ann = wfdb.Annotation("test", "atr", sample=np.array([sample]))
+            resampled_x, result = processing.resample_singlechan(
+                x, ann, fs=700, fs_target=360
+            )
+            assert result.sample[0] == np.argmax(resampled_x), sample
+
     def test_resample_paired_trailing_samples(self):
         # Several annotations can fall in the same truncated output interval.
         ann = wfdb.Annotation("test", "atr", sample=np.array([0, 19, 20, 21, 22]))
