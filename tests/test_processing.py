@@ -16,8 +16,33 @@ class TestProcessing:
         # At 700 Hz, sample 700 is exactly one second into the recording.
         samples = np.array([0, 699, 700, 701, 1400], dtype=np.int16)
         actual = processing.resample_ann(samples, 700, 360)
-        np.testing.assert_array_equal(actual, [0, 359, 360, 360, 720])
+        np.testing.assert_array_equal(actual, [0, 359, 360, 361, 720])
         assert actual.dtype == np.int64
+
+    def test_resample_ann_rounds_half_up(self):
+        # Sample 18 maps to 12.5, so rounding to even would choose 12.
+        samples = np.array([17, 18, 19])
+        actual = processing.resample_ann(samples, 360, 250)
+        np.testing.assert_array_equal(actual, [12, 13, 13])
+
+    @pytest.mark.parametrize("length, expected", [(3601, 1799), (3602, 1800)])
+    def test_resample_ann_output_length(self, length, expected):
+        # The same midpoint is past the last output sample only in the shorter record.
+        y, _ = processing.resample_sig(np.zeros(length), 500, 250)
+        samples = np.array([1, 3599], dtype=np.int16)
+        np.testing.assert_array_equal(
+            processing.resample_ann(samples, 500, 250), [1, 1800]
+        )
+        actual = processing.resample_ann(samples, 500, 250, output_length=len(y))
+        np.testing.assert_array_equal(actual, [1, expected])
+        assert actual.dtype == np.int64
+
+    @pytest.mark.parametrize(
+        "length, error", [(0, ValueError), (1.5, TypeError), (True, TypeError)]
+    )
+    def test_resample_ann_invalid_output_length(self, length, error):
+        with pytest.raises(error, match="output_length"):
+            processing.resample_ann([0], 500, 250, output_length=length)
 
     @pytest.mark.parametrize(
         "resample, channels",
