@@ -3049,7 +3049,7 @@ def get_special_inds(sample, label_store, aux_note, subtype):
             and ann_label == 22
             and ann_subtype == 0
             and note
-            and (note[0] == "#" or note[0].isdigit())
+            and (note[0] == "#" or note[0] in "0123456789")
         ):
             break
         potential_definition_inds.add(i)

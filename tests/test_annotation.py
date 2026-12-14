@@ -760,3 +760,40 @@ def test_comment_after_definitions_matches_wfdb_c():
     assert len(annotation.sample) == 1151
     assert annotation.sample[0] == 0
     assert annotation.aux_note[0].rstrip("\x00") == "gqrs -H -r 03700181 -o gqrsh"
+
+
+def test_comment_at_start_of_file_is_kept():
+    """A file can start with a comment, with no definitions before it.
+
+    ``sample-data/100.qrs`` (gqrs run without ``-H``) starts with the comment
+    that records the gqrs command line. WFDB C's ``rdann`` drops it, as it
+    treats any comment at the start of a file as a definition; this is one of
+    the specification's listed differences from WFDB C.
+    """
+    annotation = wfdb.read_annotations("sample-data/100.qrs")
+
+    assert len(annotation.sample) == 2274
+    assert annotation.sample[0] == 0
+    assert annotation.symbol[0] == '"'
+    assert annotation.aux_note[0].rstrip("\x00") == "gqrs -r 100"
+
+
+def test_non_ascii_digit_does_not_start_a_definition(tmp_path):
+    """Only ASCII digits start a type number, as in WFDB C's ``isdigit``.
+
+    Without a time resolution, the comment is the first annotation, so it
+    would be read as a definition if ``²`` counted as a digit.
+    """
+    wfdb.wrann(
+        "record",
+        "atr",
+        np.array([0, 100]),
+        symbol=['"', "N"],
+        aux_note=["\u00b2 leads detached", ""],
+        write_dir=str(tmp_path),
+    )
+
+    annotation = wfdb.read_annotations(str(tmp_path / "record.atr"))
+
+    assert annotation.sample.tolist() == [0, 100]
+    assert annotation.aux_note[0] == "\u00b2 leads detached"
