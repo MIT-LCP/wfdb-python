@@ -725,3 +725,75 @@ def test_malformed_custom_label_definition_names_the_line(tmp_path):
         wfdb.read_annotations(path)
     with pytest.raises(ValueError, match="x3 Y"):
         wfdb.rdann(str(tmp_path / "custom"), "atr")
+
+
+@pytest.mark.parametrize("fs", [250, None])
+def test_comment_at_time_zero_is_kept(tmp_path, fs):
+    """A comment at time 0 that is not a definition is an annotation."""
+    wfdb.wrann(
+        "notes",
+        "atr",
+        np.array([0, 0, 100]),
+        symbol=['"', "+", "N"],
+        aux_note=["recording started", "(N", ""],
+        fs=fs,
+        write_dir=str(tmp_path),
+    )
+
+    modern = wfdb.read_annotations(tmp_path / "notes.atr")
+    legacy = wfdb.rdann(str(tmp_path / "notes"), "atr")
+    for annotation in (modern, legacy):
+        assert annotation.sample.tolist() == [0, 0, 100]
+        assert annotation.aux_note[:2] == ["recording started", "(N"]
+        assert annotation.fs == fs
+
+
+def test_comment_after_definitions_matches_wfdb_c():
+    """Definitions end at the first annotation that is not one.
+
+    ``rdann -r sample-data/03700181 -a gqrsh`` prints 1151 annotations, the
+    first being the comment that records the gqrs command line.
+    """
+    annotation = wfdb.read_annotations("sample-data/03700181.gqrsh")
+
+    assert annotation.fs == 500
+    assert len(annotation.sample) == 1151
+    assert annotation.sample[0] == 0
+    assert annotation.aux_note[0].rstrip("\x00") == "gqrs -H -r 03700181 -o gqrsh"
+
+
+def test_comment_at_start_of_file_is_kept():
+    """A file can start with a comment, with no definitions before it.
+
+    ``sample-data/100.qrs`` (gqrs run without ``-H``) starts with the comment
+    that records the gqrs command line. WFDB C's ``rdann`` drops it, as it
+    treats any comment at the start of a file as a definition; this is one of
+    the specification's listed differences from WFDB C.
+    """
+    annotation = wfdb.read_annotations("sample-data/100.qrs")
+
+    assert len(annotation.sample) == 2274
+    assert annotation.sample[0] == 0
+    assert annotation.symbol[0] == '"'
+    assert annotation.aux_note[0].rstrip("\x00") == "gqrs -r 100"
+
+
+def test_non_ascii_digit_does_not_start_a_definition(tmp_path):
+    """Only ASCII digits start a type number, as in WFDB C's ``isdigit``.
+
+    Without a time resolution, the comment is the first annotation, so it
+    would be read as a definition if ``²`` counted as a digit.
+    """
+    wfdb.wrann(
+        "record",
+        "atr",
+        np.array([0, 100]),
+        symbol=['"', "N"],
+        aux_note=["\u00b2 leads detached", ""],
+        write_dir=str(tmp_path),
+    )
+
+    annotation = wfdb.read_annotations(str(tmp_path / "record.atr"))
+
+    assert annotation.sample.tolist() == [0, 100]
+    assert annotation.aux_note[0] == "\u00b2 leads detached"
