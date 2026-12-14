@@ -3,6 +3,8 @@
 The expected outputs in tests/target-output/bxb were made with the bxb and
 sumstats programs of the WFDB Software Package (10.7.0), from the reference
 (.atr) and test (.tst, .qrs, and sample-data/100.qrs) annotation files there.
+The bxbflut annotations pair ventricular flutter waves (FLWAV) every way that
+bxb pairs them, at a sampling frequency of 250.5 Hz.
 If bxb is installed, test_matches_wfdb_bxb also compares many generated cases
 with it.
 """
@@ -44,8 +46,17 @@ def results():
         # A test file that ends before the reference file, compared as with
         # bxb -t 0, which stops at the end of either file
         ((TARGET / "bxb360", "qrs", {"stop": 0}), "bxb360-stop0-report.txt"),
+        # Ventricular flutter waves (FLWAV), which bxb pairs like beats, at a
+        # sampling frequency of 250.5 Hz with a test shutdown
+        ((TARGET / "bxbflut", "tst", {}), "bxbflut-report.txt"),
     ],
-    ids=["100-qrs", "vf-and-shutdowns", "250hz-with-options", "stop-0"],
+    ids=[
+        "100-qrs",
+        "vf-and-shutdowns",
+        "250hz-with-options",
+        "stop-0",
+        "flutter-waves",
+    ],
 )
 def test_report_matches_bxb(case, expected):
     """The report is the same as that of bxb -S."""
@@ -141,7 +152,7 @@ def _random_case(rng, fs):
     sig_len = int(rng.integers(600, 1500) * fs)
     t0 = int(rng.integers(0, sig_len - int(n * 330 * scale)))
     base = t0 + np.cumsum(rng.integers(int(150 * scale), int(500 * scale), n))
-    beats = [1, 1, 1, 2, 5, 5, 6, 8, 4, 13, 12, 10, 34]
+    beats = [1, 1, 1, 2, 5, 5, 6, 8, 4, 13, 12, 10, 34, 31]
     codes = rng.choice(beats, n)
     ref = [(int(t), int(c), 0) for t, c in zip(base, codes)]
     tst = []
@@ -187,7 +198,8 @@ def test_matches_wfdb_bxb(tmp_path, seed):
     rng = np.random.default_rng(seed)
     env = {**os.environ, "WFDB": str(tmp_path)}
     for k in range(50):
-        fs = int(rng.choice([128, 250, 257, 360, 500, 1000]))
+        fs = rng.choice([128, 250, 257, 360, 500, 1000, 128.2, 250.5])
+        fs = int(fs) if fs == int(fs) else float(fs)
         sig_len, ref, tst = _random_case(rng, fs)
         name = f"r{k}"
         (tmp_path / f"{name}.hea").write_text(

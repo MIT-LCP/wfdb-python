@@ -28,13 +28,17 @@ from wfdb.processing._api_aliases import keyword_alias
 __all__ = ["BxbResult", "bxb", "bxb_record", "sumstats"]
 
 # AAMI beat classes of the WFDB annotation codes (label_store values) that
-# are beats. Other codes are not beats.
+# bxb reads as beats (those for which WFDB's isqrs is true). Other codes are
+# not beats.
 _AAMI_CLASSES = {
     "N": (1, 2, 3, 25),  # NORMAL, LBBB, RBBB, BBB
     "S": (4, 7, 8, 9, 11, 34, 35),  # ABERR, NPC, APC, SVPB, NESC, AESC, SVESC
     "V": (5, 10, 41),  # PVC, VESC, RONT
     "F": (6,),  # FUSION
     "Q": (12, 13, 30, 38),  # PACE, UNKNOWN, LEARN, PFUS
+    # FLWAV is a QRS complex to WFDB (isqrs) but has no AAMI class, so bxb
+    # matches it like a beat and counts it in row O or column o
+    "O": (31,),
 }
 _CLASS_OF_CODE = {code: c for c, codes in _AAMI_CLASSES.items() for code in codes}
 _NOISE, _VFON, _VFOFF = 14, 32, 33
@@ -59,6 +63,11 @@ class _Interval:
     end: float
     index: int  # position of the annotation that starts it
     resets: bool = True  # whether it resets the previous beat for RR intervals
+
+
+def _samples(seconds, fs):
+    """Convert seconds to samples as WFDB's strtim does, rounding half up."""
+    return int(seconds * fs + 0.5)
 
 
 def _beats_and_intervals(sample, label_store, subtype, window):
@@ -232,13 +241,18 @@ class BxbResult:
         """The RMS RR interval error in milliseconds, or None if undefined."""
         if not self.rr_errors:
             return None
-        ms = [e / self.fs * 1000 for e in self.rr_errors]
+        # bxb divides by strtim("1"), the samples in a second rounded to a
+        # whole number, which differs from fs when fs is not an integer
+        ms = [e / _samples(1, self.fs) * 1000 for e in self.rr_errors]
         return math.sqrt(sum(x * x for x in ms) / len(ms))
 
     @property
     def shutdown_seconds(self):
         """The total shutdown time in whole seconds, as bxb reports it."""
-        return int((round(self.shutdown) + math.ceil(self.fs / 2)) // self.fs)
+        # bxb starts the tally at strtim(".5") and divides it by strtim("1")
+        return int(
+            (round(self.shutdown) + _samples(0.5, self.fs)) // _samples(1, self.fs)
+        )
 
     def report(self):
         """The standard report, in the format of ``bxb -S``.
@@ -482,9 +496,10 @@ def bxb(
 
     The reference and test beats are matched if they are within `window` of
     each other, and tallied by their ANSI/AAMI EC57 classes (N, S, V, F and
-    Q). Beats in ventricular flutter or fibrillation (between ``[`` and
-    ``]`` annotations) and test shutdowns (marked by NOISE annotations) are
-    handled as by ``bxb``.
+    Q). Flutter waves (``!``) are matched like beats, in row O or column o,
+    as by ``bxb``. Beats in ventricular flutter or fibrillation (between
+    ``[`` and ``]`` annotations) and test shutdowns (marked by NOISE
+    annotations) are handled as by ``bxb``.
 
     Parameters
     ----------
@@ -530,8 +545,8 @@ def bxb(
     fs = fs if fs is not None else reference.fs
     if not fs:
         raise ValueError("The sampling frequency is needed: pass fs")
-    w = int(window * fs + 0.5)
-    start = int(300 * fs + 0.5) if start is None else int(start)
+    w = _samples(window, fs)
+    start = _samples(300, fs) if start is None else int(start)
     files, samples = [], []
     for ann in (reference, test):
         sample = np.asarray(ann.sample)
@@ -625,13 +640,17 @@ def bxb(
             )
         if counted:
             counted_events.append((kind, r, a))
+            # A flutter wave (class O) is paired like a beat, but as in bxb,
+            # only a pair with a beat of another class has a cell to count in
             if kind == "match":
-                counts[r.cls][COLUMNS.index(a.cls.lower())] += 1
+                if not (r.cls == "O" and a.cls == "O"):
+                    counts[r.cls][COLUMNS.index(a.cls.lower())] += 1
             elif kind == "fn":
-                counts[r.cls][
-                    6 if tshut_index.contains(r.time, closed=True) else 5
-                ] += 1
-            else:
+                if r.cls != "O":
+                    counts[r.cls][
+                        6 if tshut_index.contains(r.time, closed=True) else 5
+                    ] += 1
+            elif a.cls != "O":
                 row = "X" if rshut_index.contains(a.time, closed=True) else "O"
                 counts[row]["nsvfq".index(a.cls.lower())] += 1
             if prev_r is not None and prev_a is not None:
