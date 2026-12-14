@@ -793,15 +793,27 @@ class TestEdfToWfdb:
         output = tmp_path / "copy.edf"
         wfdb_to_edf("sample-data/100", sampto=3601, output_filename=str(output))
         digital = rdrecord("sample-data/100", sampto=3601).adc()
+        padding = np.full(3599, -32768)
         first_block = np.concatenate((digital[:3600, 0], digital[:3600, 1]))
-        last_block = digital[3600, :]
+        # Each signal's part of the last block is padded where it ends, as
+        # mit2edf does, so the second signal starts at its usual offset
+        last_block = np.concatenate(
+            (digital[3600:, 0], padding, digital[3600:, 1], padding)
+        )
         raw = np.frombuffer(output.read_bytes()[256 * 3 :], dtype="<i2")
 
-        np.testing.assert_array_equal(
-            raw[: 2 * 3601], np.concatenate((first_block, last_block))
+        np.testing.assert_array_equal(raw, np.concatenate((first_block, last_block)))
+
+    def test_wfdb_to_edf_partial_last_block_round_trip(self, tmp_path):
+        """Every signal reads back after a last block that is not full."""
+        output = tmp_path / "100.edf"
+        wfdb_to_edf("sample-data/100", sampto=3700, output_filename=str(output))
+
+        original = rdrecord("sample-data/100", sampto=3700)
+        converted = read_edf(str(output))
+        np.testing.assert_allclose(
+            converted.p_signal[:3700], original.p_signal, atol=1e-10
         )
-        np.testing.assert_array_equal(raw[2 * 3601 :], -32768)
-        assert raw.size == 2 * 2 * 3600
 
     def test_wfdb_to_edf_rejects_samples_beyond_16_bits(self, tmp_path):
         """Values that EDF cannot store raise an error instead of wrapping."""
