@@ -25,6 +25,25 @@ class TestProcessing:
         actual = processing.resample_ann(samples, 360, 250)
         np.testing.assert_array_equal(actual, [12, 13, 13])
 
+    @pytest.mark.parametrize("length, expected", [(3601, 1799), (3602, 1800)])
+    def test_resample_ann_output_length(self, length, expected):
+        # The same midpoint is past the last output sample only in the shorter record.
+        y, _ = processing.resample_sig(np.zeros(length), 500, 250)
+        samples = np.array([1, 3599], dtype=np.int16)
+        np.testing.assert_array_equal(
+            processing.resample_ann(samples, 500, 250), [1, 1800]
+        )
+        actual = processing.resample_ann(samples, 500, 250, output_length=len(y))
+        np.testing.assert_array_equal(actual, [1, expected])
+        assert actual.dtype == np.int64
+
+    @pytest.mark.parametrize(
+        "length, error", [(0, ValueError), (1.5, TypeError), (True, TypeError)]
+    )
+    def test_resample_ann_invalid_output_length(self, length, error):
+        with pytest.raises(error, match="output_length"):
+            processing.resample_ann([0], 500, 250, output_length=length)
+
     @pytest.mark.parametrize(
         "resample, channels",
         [(processing.resample_singlechan, 1), (processing.resample_multichan, 2)],

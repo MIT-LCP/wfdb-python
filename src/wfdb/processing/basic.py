@@ -6,12 +6,16 @@ from wfdb.io.annotation import Annotation
 from wfdb.processing._api_aliases import keyword_alias
 
 
-def resample_ann(ann_sample, fs, fs_target):
+def resample_ann(ann_sample, fs, fs_target, *, output_length=None):
     """Round annotation indices to the nearest sample at the target frequency.
 
     An annotation exactly halfway between two samples maps to the later sample.
-    This conversion uses only the sampling frequencies. To keep annotations
-    within a resampled signal, use `resample_singlechan` or `resample_multichan`.
+    Rounding by frequency alone can place a trailing annotation past the last
+    sample. Pass ``output_length=len(y)`` for a signal `y` returned by `resample_sig`
+    to cap these indices at the last sample.
+
+    For alignment to the actual output grid instead of the sampling frequency
+    ratio, use `resample_singlechan` or `resample_multichan`.
 
     Parameters
     ----------
@@ -21,6 +25,9 @@ def resample_ann(ann_sample, fs, fs_target):
         The starting sampling frequency.
     fs_target : int
         The desired sampling frequency.
+    output_length : int, optional
+        Number of samples in the resampled signal. Must be positive. If omitted,
+        no upper bound is applied.
 
     Returns
     -------
@@ -30,7 +37,17 @@ def resample_ann(ann_sample, fs, fs_target):
     """
     # Applying a rounded ratio first can shift exact sample boundaries down by one.
     scaled = np.asarray(ann_sample, dtype=np.float64) * fs_target
-    return np.floor(scaled / fs + 0.5).astype(np.int64)
+    new_sample = np.floor(scaled / fs + 0.5).astype(np.int64)
+    if output_length is None:
+        return new_sample
+
+    if isinstance(output_length, bool) or not isinstance(
+        output_length, (int, np.integer)
+    ):
+        raise TypeError("output_length must be an integer")
+    if output_length < 1:
+        raise ValueError("output_length must be positive")
+    return np.minimum(new_sample, int(output_length) - 1)
 
 
 def resample_sig(x, fs, fs_target):
