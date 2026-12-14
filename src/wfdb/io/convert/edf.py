@@ -20,6 +20,31 @@ from wfdb.io.annotation import Annotation, format_ann_from_df, wrann
 from wfdb.io.record import SIG_UNITS, Record, rdrecord
 
 
+def _startdate_year(record_id):
+    """Return the year in the EDF+ Startdate of a recording identification.
+
+    Parameters
+    ----------
+    record_id : str
+        The local recording identification field of the EDF header.
+
+    Returns
+    -------
+    int
+        The four-digit year of the Startdate subfield.
+
+    """
+    fields = record_id.split()
+    if len(fields) >= 2 and fields[0] == "Startdate":
+        year = fields[1].split("-")[-1]
+        if len(year) == 4 and year.isdigit():
+            return int(year)
+    raise ValueError(
+        "The start date has the year 'yy', but the recording identification "
+        "has no EDF+ Startdate with a four-digit year"
+    )
+
+
 @warn_deprecated_pn_dir
 def read_edf(
     record_name,
@@ -197,12 +222,19 @@ def read_edf(
     start_date = struct.unpack("<8s", edf_file.read(8))[0].decode(encoding)
     if verbose:
         print(f"Recording Date: {start_date}")
-    start_day, start_month, start_year = [int(i) for i in start_date.split(".")]
-    # This should work for a while
-    if start_year < 1970:
-        start_year += 1900
-    if start_year < 1970:
-        start_year += 100
+    start_day, start_month, start_year = start_date.split(".")
+    start_day = int(start_day)
+    start_month = int(start_month)
+    if start_year.strip().lower() == "yy":
+        # EDF+ writes "yy" for a year outside 1985 to 2084 and gives the
+        # full year in the Startdate of the recording identification.
+        start_year = _startdate_year(record_id)
+    else:
+        # EDF reads a two-digit year 85 to 99 as 1985 to 1999 and 00 to 84 as
+        # 2000 to 2084.
+        start_year = int(start_year)
+        if start_year < 100:
+            start_year += 1900 if start_year >= 85 else 2000
 
     # Start time of recording (hh.mm.ss) (8 bytes)
     start_time = struct.unpack("<8s", edf_file.read(8))[0].decode(encoding)
@@ -803,22 +835,25 @@ def wfdb_to_edf(
         else:
             units_write.append(s)
 
-    # Configure the output datetime
-    if hasattr("record", "base_datetime"):
-        start_second = int(record.base_datetime.second)
-        start_minute = int(record.base_datetime.minute)
-        start_hour = int(record.base_datetime.hour)
-        start_day = int(record.base_datetime.day)
-        start_month = int(record.base_datetime.month)
-        start_year = int(record.base_datetime.year)
+    # Configure the output datetime. Without a start date, use the start of
+    # the EDF epoch, but keep the start time if the record has one.
+    has_start_date = record.base_date is not None
+    if has_start_date:
+        start_day = record.base_date.day
+        start_month = record.base_date.month
+        start_year = record.base_date.year
     else:
-        # Set date to start of EDF epoch
-        start_second = 0
-        start_minute = 0
-        start_hour = 0
         start_day = 1
         start_month = 1
         start_year = 1985
+    if record.base_time is not None:
+        start_second = record.base_time.second
+        start_minute = record.base_time.minute
+        start_hour = record.base_time.hour
+    else:
+        start_second = 0
+        start_minute = 0
+        start_hour = 0
 
     # Determine the number of bytes in the header
     header_bytes = 256 * (record.n_sig + 1)
@@ -887,11 +922,11 @@ def wfdb_to_edf(
         # including an abbreviated month name in English and a full (4-digit)
         # year, as is done here if this information is available in the input
         # record. EDF+ requires this.
-        if hasattr("record", "base_datetime"):
+        if has_start_date:
             f.write(
                 struct.pack(
                     "<80s",
-                    f"Startdate {start_day}-{month_names[start_month - 1]}-{start_year}".encode(
+                    f"Startdate {start_day:02d}-{month_names[start_month - 1]}-{start_year}".encode(
                         "ascii"
                     ),
                 ).replace(b"\x00", b"\x20")
@@ -900,16 +935,20 @@ def wfdb_to_edf(
             f.write(
                 struct.pack("<80s", b"Startdate not recorded").replace(b"\x00", b"\x20")
             )
-        if edf_plus:
-            print("WARNING: EDF+ requires start date (not specified)")
+            if edf_plus:
+                print("WARNING: EDF+ requires start date (not specified)")
 
-        # Start date of recording (dd.mm.yy) (8 bytes)
+        # Start date of recording (dd.mm.yy) (8 bytes). EDF+ reads a two-digit
+        # year as 1985 to 2084 and asks for the literal "yy" outside that
+        # range, where only the Startdate above gives the year.
+        if 1985 <= start_year <= 2084:
+            year_field = f"{start_year % 100:02d}"
+        else:
+            year_field = "yy"
         f.write(
             struct.pack(
                 "<8s",
-                f"{start_day:02d}.{start_month:02d}.{start_year % 100:02d}".encode(
-                    "ascii"
-                ),
+                f"{start_day:02d}.{start_month:02d}.{year_field}".encode("ascii"),
             ).replace(b"\x00", b"\x20")
         )
 

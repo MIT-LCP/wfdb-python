@@ -1,3 +1,4 @@
+import datetime
 import math
 import os
 import shutil
@@ -834,6 +835,100 @@ class TestEdfToWfdb:
         with pytest.raises(ValueError, match="signal 'ECG' has digital values"):
             wfdb_to_edf(str(tmp_path / "wide"), output_filename=str(output))
         assert not output.exists()
+
+    def test_wfdb_to_edf_writes_start_datetime(self, tmp_path, capsys):
+        """The start date and time of the record go into the EDF header."""
+        output = tmp_path / "03700181.edf"
+        wfdb_to_edf(
+            "sample-data/03700181",
+            sampto=1250,
+            output_filename=str(output),
+            edf_plus=True,
+        )
+
+        header = output.read_bytes()[:256]
+        assert header[88:168].rstrip() == b"Startdate 15-AUG-1994"
+        assert header[168:176] == b"15.08.94"
+        assert header[176:184] == b"17.27.45"
+        assert "requires start date" not in capsys.readouterr().out
+
+    def test_wfdb_to_edf_writes_start_time_without_date(self, tmp_path, capsys):
+        """A start time without a date is kept, with the default date."""
+        wrsamp(
+            "timeonly",
+            fs=250,
+            units=["mV"],
+            sig_name=["ECG"],
+            d_signal=np.zeros((10, 1), dtype=np.int16),
+            fmt=["16"],
+            adc_gain=[200.0],
+            baseline=[0],
+            base_time=datetime.time(8, 5, 3),
+            write_dir=str(tmp_path),
+        )
+        output = tmp_path / "timeonly.edf"
+        wfdb_to_edf(
+            str(tmp_path / "timeonly"), output_filename=str(output), edf_plus=True
+        )
+
+        header = output.read_bytes()[:256]
+        assert header[88:168].rstrip() == b"Startdate not recorded"
+        assert header[168:176] == b"01.01.85"
+        assert header[176:184] == b"08.05.03"
+        assert "requires start date" in capsys.readouterr().out
+
+    @pytest.mark.parametrize("year", [1975, 2085, 2150])
+    def test_wfdb_to_edf_start_year_outside_two_digit_range(self, tmp_path, year):
+        """A year outside 1985 to 2084 is "yy" in the date field and reads back."""
+        wrsamp(
+            "outside",
+            fs=250,
+            units=["mV"],
+            sig_name=["ECG"],
+            d_signal=np.zeros((10, 1), dtype=np.int16),
+            fmt=["16"],
+            adc_gain=[200.0],
+            baseline=[0],
+            base_time=datetime.time(8, 5, 3),
+            base_date=datetime.date(year, 3, 4),
+            write_dir=str(tmp_path),
+        )
+        output = tmp_path / "outside.edf"
+        wfdb_to_edf(
+            str(tmp_path / "outside"), output_filename=str(output), edf_plus=True
+        )
+
+        header = output.read_bytes()[:256]
+        assert header[88:168].rstrip() == f"Startdate 04-MAR-{year}".encode()
+        assert header[168:176] == b"04.03.yy"
+        record = read_edf(str(output))
+        assert record.base_date == datetime.date(year, 3, 4)
+        assert record.base_time == datetime.time(8, 5, 3)
+
+    @pytest.mark.parametrize(
+        "year, year_field",
+        [(1985, b"85"), (1999, b"99"), (2000, b"00"), (2070, b"70"), (2084, b"84")],
+    )
+    def test_wfdb_to_edf_start_year_two_digits(self, tmp_path, year, year_field):
+        """A year from 1985 to 2084 has two digits in the date field and reads back."""
+        wrsamp(
+            "inside",
+            fs=250,
+            units=["mV"],
+            sig_name=["ECG"],
+            d_signal=np.zeros((10, 1), dtype=np.int16),
+            fmt=["16"],
+            adc_gain=[200.0],
+            baseline=[0],
+            base_time=datetime.time(8, 5, 3),
+            base_date=datetime.date(year, 12, 31),
+            write_dir=str(tmp_path),
+        )
+        output = tmp_path / "inside.edf"
+        wfdb_to_edf(str(tmp_path / "inside"), output_filename=str(output))
+
+        assert output.read_bytes()[168:176] == b"31.12." + year_field
+        assert read_edf(str(output)).base_date == datetime.date(year, 12, 31)
 
 
 class TestCsvToWfdb:
