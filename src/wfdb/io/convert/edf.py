@@ -803,22 +803,25 @@ def wfdb_to_edf(
         else:
             units_write.append(s)
 
-    # Configure the output datetime
-    if hasattr("record", "base_datetime"):
-        start_second = int(record.base_datetime.second)
-        start_minute = int(record.base_datetime.minute)
-        start_hour = int(record.base_datetime.hour)
-        start_day = int(record.base_datetime.day)
-        start_month = int(record.base_datetime.month)
-        start_year = int(record.base_datetime.year)
+    # Configure the output datetime. Without a start date, use the start of
+    # the EDF epoch, but keep the start time if the record has one.
+    has_start_date = record.base_date is not None
+    if has_start_date:
+        start_day = record.base_date.day
+        start_month = record.base_date.month
+        start_year = record.base_date.year
     else:
-        # Set date to start of EDF epoch
-        start_second = 0
-        start_minute = 0
-        start_hour = 0
         start_day = 1
         start_month = 1
         start_year = 1985
+    if record.base_time is not None:
+        start_second = record.base_time.second
+        start_minute = record.base_time.minute
+        start_hour = record.base_time.hour
+    else:
+        start_second = 0
+        start_minute = 0
+        start_hour = 0
 
     # Determine the number of bytes in the header
     header_bytes = 256 * (record.n_sig + 1)
@@ -887,11 +890,11 @@ def wfdb_to_edf(
         # including an abbreviated month name in English and a full (4-digit)
         # year, as is done here if this information is available in the input
         # record. EDF+ requires this.
-        if hasattr("record", "base_datetime"):
+        if has_start_date:
             f.write(
                 struct.pack(
                     "<80s",
-                    f"Startdate {start_day}-{month_names[start_month - 1]}-{start_year}".encode(
+                    f"Startdate {start_day:02d}-{month_names[start_month - 1]}-{start_year}".encode(
                         "ascii"
                     ),
                 ).replace(b"\x00", b"\x20")
@@ -900,8 +903,8 @@ def wfdb_to_edf(
             f.write(
                 struct.pack("<80s", b"Startdate not recorded").replace(b"\x00", b"\x20")
             )
-        if edf_plus:
-            print("WARNING: EDF+ requires start date (not specified)")
+            if edf_plus:
+                print("WARNING: EDF+ requires start date (not specified)")
 
         # Start date of recording (dd.mm.yy) (8 bytes)
         f.write(

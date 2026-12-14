@@ -1,3 +1,4 @@
+import datetime
 import math
 import os
 import shutil
@@ -834,6 +835,47 @@ class TestEdfToWfdb:
         with pytest.raises(ValueError, match="signal 'ECG' has digital values"):
             wfdb_to_edf(str(tmp_path / "wide"), output_filename=str(output))
         assert not output.exists()
+
+    def test_wfdb_to_edf_writes_start_datetime(self, tmp_path, capsys):
+        """The start date and time of the record go into the EDF header."""
+        output = tmp_path / "03700181.edf"
+        wfdb_to_edf(
+            "sample-data/03700181",
+            sampto=1250,
+            output_filename=str(output),
+            edf_plus=True,
+        )
+
+        header = output.read_bytes()[:256]
+        assert header[88:168].rstrip() == b"Startdate 15-AUG-1994"
+        assert header[168:176] == b"15.08.94"
+        assert header[176:184] == b"17.27.45"
+        assert "requires start date" not in capsys.readouterr().out
+
+    def test_wfdb_to_edf_writes_start_time_without_date(self, tmp_path, capsys):
+        """A start time without a date is kept, with the default date."""
+        wrsamp(
+            "timeonly",
+            fs=250,
+            units=["mV"],
+            sig_name=["ECG"],
+            d_signal=np.zeros((10, 1), dtype=np.int16),
+            fmt=["16"],
+            adc_gain=[200.0],
+            baseline=[0],
+            base_time=datetime.time(8, 5, 3),
+            write_dir=str(tmp_path),
+        )
+        output = tmp_path / "timeonly.edf"
+        wfdb_to_edf(
+            str(tmp_path / "timeonly"), output_filename=str(output), edf_plus=True
+        )
+
+        header = output.read_bytes()[:256]
+        assert header[88:168].rstrip() == b"Startdate not recorded"
+        assert header[168:176] == b"01.01.85"
+        assert header[176:184] == b"08.05.03"
+        assert "requires start date" in capsys.readouterr().out
 
 
 class TestCsvToWfdb:
