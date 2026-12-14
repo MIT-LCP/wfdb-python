@@ -851,13 +851,15 @@ def wfdb_to_edf(
                 f"values from {np.min(sig)} to {np.max(sig)}, outside -32768 to "
                 "32767"
             )
-    out_data = np.concatenate(
-        [
-            sig[i * count : (i + 1) * count]
-            for i in range(num_blocks)
-            for sig, count in zip(temp_data, samps_per_record)
-        ]
-    ).astype(np.int16)
+    # Each data block holds every signal's samples in turn, so a signal that
+    # ends inside the last block is padded there with invalid samples, as
+    # mit2edf does, rather than at the end of the file.
+    blocks = []
+    for i in range(num_blocks):
+        for sig, count in zip(temp_data, samps_per_record):
+            part = sig[i * count : (i + 1) * count]
+            blocks.append(np.pad(part, (0, count - len(part)), constant_values=-32768))
+    out_data = np.concatenate(blocks).astype(np.int16)
 
     # Start writing the file
     if output_filename == "":
@@ -1027,13 +1029,6 @@ def wfdb_to_edf(
 
         # Write the data blocks
         out_data.tofile(f, format="%d")
-
-        # Add the buffer
-        correct_bytes = num_blocks * sum(samps_per_record)
-        current_bytes = len(out_data)
-        num_to_write = correct_bytes - current_bytes
-        for i in range(num_to_write):
-            f.write(b"\x00\x80")
 
     print(f"Header block size: {(record.n_sig + 1) * 256:d} bytes")
     print(
