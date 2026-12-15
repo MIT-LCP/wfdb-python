@@ -4,6 +4,7 @@ from multiprocessing import Pool, cpu_count
 import numpy as np
 
 from wfdb._optional import import_optional
+from wfdb.io.annotation import is_qrs as _is_qrs
 from wfdb.io.annotation import rdann
 from wfdb.io.download import get_record_list
 from wfdb.io.record import rdsamp
@@ -506,23 +507,28 @@ def benchmark_mitdb(detector, verbose=False, print_results=False):
         Dictionary of Comparator objects run on the records, keyed on
         the record names.
     sensitivity : float
-        Aggregate sensitivity.
+        Mean sensitivity across records.
     positive_predictivity : float
-        Aggregate positive_predictivity.
+        Mean positive predictivity across records.
 
     Notes
     -----
-    TODO:
-    - remove non-qrs detections from reference annotations
-    - allow kwargs
+    Only annotations classified as QRS complexes by WFDB are used as
+    reference beats. These include ventricular flutter waves (``!``).
+    Rhythm changes, noise markers and notes are excluded.
+
+    For ANSI/AAMI EC57 beat-by-beat statistics, use :func:`bxb_record`,
+    which excludes episodes of ventricular flutter or fibrillation marked
+    by ``[`` and ``]``.
 
     Examples
     --------
     >>> from wfdb.processing import benchmark_mitdb, xqrs_detect
 
-    >>> comparators, spec, pp = benchmark_mitdb(xqrs_detect)
+    >>> comparators, sensitivity, ppv = benchmark_mitdb(xqrs_detect)
 
     """
+    # TODO: Allow keyword arguments for the detector.
     record_list = get_record_list("mitdb")
     n_records = len(record_list)
 
@@ -574,12 +580,15 @@ def benchmark_mitdb_record(rec, detector, verbose):
 
     """
     sig, fields = rdsamp(rec, pn_dir="mitdb", channels=[0])
-    ann_ref = rdann(rec, pn_dir="mitdb", extension="atr")
+    ann_ref = rdann(
+        rec, pn_dir="mitdb", extension="atr", return_label_elements=["label_store"]
+    )
+    qrs_mask = np.isin(ann_ref.label_store, np.flatnonzero(_is_qrs))
 
     qrs_inds = detector(sig=sig[:, 0], fs=fields["fs"], verbose=verbose)
 
     comparator = compare_annotations(
-        ref_sample=ann_ref.sample[1:],
+        ref_sample=ann_ref.sample[qrs_mask],
         test_sample=qrs_inds,
         window_width=int(0.1 * fields["fs"]),
     )
