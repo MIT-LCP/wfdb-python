@@ -737,6 +737,41 @@ class TestCompareAnnotations:
 class TestQrs:
     """Testing QRS detectors"""
 
+    @pytest.mark.parametrize(
+        "symbols, beats, counts",
+        [
+            (["+", "N", "+", "V", "~"], [300, 700], (2, 0, 0)),
+            (["N", "f", '"', "~", "+"], [100, 300], (1, 1, 1)),
+            (["+", "~", '"', "+", "~"], [], (0, 2, 0)),
+        ],
+    )
+    def test_benchmark_mitdb_qrs_references(
+        self, tmp_path, monkeypatch, symbols, beats, counts
+    ):
+        """Select beats by type, regardless of where rhythm and noise labels occur."""
+        wfdb.wrann(
+            "example",
+            "atr",
+            np.arange(100, 1000, 200),
+            symbol=symbols,
+            fs=250,
+            write_dir=tmp_path,
+        )
+
+        def read_local(record, extension, pn_dir, **kwargs):
+            return wfdb.rdann(str(tmp_path / record), extension, **kwargs)
+
+        signal = np.zeros((1000, 1))
+        monkeypatch.setattr(processing.evaluate, "rdann", read_local)
+        monkeypatch.setattr(
+            processing.evaluate, "rdsamp", mock.Mock(return_value=(signal, {"fs": 250}))
+        )
+        # Keep detections fixed even when they fall on non-beat annotations.
+        detector = mock.Mock(return_value=np.array([300, 700]))
+        result = processing.evaluate.benchmark_mitdb_record("example", detector, False)
+        np.testing.assert_array_equal(result.ref_sample, beats)
+        assert (result.tp, result.fp, result.fn) == counts
+
     def test_xqrs(self):
         """Run XQRS detector on record 100 and compare to reference annotations"""
         sig, fields = wfdb.rdsamp("sample-data/100", channels=[0])
