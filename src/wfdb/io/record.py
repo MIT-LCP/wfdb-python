@@ -4060,6 +4060,8 @@ def _rdrecord(
             wanted_sig_names=channel_names,
             record_sig_names=reference_record.sig_name,
         )
+        if len(set(channels)) != len(channels):
+            raise ValueError("channel_names must not contain duplicates")
         if missing_channels == "ignore" and not channels:
             raise ValueError("None of the requested channel names are present")
 

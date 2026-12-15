@@ -97,11 +97,12 @@ MULTI_SEGMENT = "sample-data/multi-segment/p000878/p000878-2137-10-26-16-57"
 @pytest.mark.parametrize("physical", [True, False])
 def test_legacy_reader_rejects_repeated_channels(path, selection, physical):
     """Asking rdrecord for one channel twice raises a clear error."""
-    with pytest.raises(ValueError, match="channels must not contain duplicates"):
+    (argument,) = selection
+    with pytest.raises(ValueError, match=f"^{argument} must not contain duplicates"):
         wfdb.rdrecord(path, sampto=100, physical=physical, **selection)
 
 
 def test_rdsamp_rejects_repeated_channels():
     """rdsamp shares the duplicate check with rdrecord."""
-    with pytest.raises(ValueError, match="channels must not contain duplicates"):
+    with pytest.raises(ValueError, match="^channels must not contain duplicates"):
         wfdb.rdsamp("sample-data/100", sampto=100, channels=[1, 1])
