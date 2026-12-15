@@ -514,7 +514,12 @@ def benchmark_mitdb(detector, verbose=False, print_results=False):
     Notes
     -----
     Only annotations classified as QRS complexes by WFDB are used as
-    reference beats. Rhythm changes, noise markers and notes are excluded.
+    reference beats. These include ventricular flutter waves (``!``).
+    Rhythm changes, noise markers and notes are excluded.
+
+    For ANSI/AAMI EC57 beat-by-beat statistics, use the WFDB ``bxb``
+    program, which excludes episodes of ventricular flutter or fibrillation
+    marked by ``[`` and ``]``.
 
     Examples
     --------
