@@ -517,9 +517,9 @@ def benchmark_mitdb(detector, verbose=False, print_results=False):
     reference beats. These include ventricular flutter waves (``!``).
     Rhythm changes, noise markers and notes are excluded.
 
-    For ANSI/AAMI EC57 beat-by-beat statistics, use the WFDB ``bxb``
-    program, which excludes episodes of ventricular flutter or fibrillation
-    marked by ``[`` and ``]``.
+    For ANSI/AAMI EC57 beat-by-beat statistics, use :func:`bxb_record`,
+    which excludes episodes of ventricular flutter or fibrillation marked
+    by ``[`` and ``]``.
 
     Examples
     --------
