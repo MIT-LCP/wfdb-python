@@ -80,6 +80,40 @@ class TestProcessing:
         "resample, channels",
         [(processing.resample_singlechan, 1), (processing.resample_multichan, 2)],
     )
+    @pytest.mark.parametrize("field", ["label_store", "description", "symbol"])
+    def test_resample_paired_labels(self, tmp_path, resample, channels, field):
+        # A reader may request just one label field. Even a familiar symbol
+        # can have a record-specific definition that must survive a write.
+        source = tmp_path / "source.atr"
+        wfdb.Annotation(
+            "source",
+            "atr",
+            sample=np.array([100, 500, 900]),
+            label_store=np.array([1, 5, 1]),
+            custom_labels=[(5, "V", "Study group V")],
+            fs=500,
+        ).write(source)
+        ann = wfdb.read_annotations(source, label_fields=field, summarize_labels=True)
+        x = np.zeros(1000) if channels == 1 else np.zeros((1000, 2))
+
+        _, result = resample(x, ann, fs=500, fs_target=250)
+
+        assert result.get_label_fields() == [field]
+        np.testing.assert_array_equal(getattr(result, field), getattr(ann, field))
+        output = tmp_path / "output.atr"
+        result.write(output)
+        reread = wfdb.read_annotations(
+            output, label_fields=["label_store", "description"]
+        )
+        np.testing.assert_array_equal(reread.sample, [50, 250, 450])
+        np.testing.assert_array_equal(reread.label_store, [1, 5, 1])
+        assert reread.description[1] == "Study group V"
+        assert ann.contained_labels.equals(result.contained_labels)
+
+    @pytest.mark.parametrize(
+        "resample, channels",
+        [(processing.resample_singlechan, 1), (processing.resample_multichan, 2)],
+    )
     def test_resample_paired_rounds_to_nearest_sample(self, resample, channels):
         # 340 * 360 / 701 is 174.6: the annotation belongs on output sample 175,
         # where the impulse peak lands, not on 174 where truncating puts it. The

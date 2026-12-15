@@ -136,6 +136,10 @@ def _resample_paired_ann(ann, fs_target, input_length, output_length):
         num=ann.num,
         aux_note=ann.aux_note,
         fs=fs_target,
+        label_store=ann.label_store,
+        description=ann.description,
+        custom_labels=ann.custom_labels,
+        contained_labels=ann.contained_labels,
     )
 
 
@@ -162,7 +166,8 @@ def resample_singlechan(x, ann, fs, fs_target):
     resampled_x : ndarray
         Array of the resampled signal values.
     resampled_ann : WFDB Annotation
-        Annotation containing resampled annotation locations.
+        Annotation with resampled locations and the original label fields,
+        custom definitions and label summary, if present.
 
     Raises
     ------
@@ -201,7 +206,8 @@ def resample_multichan(xs, ann, fs, fs_target, resamp_ann_chan=0):
     ndarray
         Array of the resampled signal values.
     resampled_ann : WFDB Annotation
-        Annotation containing resampled annotation locations.
+        Annotation with resampled locations and the original label fields,
+        custom definitions and label summary, if present.
 
     Raises
     ------
