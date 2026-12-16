@@ -4971,10 +4971,7 @@ def wfdbtime(record_name, input_times, pn_dir=None):
     for times in input_times:
         if times == "e":
             sample_num = record.sig_len
-            sample_time = float(sample_num / record.fs)
-            seconds = float(sample_time) % 60
-            minutes = int(float(sample_time) // 60)
-            hours = int(float(sample_time) // 60 // 60)
+            hours, minutes, seconds = _split_elapsed_time(sample_num / record.fs)
         else:
             if times.startswith("s"):
                 sample_num = int(times[1:])
@@ -4994,19 +4991,16 @@ def wfdbtime(record_name, input_times, pn_dir=None):
                     raise Exception("No start date or time provided in the record.")
                 total_seconds = elapsed_time.total_seconds()
                 sample_num = "s" + str(int(elapsed_time.total_seconds() * record.fs))
-                hours = int(total_seconds // 60 // 60)
-                minutes = int(total_seconds // 60)
-                out_time = f"{hours:02}:{minutes:02}:{total_seconds:06.3f}"
+                hours, minutes, seconds = _split_elapsed_time(total_seconds)
+                out_time = f"{hours:02}:{minutes:02}:{seconds:06.3f}"
                 out_date = f"[{out_date.strftime('%H:%M:%S.%f %d/%m/%Y')}]"
                 print(f"{sample_num:>12}{out_time:>24}{out_date:>32}")
-                break
+                continue
             else:
                 new_times = times
                 times_split = [t if t != "" else "0" for t in times.split(":")]
             if len(times_split) == 1:
-                seconds = float(new_times) % 60
-                minutes = int(float(new_times) // 60)
-                hours = int(float(new_times) // 60 // 60)
+                hours, minutes, seconds = _split_elapsed_time(float(new_times))
             elif len(times_split) == 2:
                 seconds = float(times_split[1])
                 minutes = int(times_split[0])
@@ -5021,13 +5015,36 @@ def wfdbtime(record_name, input_times, pn_dir=None):
                 raise Exception("Minutes not in correct format")
         out_time = f"{hours:02}:{minutes:02}:{seconds:06.3f}"
         out_date = _get_date_from_time(start_time, hours, minutes, seconds, out_time)
-        if not times.startswith("s"):
+        if not times.startswith("s") and times != "e":
             sample_num = int(
                 sum(x * 60**i for i, x in enumerate([seconds, minutes, hours]))
                 * record.fs
             )
         sample_num = "s" + str(sample_num)
         print(f"{sample_num:>12}{out_time:>24}{out_date:>32}")
+
+
+def _split_elapsed_time(total_seconds):
+    """Split a number of seconds into hours, minutes and seconds.
+
+    Parameters
+    ----------
+    total_seconds : float
+        The elapsed time in seconds.
+
+    Returns
+    -------
+    hours : int
+        The number of whole hours.
+    minutes : int
+        The number of whole minutes after the hours, from 0 to 59.
+    seconds : float
+        The remaining seconds, less than 60.
+
+    """
+    minutes, seconds = divmod(total_seconds, 60)
+    hours, minutes = divmod(int(minutes), 60)
+    return hours, minutes, seconds
 
 
 def _get_date_from_time(start_time, hours, minutes, seconds, out_time):
