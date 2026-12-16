@@ -1,4 +1,4 @@
-"""Integer dynamic-range regressions for signal normalization."""
+"""Dynamic-range regressions for signal normalization."""
 
 import numpy as np
 import pytest
@@ -54,6 +54,21 @@ def test_float_signal_retains_formula():
     coef = (ub - lb) / (hi - lo)
     expected = sig * coef - center * coef + mid
     np.testing.assert_array_equal(processing.normalize_bound(sig, lb, ub), expected)
+
+
+@pytest.mark.parametrize("dtype", [np.float16, np.float32, np.float64])
+@pytest.mark.parametrize("sign", [-1, 1])
+@pytest.mark.parametrize("bounds", [(0, 1), (2, -1)])
+def test_float_signal_with_small_variations(dtype, sign, bounds):
+    # The midpoint between the two extrema is not a representable sample.
+    sig = sign * (1 + np.arange(4, dtype=dtype) * np.finfo(dtype).eps)
+    original = sig.copy()
+    expected = np.linspace(*bounds, 4)
+    if sign < 0:
+        expected = expected[::-1]
+    result = processing.normalize_bound(sig, *bounds)
+    np.testing.assert_allclose(result, expected, atol=np.finfo(dtype).eps)
+    np.testing.assert_array_equal(sig, original)
 
 
 def test_integer_list_input():
