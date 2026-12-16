@@ -816,6 +816,50 @@ class TestEdfToWfdb:
             converted.p_signal[:3700], original.p_signal, atol=1e-10
         )
 
+    @pytest.mark.parametrize(
+        "fs, n_sig, block_frames, duration",
+        [
+            # The block duration is a whole number of seconds
+            (500, 12, 500, b"1"),
+            # Ten seconds or one second would exceed the largest EDF block
+            (5000, 12, 500, b"0.1"),
+            # 51 / 512 s does not fit in the header field, but 480 / 512 s does
+            (512, 64, 480, b"0.9375"),
+            (2048, 256, 96, b"0.046875"),
+            # Ten seconds is not a whole number of frames
+            (0.25, 1, 3, b"12"),
+            # No block duration is exact, so it is rounded to fit
+            (62.4725, 1, 625, b"10.0044"),
+        ],
+    )
+    def test_wfdb_to_edf_block_duration(
+        self, tmp_path, fs, n_sig, block_frames, duration
+    ):
+        """The block duration in the header gives the sampling frequency."""
+        n_frames = block_frames + 1
+        sig = np.arange(n_frames * n_sig, dtype=np.int64).reshape(-1, n_sig) % 1000
+        wrsamp(
+            "rate",
+            fs=fs,
+            units=["mV"] * n_sig,
+            sig_name=[f"s{i}" for i in range(n_sig)],
+            d_signal=sig,
+            fmt=["16"] * n_sig,
+            adc_gain=[200.0] * n_sig,
+            baseline=[0] * n_sig,
+            write_dir=str(tmp_path),
+        )
+        output = tmp_path / "rate.edf"
+        wfdb_to_edf(str(tmp_path / "rate"), output_filename=str(output))
+
+        header = output.read_bytes()[:256]
+        assert int(header[236:244]) == 2
+        assert header[244:252].rstrip() == duration
+        record = read_edf(str(output))
+        assert record.fs == pytest.approx(fs, rel=1e-6)
+        assert record.sig_len == 2 * block_frames
+        np.testing.assert_allclose(record.p_signal[:n_frames], sig / 200, atol=1e-3)
+
     def test_wfdb_to_edf_rejects_samples_beyond_16_bits(self, tmp_path):
         """Values that EDF cannot store raise an error instead of wrapping."""
         sig = np.array([[0], [50000], [-70000], [100]], dtype=np.int32)
