@@ -53,7 +53,23 @@ def test_float_signal_retains_formula():
     center = hi - (hi - lo) / 2
     coef = (ub - lb) / (hi - lo)
     expected = sig * coef - center * coef + mid
-    np.testing.assert_array_equal(processing.normalize_bound(sig, lb, ub), expected)
+    np.testing.assert_allclose(processing.normalize_bound(sig, lb, ub), expected)
+
+
+@pytest.mark.parametrize("dtype", [np.float16, np.float32, np.float64])
+def test_float_signal_spanning_zero_maps_extrema(dtype):
+    sig = np.array([-1, 0, 0.75 * np.finfo(dtype).eps], dtype=dtype)
+    result = processing.normalize_bound(sig)
+    np.testing.assert_array_equal(result[[0, -1]], [0, 1])
+
+
+def test_masked_float_signal_spanning_zero_keeps_mask():
+    sig = np.ma.array(
+        [-3.5, -0.25, 4.5, 64], dtype=np.float32, mask=[False, False, False, True]
+    )
+    result = processing.normalize_bound(sig)
+    np.testing.assert_array_equal(result.mask, sig.mask)
+    np.testing.assert_allclose(result.compressed(), [0, 0.40625, 1])
 
 
 @pytest.mark.parametrize("dtype", [np.float16, np.float32, np.float64])

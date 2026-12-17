@@ -274,9 +274,9 @@ def normalize_bound(sig, lb=0, ub=1):
             min_v % (1 << 64)
         )
         result = shifted.astype(np.float64) * coef + lb
-    elif min_v > 0 or max_v < 0:
-        # With a large common offset even the midpoint can round to an endpoint.
-        # Subtract the offset before scaling, while the differences are exact.
+    elif isinstance(min_v, np.floating) or min_v > 0 or max_v < 0:
+        # Subtract before scaling floating-point signals, regardless of sign.
+        # With a common offset the midpoint can round to a signal endpoint.
         fraction = np.subtract(sig, min_v) / (max_v - min_v)
         result = fraction * (ub - lb) + lb
     else:
