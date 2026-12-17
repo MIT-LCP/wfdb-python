@@ -45,6 +45,31 @@ def _startdate_year(record_id):
     )
 
 
+def _block_duration_field(block_frames, fs):
+    """Return the duration of a data block as text for the EDF header.
+
+    Parameters
+    ----------
+    block_frames : int
+        The number of frames in each data block.
+    fs : float
+        The number of frames per second.
+
+    Returns
+    -------
+    str
+        The duration in seconds, as precise as the 8 characters of the header
+        field allow.
+
+    """
+    duration = block_frames / fs
+    for precision in range(8, 0, -1):
+        field = f"{duration:.{precision}g}"
+        if len(field) <= 8:
+            break
+    return field
+
+
 @warn_deprecated_pn_dir
 def read_edf(
     record_name,
@@ -755,13 +780,10 @@ def wfdb_to_edf(
         frames_per_block /= 10
         bytes_per_block = samples_per_frame * 2 * frames_per_block
 
-    seconds_per_block = int(frames_per_block / frames_per_second)
-
     if (frames_per_block < 1) and (bytes_per_block < edf_max_block / 60):
         # The number of frames/minute
         frames_per_block = frames_per_minute
         bytes_per_block = 2 * samples_per_frame * frames_per_block
-        seconds_per_block = 60
 
     if bytes_per_block > edf_max_block:
         print(
@@ -771,11 +793,26 @@ def wfdb_to_edf(
             "using 'sampfrom' and 'sampto'."
         )
 
+    # A block holds a whole number of frames, and its duration gives the sampling
+    # frequency when the file is read. If the duration does not fit exactly in
+    # the 8 characters of its header field, use the largest block of up to ten
+    # seconds for which it does. If there is none, keep the rounded duration.
+    block_frames = int(frames_per_block)
+    seconds_per_block = _block_duration_field(block_frames, record.fs)
+    if block_frames / float(seconds_per_block) != record.fs:
+        max_frames = min(edf_max_block // (2 * samples_per_frame), int(10 * record.fs))
+        for frames in range(max_frames, 0, -1):
+            field = _block_duration_field(frames, record.fs)
+            if frames / float(field) == record.fs:
+                block_frames = frames
+                seconds_per_block = field
+                break
+    bytes_per_block = 2 * samples_per_frame * block_frames
+
     # Calculate the number of blocks to be written. The calculation rounds
     # up so that we don't lose any frames, even if the number of frames is not
-    # an exact multiple of frames_per_block
+    # an exact multiple of block_frames
     total_frames = record.sig_len
-    block_frames = int(frames_per_block)
     num_blocks = (total_frames + block_frames - 1) // block_frames
 
     digital_min = []
@@ -812,12 +849,6 @@ def wfdb_to_edf(
         record_name_write = record_name_out[:79] + "\0"
     else:
         record_name_write = record_name_out
-
-    # The maximum seconds per block length to write is 8 bytes
-    if len(str(seconds_per_block)) > 8:
-        seconds_per_block_write = seconds_per_block[:7] + "\0"
-    else:
-        seconds_per_block_write = seconds_per_block
 
     # The maximum signal name length to write is 16 bytes
     sig_name_write = len(record.sig_name) * []
@@ -861,7 +892,7 @@ def wfdb_to_edf(
     # Determine the number of samples per data record
     samps_per_record = []
     for spf in record.samps_per_frame:
-        samps_per_record.append(int(frames_per_block) * spf)
+        samps_per_record.append(block_frames * spf)
 
     # Determine the output data
     # NOTE: The output data will be close (+-1) but not equal due to the
@@ -984,7 +1015,7 @@ def wfdb_to_edf(
 
         # Duration of a block, in seconds (8 bytes)
         f.write(
-            struct.pack("<8s", f"{seconds_per_block_write:g}".encode("ascii")).replace(
+            struct.pack("<8s", seconds_per_block.encode("ascii")).replace(
                 b"\x00", b"\x20"
             )
         )
@@ -1071,24 +1102,24 @@ def wfdb_to_edf(
 
     print(f"Header block size: {(record.n_sig + 1) * 256:d} bytes")
     print(
-        f"Data block size: {seconds_per_block:g} seconds ({int(frames_per_block):d} frames or {int(bytes_per_block):d} bytes)"
+        f"Data block size: {seconds_per_block} seconds ({block_frames:d} frames or {bytes_per_block:d} bytes)"
     )
     print(
         "Recording length: {:d} ({:d} data blocks, {:d} frames, {:d} bytes)".format(
             sum(
                 [
                     num_blocks,
-                    num_blocks * int(frames_per_block),
-                    num_blocks * int(bytes_per_block),
+                    num_blocks * block_frames,
+                    num_blocks * bytes_per_block,
                 ]
             ),
             num_blocks,
-            num_blocks * int(frames_per_block),
-            num_blocks * int(bytes_per_block),
+            num_blocks * block_frames,
+            num_blocks * bytes_per_block,
         )
     )
     print(
-        f"Total length of file to be written: {int((record.n_sig + 1) * 256 + num_blocks * bytes_per_block):d} bytes"
+        f"Total length of file to be written: {(record.n_sig + 1) * 256 + num_blocks * bytes_per_block:d} bytes"
     )
 
     if edf_plus:
