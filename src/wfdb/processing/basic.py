@@ -296,11 +296,14 @@ def smooth(sig, window_size):
     Returns
     -------
     ndarray
-        The convolved input signal with the desired box waveform.
+        The convolved input signal with the desired box waveform. The result
+        has the length of ``signal``, also when ``window_size`` exceeds it.
+        Samples outside the signal count as zero, which pulls the values
+        within half a window of either end toward zero.
 
     """
     box = np.ones(window_size) / window_size
-    return np.convolve(sig, box, mode="same")
+    return signal.convolve(sig, box, mode="same", method="direct")
 
 
 def get_filter_gain(b, a, f_gain, fs):
