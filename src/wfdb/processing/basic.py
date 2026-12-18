@@ -1,3 +1,5 @@
+from datetime import date, timedelta
+
 import numpy as np
 import pandas as pd
 from scipy import signal
@@ -234,10 +236,11 @@ def resample_multichan(xs, ann, fs, fs_target, resamp_ann_chan=0):
 def normalize_bound(sig, lb=0, ub=1):
     """Normalize a signal between the lower and upper bound.
 
-    Integer signals are shifted by their minimum before conversion to floating
-    point, so small differences are retained even when the samples have a
-    large offset. The result is always within the bounds. A constant signal
-    is normalized to the middle of the bounds.
+    Integer and floating-point signals are shifted by their minimum before
+    scaling to retain small differences when samples have a large common
+    offset. Integer signals are shifted before conversion to floating point.
+    The result is clipped to the bounds. A constant signal is normalized to
+    the midpoint of the bounds.
 
     Parameters
     ----------
@@ -275,9 +278,10 @@ def normalize_bound(sig, lb=0, ub=1):
         )
         result = shifted.astype(np.float64) * coef + lb
     else:
-        mid_v = max_v - (max_v - min_v) / 2
-        coef = (ub - lb) / (max_v - min_v)
-        result = np.multiply(sig, coef) - (mid_v * coef) + mid
+        if isinstance(min_v, (date, timedelta, np.datetime64)):
+            raise TypeError("normalize_bound requires numeric signal values")
+        fraction = np.subtract(sig, min_v) / (max_v - min_v)
+        result = fraction * (ub - lb) + lb
     # Rounding can put a value just past a bound, so keep it within them
     return np.clip(result, min(lb, ub), max(lb, ub))
 
