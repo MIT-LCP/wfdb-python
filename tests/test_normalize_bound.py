@@ -149,6 +149,37 @@ def test_large_integer_offset_preserves_small_differences(sig):
     np.testing.assert_array_equal(sig, original)
 
 
+@pytest.mark.parametrize("dtype", [np.float16, np.float32, np.float64])
+@pytest.mark.parametrize("bounds", [(0, 1), (7, -1)])
+def test_float_range_exceeds_dtype(dtype, bounds):
+    limit = np.finfo(dtype).max
+    sig = np.array([-limit, 0, limit], dtype=dtype)
+    original = sig.copy()
+    with np.errstate(over="raise", divide="raise", invalid="raise"):
+        result = processing.normalize_bound(sig, *bounds)
+    np.testing.assert_array_equal(result, [bounds[0], sum(bounds) / 2, bounds[1]])
+    assert result.dtype == sig.dtype
+    np.testing.assert_array_equal(sig, original)
+
+
+@pytest.mark.parametrize("byteorder", ["=", "S"])
+def test_float16_range_rounds_to_infinity(byteorder):
+    # The exact range is 65520, halfway between 65504 and 65536.
+    sig = np.array([-48, 65472], dtype=np.dtype(np.float16).newbyteorder(byteorder))
+    with np.errstate(over="raise", invalid="raise"):
+        result = processing.normalize_bound(sig)
+    np.testing.assert_array_equal(result, [0, 1])
+
+
+def test_masked_float_range_exceeds_dtype():
+    limit = np.finfo(np.float64).max
+    sig = np.ma.array([-limit, 0, limit, limit], mask=[False, False, False, True])
+    with np.errstate(over="raise", invalid="raise"):
+        result = processing.normalize_bound(sig, 4, 12)
+    np.testing.assert_array_equal(result.mask, sig.mask)
+    np.testing.assert_array_equal(result.compressed(), [4, 8, 12])
+
+
 def test_large_integer_list_offset():
     sig = [2**53, 2**53 + 1, 2**53 + 2]
     np.testing.assert_array_equal(processing.normalize_bound(sig), [0, 0.5, 1])
