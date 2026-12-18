@@ -797,3 +797,38 @@ def test_non_ascii_digit_does_not_start_a_definition(tmp_path):
 
     assert annotation.sample.tolist() == [0, 100]
     assert annotation.aux_note[0] == "\u00b2 leads detached"
+
+
+def test_type_definition_outside_a_table_is_applied():
+    """A definition at time 0 applies without a table, as in WFDB C."""
+    legacy = wfdb.rdann("sample-data/12726", "wabp")
+    modern = wfdb.read_annotations("sample-data/12726.wabp")
+    for annotation in (legacy, modern):
+        assert annotation.custom_labels.values.tolist() == [[42, "CAL", "Calibration"]]
+        assert annotation.symbol.count("CAL") == 45
+        assert not any(pd.isna(symbol) for symbol in annotation.symbol[:200])
+
+
+def test_invalid_definitions_outside_a_table_are_ignored(tmp_path):
+    """Only valid definitions of types 1 to 49 apply outside a table."""
+    wfdb.wrann(
+        "loose",
+        "atr",
+        np.array([0, 0, 0, 10]),
+        symbol=['"', '"', '"', "N"],
+        aux_note=["60 Z Out of range", "42", "42 X Thing", ""],
+        write_dir=str(tmp_path),
+    )
+    annotation = wfdb.read_annotations(tmp_path / "loose.atr")
+    assert annotation.custom_labels.values.tolist() == [[42, "X", "Thing"]]
+    assert annotation.sample.tolist() == [10]
+    assert annotation.symbol == ["N"]
+
+
+def test_custom_labels_are_a_dataframe_with_only_label_store():
+    """Keeping only label_store does not change the type of custom_labels."""
+    annotation = wfdb.rdann(
+        "sample-data/12726", "wabp", return_label_elements=["label_store"]
+    )
+    assert isinstance(annotation.custom_labels, pd.DataFrame)
+    assert annotation.custom_labels.values.tolist() == [[42, "CAL", "Calibration"]]

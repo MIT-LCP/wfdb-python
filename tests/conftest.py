@@ -1,4 +1,6 @@
 import importlib.util
+import shutil
+from pathlib import Path
 
 import pytest
 import requests
@@ -33,6 +35,22 @@ def is_network_error(exc):
 def temp_path(tmp_path_factory):
     """Temporary directory (as a string) that is shared by all tests in a class."""
     return str(tmp_path_factory.mktemp("wfdb"))
+
+
+@pytest.fixture
+def undefined_wabp(tmp_path):
+    """A copy of 12726.wabp without its definition of type 42.
+
+    The file starts with a comment that defines type 42 as CAL. Without it,
+    its 45 type 42 annotations have a code with no standard label.
+    """
+    data = Path("sample-data/12726.wabp").read_bytes()
+    definition = b"\x00\x58\x12\xfc42 CAL Calibration"
+    assert data.startswith(definition)
+    path = tmp_path / "12726.wabp"
+    path.write_bytes(data[len(definition) :])
+    shutil.copy("sample-data/12726.hea", tmp_path / "12726.hea")
+    return path
 
 
 @pytest.fixture(params=["local", pytest.param("physionet", marks=pytest.mark.network)])
