@@ -32,3 +32,17 @@ def test_trailing_whitespace_and_units_without_slash_are_accepted(tmp_path):
     assert (header.fs, header.n_frames) == (360, 10)
     signal = header.signals[0]
     assert (signal.adc_gain, signal.baseline, signal.units) == (200.0, 1024, "mV")
+
+
+def test_leading_plus_in_numeric_header_fields_is_accepted(tmp_path):
+    text = (
+        "t 1 +360/+10(+2.5) 10\n"
+        "100.dat 16 +200(0)/mV 12 0 0 0 0 ECG\n"
+    )
+    header = wfdb.read_header(_write(tmp_path, text))
+
+    assert header.fs == 360
+    assert header.counter_frequency == 10
+    assert header.base_counter == 2.5
+    assert header.n_frames == 10
+    assert header.signals[0].adc_gain == 200.0

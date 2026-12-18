@@ -25,8 +25,7 @@ def _decode_header_bytes(content: bytes) -> str:
 # BASE_TIME BASE_DATE
 # Numeric fields must match complete numbers. Base time and date are kept as
 # whole tokens so that unsupported formats can still be ignored with warnings.
-_NUMBER = r"(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?"
-_SIGNED_NUMBER = rf"-?{_NUMBER}"
+_NUMBER = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?"
 
 rx_record = re.compile(
     rf"""
@@ -35,8 +34,8 @@ rx_record = re.compile(
     [ \t]+ (?P<n_sig>\d+)
     (?:
         [ \t]+ (?P<fs>{_NUMBER})
-        (?: /? (?P<counter_freq>{_SIGNED_NUMBER})
-            (?: \( (?P<base_counter>{_SIGNED_NUMBER}) \) )?
+        (?: /? (?P<counter_freq>{_NUMBER})
+            (?: \( (?P<base_counter>{_NUMBER}) \) )?
         )?
         (?:
             [ \t]+ (?P<sig_len>\d+)
@@ -62,7 +61,7 @@ rx_signal = re.compile(
            :?(?P<skew>\d*)
            \+?(?P<byte_offset>\d*)
     (?:
-        [ \t]+ (?P<adc_gain>{_SIGNED_NUMBER})
+        [ \t]+ (?P<adc_gain>{_NUMBER})
                (?: \( (?P<baseline>-?\d*) \) )?
                (?P<units>(?: / \S* | (?<=\)) [^\s/]+ ))?
         (?:
