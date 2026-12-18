@@ -1,5 +1,9 @@
 """Dynamic-range regressions for signal normalization."""
 
+from datetime import date, timedelta
+from decimal import Decimal
+from fractions import Fraction
+
 import numpy as np
 import pytest
 
@@ -85,6 +89,42 @@ def test_float_signal_with_small_variations(dtype, sign, bounds):
     result = processing.normalize_bound(sig, *bounds)
     np.testing.assert_allclose(result, expected, atol=np.finfo(dtype).eps)
     np.testing.assert_array_equal(sig, original)
+
+
+@pytest.mark.parametrize("scalar", [Fraction, Decimal])
+@pytest.mark.parametrize("typed_bounds", [False, True])
+@pytest.mark.parametrize(("lb", "ub", "middle"), [(0, 1, (1, 3)), (2, -1, (1, 1))])
+def test_numeric_object_signal_spanning_zero(scalar, typed_bounds, lb, ub, middle):
+    sig = np.array([scalar(-1), scalar(0), scalar(2)], dtype=object)
+    original = sig.copy()
+    bounds = (scalar(lb), scalar(ub)) if typed_bounds else (lb, ub)
+    result = processing.normalize_bound(sig, *bounds)
+    np.testing.assert_array_equal(
+        result, [scalar(lb), scalar(middle[0]) / scalar(middle[1]), scalar(ub)]
+    )
+    assert isinstance(result[1], scalar)
+    np.testing.assert_array_equal(sig, original)
+
+
+def test_boolean_signal_retains_previous_behavior():
+    with pytest.raises(TypeError):
+        processing.normalize_bound(np.array([False, True]))
+    np.testing.assert_array_equal(
+        processing.normalize_bound(np.array([True, True])), [0.5, 0.5]
+    )
+
+
+@pytest.mark.parametrize(
+    "sig",
+    [
+        np.array(["2026-01-01", "2026-01-02"], dtype="datetime64[D]"),
+        np.array([date(2026, 1, 1), date(2026, 1, 2)], dtype=object),
+        np.array([timedelta.min, timedelta.max], dtype=object),
+    ],
+)
+def test_date_and_duration_signals_are_not_normalized(sig):
+    with pytest.raises(TypeError):
+        processing.normalize_bound(sig)
 
 
 def test_integer_list_input():
