@@ -20,20 +20,23 @@ def _decode_header_bytes(content: bytes) -> str:
         return content.decode("latin-1")
 
 
+# Keep omitted fields as empty strings for the header parsers.
+_OPTIONAL_NUMBER = r"(?:[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)?"
+
 # Record line pattern. Format:
 # RECORD_NAME/NUM_SEG NUM_SIG SAMP_FREQ/COUNT_FREQ(BASE_COUNT_VAL) SAMPS_PER_SIG
 # BASE_TIME BASE_DATE
 rx_record = re.compile(
-    r"""
+    rf"""
     [ \t]* (?P<record_name>[-\w]+)
            /?(?P<n_seg>\d*)
     [ \t]+ (?P<n_sig>\d+)
-    [ \t]* (?P<fs>\d*\.?\d*)
-           /*(?P<counter_freq>-?\d*\.?\d*)
-           \(?(?P<base_counter>-?\d*\.?\d*)\)?
+    [ \t]* (?P<fs>{_OPTIONAL_NUMBER})
+           /*(?P<counter_freq>{_OPTIONAL_NUMBER})
+           \(?(?P<base_counter>{_OPTIONAL_NUMBER})\)?
     [ \t]* (?P<sig_len>\d*)
-    [ \t]* (?P<base_time>\d{,2}:?\d{,2}:?\d{,2}\.?\d{,6})
-    [ \t]* (?P<base_date>\d{,2}/?\d{,2}/?\d{,4})
+    [ \t]* (?P<base_time>\d{{,2}}:?\d{{,2}}:?\d{{,2}}\.?\d{{,6}})
+    [ \t]* (?P<base_date>\d{{,2}}/?\d{{,2}}/?\d{{,4}})
     """,
     re.VERBOSE,
 )
@@ -42,13 +45,13 @@ rx_record = re.compile(
 # FILE_NAME FORMATxSAMP_PER_FRAME:SKEW+BYTE_OFFSET ADC_GAIN(BASELINE)/UNITS ADC_RES
 # ADC_ZERO CHECKSUM BLOCK_SIZE DESCRIPTION
 rx_signal = re.compile(
-    r"""
+    rf"""
     [ \t]* (?P<file_name>~?[-\w]*\.?[\w]*)
     [ \t]+ (?P<fmt>\d+)
            x?(?P<samps_per_frame>\d*)
            :?(?P<skew>\d*)
            \+?(?P<byte_offset>\d*)
-    [ \t]* (?P<adc_gain>-?\d*\.?\d*e?[\+-]?\d*)
+    [ \t]* (?P<adc_gain>{_OPTIONAL_NUMBER})
            \(?(?P<baseline>-?\d*)\)?
            /?(?P<units>\S*)
     [ \t]* (?P<adc_res>\d*)

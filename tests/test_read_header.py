@@ -74,6 +74,25 @@ def test_read_header_needs_no_signal_file(tmp_path):
     assert not path.with_suffix(".dat").exists()
 
 
+@pytest.mark.parametrize("exponent", ["e", "E"])
+def test_header_numbers_with_exponents(tmp_path, exponent):
+    """Exponents are valid in frequencies, the base counter and the ADC gain."""
+    path = tmp_path / "t.hea"
+    path.write_text(
+        f"t 1 3.6{exponent}2/1{exponent}+1(-2.5{exponent}-1) 10\n"
+        f"~ 0 2{exponent}2(3)/mV 12 0 0 0 0 x\n"
+    )
+
+    header = wfdb.read_header(path)
+
+    assert header.fs == 360
+    assert header.counter_frequency == 10
+    assert header.base_counter == -0.25
+    assert header.n_frames == 10
+    assert header.signals[0].adc_gain == 200
+    assert header.signals[0].baseline == 3
+
+
 def test_omitted_optional_signal_fields_remain_none(tmp_path):
     """Resolve ADC resolution while retaining other omitted fields."""
     path = Path(tmp_path) / "t.hea"
