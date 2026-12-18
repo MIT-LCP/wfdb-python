@@ -265,7 +265,21 @@ def normalize_bound(sig, lb=0, ub=1):
     if max_v == min_v:
         # A constant signal has no range to scale, so it is put in the middle
         return np.zeros_like(np.asanyarray(sig), dtype=np.float64) + mid
-    if isinstance(min_v, np.integer) and isinstance(max_v, np.integer):
+    dtype = np.asanyarray(sig).dtype
+    if (
+        np.issubdtype(dtype, np.floating)
+        and min_v < 0 < max_v
+        and np.isfinite(min_v)
+        and np.isfinite(max_v)
+        and max_v >= np.finfo(dtype).max + min_v
+    ):
+        # Halve before subtracting so the range fits in the input dtype.
+        # Divide first to avoid rounding a very small scale factor.
+        half_min = min_v * 0.5
+        shifted = np.subtract(np.multiply(sig, 0.5), half_min)
+        fraction = np.divide(shifted, max_v * 0.5 - half_min, dtype=dtype.type)
+        result = np.add(np.multiply(fraction, ub - lb), lb)
+    elif isinstance(min_v, np.integer) and isinstance(max_v, np.integer):
         min_v, max_v = int(min_v), int(max_v)
         coef = (ub - lb) / (max_v - min_v)
         # Unsigned subtraction wraps to the exact nonnegative distance from
