@@ -123,9 +123,9 @@ def test_digit_prefixed_annotator_round_trip(tmp_path):
 
 
 @pytest.mark.parametrize("label_fields", ["symbol", "description", "label_store"])
-def test_unknown_label_code_round_trip(tmp_path, label_fields):
+def test_unknown_label_code_round_trip(tmp_path, label_fields, undefined_wabp):
     """Unknown numeric codes survive a read and write in every label mode."""
-    source = wfdb.read_annotations("sample-data/12726.wabp", label_fields=label_fields)
+    source = wfdb.read_annotations(undefined_wabp, label_fields=label_fields)
     assert np.count_nonzero(source.label_store == 42) == 45
     if label_fields != "label_store":
         assert any(pd.isna(value) for value in getattr(source, label_fields))
@@ -138,9 +138,9 @@ def test_unknown_label_code_round_trip(tmp_path, label_fields):
     assert result.aux_note == source.aux_note
 
 
-def test_legacy_writer_round_trips_unknown_code(tmp_path):
+def test_legacy_writer_round_trips_unknown_code(tmp_path, undefined_wabp):
     """An Annotation read with an unknown code can use its legacy writer."""
-    source = wfdb.rdann("sample-data/12726", "wabp")
+    source = wfdb.rdann(str(undefined_wabp.with_suffix("")), "wabp")
     assert source.label_store is not None
     source.wrann(write_fs=True, write_dir=tmp_path)
     result = wfdb.rdann(
@@ -150,9 +150,11 @@ def test_legacy_writer_round_trips_unknown_code(tmp_path):
 
 
 @pytest.mark.parametrize("writer", ["new", "legacy"])
-def test_known_symbol_edit_survives_other_unknown_codes(tmp_path, writer):
+def test_known_symbol_edit_survives_other_unknown_codes(
+    tmp_path, writer, undefined_wabp
+):
     """An unknown label elsewhere must not discard an edited known symbol."""
-    source = wfdb.rdann("sample-data/12726", "wabp")
+    source = wfdb.rdann(str(undefined_wabp.with_suffix("")), "wabp")
     assert source.symbol[4] == "N"
     source.symbol[4] = "V"
     output = tmp_path / "edit.wabp"
@@ -168,9 +170,9 @@ def test_known_symbol_edit_survives_other_unknown_codes(tmp_path, writer):
     assert np.count_nonzero(result.label_store == 42) == 45
 
 
-def test_known_description_edit_survives_other_unknown_codes(tmp_path):
+def test_known_description_edit_survives_other_unknown_codes(tmp_path, undefined_wabp):
     """A known description edit also takes precedence over its stored code."""
-    source = wfdb.read_annotations("sample-data/12726.wabp", label_fields="description")
+    source = wfdb.read_annotations(undefined_wabp, label_fields="description")
     source.description[4] = "Premature ventricular contraction"
     output = tmp_path / "edit.wabp"
     wfdb.write_annotations(output, source)
@@ -179,9 +181,9 @@ def test_known_description_edit_survives_other_unknown_codes(tmp_path):
     assert np.count_nonzero(result.label_store == 42) == 45
 
 
-def test_replacing_all_unknown_symbols_updates_their_codes(tmp_path):
+def test_replacing_all_unknown_symbols_updates_their_codes(tmp_path, undefined_wabp):
     """Explicitly replacing unknown symbols changes their stored codes."""
-    source = wfdb.read_annotations("sample-data/12726.wabp")
+    source = wfdb.read_annotations(undefined_wabp)
     source.symbol = ["V" if pd.isna(value) else value for value in source.symbol]
     output = tmp_path / "replaced.wabp"
     wfdb.write_annotations(output, source)
@@ -190,9 +192,9 @@ def test_replacing_all_unknown_symbols_updates_their_codes(tmp_path):
     assert np.count_nonzero(result.label_store == 5) >= 45
 
 
-def test_unknown_code_appears_in_label_summary():
+def test_unknown_code_appears_in_label_summary(undefined_wabp):
     """A summary counts codes without a standard label name."""
-    result = wfdb.read_annotations("sample-data/12726.wabp", summarize_labels=True)
+    result = wfdb.read_annotations(undefined_wabp, summarize_labels=True)
     assert result.contained_labels.loc[42, "n_occurrences"] == 45
     assert pd.isna(result.contained_labels.loc[42, "symbol"])
 

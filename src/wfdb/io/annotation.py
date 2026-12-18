@@ -2566,9 +2566,8 @@ def rdann(
         fs=fs,
         custom_labels=custom_labels,
     )
-    if custom_labels is not None and any(
-        description is None for _, _, description in custom_labels
-    ):
+    # Return custom labels as a DataFrame whichever label elements are kept.
+    if custom_labels is not None:
         annotation.standardize_custom_labels()
 
     # Apply the desired index range
@@ -3092,44 +3091,45 @@ def interpret_defintion_annotations(potential_definition_inds, aux_note):
     fs = None
     custom_labels = []
 
-    if len(potential_definition_inds) > 0:
-        i = 0
-        while i < len(potential_definition_inds):
-            if aux_note[i].startswith("## "):
-                if not fs:
-                    search_fs = rx_fs.findall(aux_note[i])
-                    if search_fs:
-                        fs = float(search_fs[0])
-                        if round(fs, 8) == float(int(fs)):
-                            fs = int(fs)
-                        i += 1
-                        continue
-                if aux_note[i] == "## annotation type definitions":
-                    i += 1
-                    while i < len(aux_note) and aux_note[i] != "## end of definitions":
-                        line = aux_note[i]
-                        match = (
-                            rx_custom_label.fullmatch(line.rstrip("\r\n"))
-                            if line
-                            else None
-                        )
-                        if match is None:
-                            raise ValueError(
-                                f"Invalid custom annotation type definition line: {line!r}"
-                            )
-                        custom_labels.append(
-                            (
-                                int(match["label_store"]),
-                                match["symbol"],
-                                match["description"],
-                            )
-                        )
-                        i += 1
-                    if i == len(aux_note):
-                        raise ValueError("Missing '## end of definitions' line")
-                    i += 1
-            else:
+    def parse_label(line):
+        match = rx_custom_label.fullmatch(line.rstrip("\r\n")) if line else None
+        if match is None:
+            return None
+        return (int(match["label_store"]), match["symbol"], match["description"])
+
+    # The definitions are the first annotations of the file. A "T M D" type
+    # definition applies whether or not it is inside a table, as in WFDB C.
+    n_definitions = len(potential_definition_inds)
+    i = 0
+    while i < n_definitions:
+        note = aux_note[i]
+        if note == "## annotation type definitions":
+            i += 1
+            while i < len(aux_note) and aux_note[i] != "## end of definitions":
+                label = parse_label(aux_note[i])
+                if label is None:
+                    raise ValueError(
+                        f"Invalid custom annotation type definition line: "
+                        f"{aux_note[i]!r}"
+                    )
+                custom_labels.append(label)
                 i += 1
+            if i == len(aux_note):
+                raise ValueError("Missing '## end of definitions' line")
+        elif note.startswith("#"):
+            if fs is None:
+                search_fs = rx_fs.findall(note)
+                if search_fs:
+                    fs = float(search_fs[0])
+                    if round(fs, 8) == float(int(fs)):
+                        fs = int(fs)
+        else:
+            # Outside a table, a note that is not a valid definition of a
+            # type from 1 to 49 is ignored, as WFDB C ignores it.
+            label = parse_label(note)
+            if label is not None and 1 <= label[0] <= 49:
+                custom_labels.append(label)
+        i += 1
 
     if not custom_labels:
         custom_labels = None

@@ -75,9 +75,9 @@ def test_empty_merge_can_be_written_and_read(tmp_path):
     assert second.sample.tolist() == [20]
 
 
-def test_merge_unknown_labels_remains_lossless(tmp_path):
+def test_merge_unknown_labels_remains_lossless(tmp_path, undefined_wabp):
     """Unknown labels keep their raw code and missing symbol for writing."""
-    source = wfdb.read_annotations("sample-data/12726.wabp")
+    source = wfdb.read_annotations(undefined_wabp)
     assert any(pd.isna(symbol) for symbol in source.symbol)
 
     merged = wfdb.merge_annotations(source, source, stop=3000)
@@ -93,10 +93,10 @@ def test_merge_unknown_labels_remains_lossless(tmp_path):
     )
 
 
-def test_merge_two_ranges_with_different_label_fields(tmp_path):
+def test_merge_two_ranges_with_different_label_fields(tmp_path, undefined_wabp):
     """An unknown code in one range does not block merging another range."""
-    first = wfdb.read_annotations("sample-data/12726.wabp", stop=2304)
-    second = wfdb.read_annotations("sample-data/12726.wabp", start=2304)
+    first = wfdb.read_annotations(undefined_wabp, stop=2304)
+    second = wfdb.read_annotations(undefined_wabp, start=2304)
     assert first.label_store is None
     assert second.label_store is not None
 
@@ -104,9 +104,7 @@ def test_merge_two_ranges_with_different_label_fields(tmp_path):
     output = tmp_path / "combined.wabp"
     result.write(output)
     reread = wfdb.read_annotations(output, label_fields="label_store")
-    original = wfdb.read_annotations(
-        "sample-data/12726.wabp", label_fields="label_store"
-    )
+    original = wfdb.read_annotations(undefined_wabp, label_fields="label_store")
 
     np.testing.assert_array_equal(result.sample, original.sample)
     np.testing.assert_array_equal(result.label_store, original.label_store)
