@@ -1,0 +1,1 @@
+Header parsing now rejects malformed content after record, signal, and segment fields.
