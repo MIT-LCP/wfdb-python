@@ -1,4 +1,5 @@
 import datetime
+import math
 import re
 import warnings
 from collections.abc import Mapping, Sequence
@@ -1586,9 +1587,22 @@ def _parse_record_line(record_line: str) -> dict:
                 # cast fs to an int if it is close
                 if field == "fs":
                     fs = float(record_fields["fs"])
+                    # As in WFDB C, a sampling frequency that is not greater
+                    # than zero is an error
+                    if not 0 < fs < math.inf:
+                        raise HeaderSyntaxError(
+                            "sampling frequency must be greater than zero: "
+                            f"{record_line!r}"
+                        )
                     if round(fs, 8) == float(int(fs)):
                         fs = int(fs)
                     record_fields["fs"] = fs
+
+    # A counter frequency that is not greater than zero is not given
+    if record_fields["counter_freq"] is not None and not (
+        record_fields["counter_freq"] > 0
+    ):
+        record_fields["counter_freq"] = None
 
     return record_fields
 
