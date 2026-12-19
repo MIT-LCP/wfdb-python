@@ -85,6 +85,22 @@ def test_pause_without_a_beat_is_not_filled():
     )
 
 
+def test_flat_signal_does_not_remove_beats():
+    """Zero amplitude is not evidence that a beat is extra."""
+    beats = [100, 200, 300, 340, 400, 500, 600, 700, 800]
+    np.testing.assert_array_equal(
+        processing.correct_beats(np.zeros(1000), beats, FS), beats
+    )
+
+
+def test_flat_signal_does_not_fill_beats():
+    """Zero amplitude is not evidence of a missed beat."""
+    beats = [100, 200, 300, 500, 600, 700, 800, 900]
+    np.testing.assert_array_equal(
+        processing.correct_beats(np.zeros(1000), beats, FS, fill_missed=True), beats
+    )
+
+
 def test_input_is_sorted_and_not_modified():
     beats = regular_beats()
     signal = make_ecg(beats)

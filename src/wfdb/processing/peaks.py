@@ -465,6 +465,9 @@ def _remove_extra_beats(beats, amplitudes):
             if resolved & {j - 1, j, j + 1}:
                 continue
             first, second = amplitudes[j], amplitudes[j + 1]
+            # Without a deflection at either beat there is nothing to compare
+            if not max(first, second) > 0:
+                continue
             if second * _AMPLITUDE_RATIO <= first:
                 drop = j + 1
                 merged = rr[j] + rr[j + 1] if j + 1 < len(rr) else None
@@ -498,6 +501,8 @@ def _fill_missed_beats(signal, beats, amplitudes, half_width):
         if abs(rr[j] / n_intervals / median_rr[j] - 1) > _MISSED_RR_TOLERANCE:
             continue
         nearby = np.median(amplitudes[max(0, j - 5) : j + 7])
+        if not nearby > 0:
+            continue
         radius = int(_SEARCH_RADIUS * median_rr[j])
         for k in range(1, n_intervals):
             expected = beats[j] + int(round(rr[j] * k / n_intervals))
@@ -508,7 +513,8 @@ def _fill_missed_beats(signal, beats, amplitudes, half_width):
             amplitude = np.ptp(
                 signal[max(0, beat - half_width) : beat + half_width + 1]
             )
-            if amplitude >= _MIN_MISSED_AMPLITUDE * nearby:
+            # Add a beat only where the signal shows a deflection
+            if amplitude > 0 and amplitude >= _MIN_MISSED_AMPLITUDE * nearby:
                 added.append(beat)
     if not added:
         return beats
