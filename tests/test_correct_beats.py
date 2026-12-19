@@ -1,0 +1,160 @@
+"""Tests for removing extra beats and filling missed beats."""
+
+import numpy as np
+import pytest
+
+import wfdb
+from wfdb import processing
+
+FS = 250
+RR = 200
+
+
+def make_ecg(beats, amplitudes=None, n_samples=None, seed=0):
+    """Return a synthetic ECG with a QRS spike and a T wave at each beat."""
+    n_samples = n_samples or int(max(beats)) + RR
+    t = np.arange(n_samples)
+    signal = np.random.default_rng(seed).normal(0, 0.01, n_samples)
+    if amplitudes is None:
+        amplitudes = np.ones(len(beats))
+    for beat, amplitude in zip(beats, amplitudes):
+        signal += amplitude * np.exp(-0.5 * ((t - beat) / (0.01 * FS)) ** 2)
+        signal += 0.25 * np.exp(-0.5 * ((t - beat - 0.3 * FS) / (0.04 * FS)) ** 2)
+    return signal
+
+
+def regular_beats(n=60):
+    return np.arange(1, n + 1) * RR
+
+
+def test_t_wave_detection_is_removed():
+    beats = regular_beats()
+    signal = make_ecg(beats)
+    detected = np.sort(np.append(beats, beats[20] + int(0.3 * FS)))
+    np.testing.assert_array_equal(processing.correct_beats(signal, detected, FS), beats)
+
+
+def test_detection_in_noise_is_removed():
+    beats = regular_beats()
+    signal = make_ecg(beats)
+    detected = np.sort(np.append(beats, beats[30] + 40))
+    np.testing.assert_array_equal(processing.correct_beats(signal, detected, FS), beats)
+
+
+def test_premature_beat_with_compensatory_pause_is_kept():
+    """A premature beat followed by a pause does not merge into one interval."""
+    beats = regular_beats()
+    premature = beats[25] + int(0.4 * RR)
+    true_beats = np.sort(np.append(np.delete(beats, 26), premature))
+    signal = make_ecg(true_beats, amplitudes=np.where(true_beats == premature, 0.3, 1))
+    np.testing.assert_array_equal(
+        processing.correct_beats(signal, true_beats, FS), true_beats
+    )
+
+
+def test_interpolated_beat_with_similar_amplitude_is_kept():
+    """An extra beat between two normal ones is kept if it is nearly as large."""
+    beats = regular_beats()
+    interpolated = beats[25] + int(0.45 * RR)
+    true_beats = np.sort(np.append(beats, interpolated))
+    signal = make_ecg(
+        true_beats, amplitudes=np.where(true_beats == interpolated, 0.8, 1)
+    )
+    np.testing.assert_array_equal(
+        processing.correct_beats(signal, true_beats, FS), true_beats
+    )
+
+
+def test_missed_beat_is_filled_only_when_asked():
+    beats = regular_beats()
+    signal = make_ecg(beats)
+    detected = np.delete(beats, 40)
+    np.testing.assert_array_equal(
+        processing.correct_beats(signal, detected, FS), detected
+    )
+    filled = processing.correct_beats(signal, detected, FS, fill_missed=True)
+    assert len(filled) == len(beats)
+    assert np.max(np.abs(filled - beats)) <= 2
+
+
+def test_pause_without_a_beat_is_not_filled():
+    beats = np.delete(regular_beats(), 40)
+    signal = make_ecg(beats)
+    np.testing.assert_array_equal(
+        processing.correct_beats(signal, beats, FS, fill_missed=True), beats
+    )
+
+
+def test_flat_signal_does_not_remove_beats():
+    """Zero amplitude is not evidence that a beat is extra."""
+    beats = [100, 200, 300, 340, 400, 500, 600, 700, 800]
+    np.testing.assert_array_equal(
+        processing.correct_beats(np.zeros(1000), beats, FS), beats
+    )
+
+
+def test_flat_signal_does_not_fill_beats():
+    """Zero amplitude is not evidence of a missed beat."""
+    beats = [100, 200, 300, 500, 600, 700, 800, 900]
+    np.testing.assert_array_equal(
+        processing.correct_beats(np.zeros(1000), beats, FS, fill_missed=True), beats
+    )
+
+
+def test_input_is_sorted_and_not_modified():
+    beats = regular_beats()
+    signal = make_ecg(beats)
+    detected = np.concatenate([beats[::-1], beats[:3]])
+    original = detected.copy()
+    result = processing.correct_beats(signal, detected, FS)
+    np.testing.assert_array_equal(result, beats)
+    np.testing.assert_array_equal(detected, original)
+    assert result.dtype == np.intp
+
+
+@pytest.mark.parametrize("n_beats", [0, 1, 3])
+def test_few_beats_are_returned_unchanged(n_beats):
+    beats = regular_beats()[:n_beats]
+    signal = make_ecg(regular_beats())
+    np.testing.assert_array_equal(
+        processing.correct_beats(signal, beats, FS, fill_missed=True), beats
+    )
+
+
+def test_whole_float_indices_and_lists_are_accepted():
+    beats = regular_beats()
+    signal = make_ecg(beats)
+    result = processing.correct_beats(list(signal), list(beats.astype(float)), FS)
+    np.testing.assert_array_equal(result, beats)
+
+
+@pytest.mark.parametrize(
+    ("signal", "beats", "fs", "error"),
+    [
+        (np.zeros((10, 2)), [1], FS, ValueError),
+        (np.zeros(10), [[1]], FS, ValueError),
+        (np.zeros(10), [10], FS, ValueError),
+        (np.zeros(10), [-1], FS, ValueError),
+        (np.zeros(10), [1.5], FS, TypeError),
+        (np.zeros(10), [1], 0, ValueError),
+        (np.zeros(10), [1], np.inf, ValueError),
+    ],
+)
+def test_invalid_input(signal, beats, fs, error):
+    with pytest.raises(error):
+        processing.correct_beats(signal, beats, fs)
+
+
+def test_record_100_keeps_its_beats():
+    """On a record with few detection errors, no reference beat is lost."""
+    signal, fields = wfdb.rdsamp("sample-data/100", channels=[0], sampto=108000)
+    reference = wfdb.rdann("sample-data/100", "atr", sampto=108000)
+    beats = processing.xqrs_detect(signal[:, 0], fields["fs"], verbose=False)
+    corrected = processing.correct_beats(
+        signal[:, 0], beats, fields["fs"], fill_missed=True
+    )
+    qrs = reference.sample[np.isin(reference.symbol, ["N", "A", "V"])]
+    before = processing.compare_annotations(qrs, beats, int(0.1 * fields["fs"]))
+    after = processing.compare_annotations(qrs, corrected, int(0.1 * fields["fs"]))
+    assert after.tp >= before.tp
+    assert after.fp <= before.fp

@@ -690,6 +690,25 @@ class TestComputeHr:
         expected[7:] = 60 / 4
         np.testing.assert_allclose(hr, expected)
 
+    @pytest.mark.parametrize("dtype", [np.int8, np.uint8, np.int16, np.uint16])
+    def test_last_beat_at_dtype_limit(self, dtype):
+        """The sample after the last beat must not wrap to the start."""
+        last = np.iinfo(dtype).max
+        beats = np.array([last - 75, last - 25, last], dtype=dtype)
+        hr = processing.compute_hr(n_samples=last + 3, qrs_indices=beats, fs=50)
+
+        expected = np.full(last + 3, np.nan)
+        expected[last - 24 : last + 1] = 60
+        expected[last + 1 :] = 120
+        np.testing.assert_allclose(hr, expected)
+
+    def test_rate_precision_with_float16_fs(self):
+        """Converting slice bounds must not reduce the precision of the RR interval."""
+        beats = np.array([0, 200], dtype=np.int32)
+        hr = processing.compute_hr(n_samples=202, qrs_indices=beats, fs=np.float16(256))
+
+        np.testing.assert_allclose(hr[201], 60 * 256 / 200)
+
     def test_last_beat_past_end(self):
         """A last beat beyond the signal doesn't raise an IndexError."""
         hr = processing.compute_hr(sig_len=8, qrs_inds=[0, 2, 6, 12], fs=60)

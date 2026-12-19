@@ -1,3 +1,4 @@
+import operator
 import posixpath
 
 import numpy as np
@@ -61,10 +62,12 @@ def compute_hr(sig_len, qrs_inds, fs):
     for i in range(0, len(qrs_inds) - 1):
         a = qrs_inds[i]
         b = qrs_inds[i + 1]
-        end = qrs_inds[i + 2] + 1 if i + 2 < len(qrs_inds) else sig_len
+        # Add one in Python so slice bounds cannot wrap at the NumPy dtype limit.
+        start = operator.index(b) + 1
+        end = operator.index(qrs_inds[i + 2]) + 1 if i + 2 < len(qrs_inds) else sig_len
         rr = (b - a) * (1.0 / fs) * 1000
         hr = 60000.0 / rr
-        heart_rate[b + 1 : end] = hr
+        heart_rate[start:end] = hr
 
     return heart_rate
 

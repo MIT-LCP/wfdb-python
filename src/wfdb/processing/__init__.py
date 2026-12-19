@@ -14,7 +14,12 @@ from wfdb.processing.evaluate import (
 )
 from wfdb.processing.filter import sigavg
 from wfdb.processing.hr import ann2rr, calc_mean_hr, calc_rr, compute_hr, rr2ann
-from wfdb.processing.peaks import correct_peaks, find_local_peaks, find_peaks
+from wfdb.processing.peaks import (
+    correct_beats,
+    correct_peaks,
+    find_local_peaks,
+    find_peaks,
+)
 from wfdb.processing.qrs import XQRS, gqrs_detect, xqrs_detect
 
 

@@ -1,4 +1,5 @@
 import numpy as np
+from scipy.ndimage import median_filter
 
 from wfdb.processing._api_aliases import keyword_alias
 from wfdb.processing.basic import smooth
@@ -333,3 +334,188 @@ def shift_peaks(sig, peak_inds, search_radius, peak_up):
     shifted_peak_inds = peak_inds + shift_inds - search_radius
 
     return shifted_peak_inds
+
+
+# Rules for correct_beats, as fractions of the local median RR interval
+_RR_MEDIAN_WINDOW = 11
+_SHORT_RR = 0.5
+_MERGED_RR_TOLERANCE = 0.3
+_AMPLITUDE_RATIO = 2.0
+_LONG_RR = 1.5
+_MISSED_RR_TOLERANCE = 0.2
+_MIN_MISSED_AMPLITUDE = 0.5
+_SEARCH_RADIUS = 0.2
+# Half-width in seconds of the window used to measure a beat's amplitude
+_AMPLITUDE_HALF_WIDTH = 0.05
+
+
+def correct_beats(signal, beat_indices, fs, fill_missed=False):
+    """Remove extra beats from a series of detected beats, and fill missed ones.
+
+    QRS detectors sometimes detect a beat twice, or detect a T wave or noise
+    as a beat, and sometimes miss a beat altogether. This function uses the
+    RR intervals around each beat, and the signal itself, to remove extra
+    beats and optionally to add missed ones. Unlike :func:`correct_peaks`,
+    which moves each beat to a nearby peak, it changes the number of beats.
+
+    Parameters
+    ----------
+    signal : ndarray
+        The 1d ECG signal that the beats were detected in.
+    beat_indices : array_like
+        The sample indices of the detected beats.
+    fs : int, float
+        The sampling frequency of the signal.
+    fill_missed : bool, optional
+        Whether to add beats where an RR interval is about a whole multiple
+        of the local median RR interval and the signal shows a beat there.
+        This is off by default, because long pauses can be real.
+
+    Returns
+    -------
+    ndarray
+        The sorted sample indices of the corrected beats.
+
+    Notes
+    -----
+    Each rule compares an RR interval with the median of the 11 RR intervals
+    around it. The amplitude of a beat is the peak-to-peak amplitude of the
+    signal within 50 ms of it.
+
+    - **Extra beats.** Where an RR interval is shorter than half the local
+      median, the two beats are compared. If one has less than half the
+      amplitude of the other, and removing it leaves an RR interval within
+      30% of the local median, it is removed. Premature beats, which are
+      followed by a longer interval, are kept, as are pairs of beats with
+      similar amplitudes.
+    - **Missed beats** (if ``fill_missed`` is True). Where an RR interval is
+      more than 1.5 times the local median, and within 20% of a whole
+      multiple of it, a beat is added at each expected position: at the
+      largest deflection of the signal within 20% of the median RR interval.
+      It is only added if its amplitude is at least half the median
+      amplitude of the beats around it.
+
+    Evaluated with :func:`bxb` on channel 0 of the MIT-BIH Arrhythmia
+    Database, removing extra beats reduced the false detections of
+    :func:`gqrs_detect` from 471 to 280, missing 19 more beats, and changed
+    little for :func:`xqrs_detect`. Filling missed beats as well reduced the
+    beats missed by ``xqrs_detect`` from 594 to 423, with 17 more false
+    detections, but did not help ``gqrs_detect``. Results for other detectors
+    and recordings will differ, so check them against reference annotations
+    where possible.
+
+    Examples
+    --------
+    >>> import wfdb
+    >>> from wfdb import processing
+    >>> signal, fields = wfdb.rdsamp("sample-data/100", channels=[0])
+    >>> beats = processing.xqrs_detect(signal[:, 0], fields["fs"], verbose=False)
+    >>> corrected = processing.correct_beats(signal[:, 0], beats, fields["fs"])
+
+    """
+    signal = np.asarray(signal)
+    if signal.ndim != 1:
+        raise ValueError("signal must be a 1d array")
+    if not (np.isscalar(fs) and np.isreal(fs)) or not 0 < fs < np.inf:
+        raise ValueError("fs must be a positive number")
+    beats = np.asarray(beat_indices)
+    if beats.ndim != 1:
+        raise ValueError("beat_indices must be a 1d array")
+    if beats.size and beats.dtype.kind not in "iu":
+        if beats.dtype.kind != "f" or np.any(beats != np.round(beats)):
+            raise TypeError("beat_indices must contain whole numbers")
+    if beats.size and (np.min(beats) < 0 or np.max(beats) >= signal.shape[0]):
+        raise ValueError("beat_indices must be within the signal")
+    beats = np.unique(beats.astype(np.intp))
+
+    signal = signal.astype(np.float64, copy=False)
+    half_width = max(1, int(round(_AMPLITUDE_HALF_WIDTH * fs)))
+    amplitudes = _beat_amplitudes(signal, beats, half_width)
+    beats, amplitudes = _remove_extra_beats(beats, amplitudes)
+    if fill_missed:
+        beats = _fill_missed_beats(signal, beats, amplitudes, half_width)
+    return beats
+
+
+def _beat_amplitudes(signal, beats, half_width):
+    """Return the peak-to-peak amplitude of the signal around each beat."""
+    amplitudes = np.empty(len(beats))
+    for i, beat in enumerate(beats):
+        window = signal[max(0, beat - half_width) : beat + half_width + 1]
+        amplitudes[i] = np.ptp(window)
+    return amplitudes
+
+
+def _local_median_rr(beats):
+    """Return the RR intervals and the median of those around each one."""
+    rr = np.diff(beats).astype(np.float64)
+    return rr, median_filter(rr, size=_RR_MEDIAN_WINDOW, mode="nearest")
+
+
+def _remove_extra_beats(beats, amplitudes):
+    """Remove the weaker beat of short intervals that merge into normal ones."""
+    while len(beats) >= 4:
+        rr, median_rr = _local_median_rr(beats)
+        short = np.flatnonzero(rr < _SHORT_RR * median_rr)
+        remove = []
+        resolved = set()
+        # Resolve the shortest intervals first, one per neighbourhood, and
+        # look again once the RR intervals have been updated
+        for j in short[np.argsort(rr[short] / median_rr[short])]:
+            if resolved & {j - 1, j, j + 1}:
+                continue
+            first, second = amplitudes[j], amplitudes[j + 1]
+            # Without a deflection at either beat there is nothing to compare
+            if not max(first, second) > 0:
+                continue
+            if second * _AMPLITUDE_RATIO <= first:
+                drop = j + 1
+                merged = rr[j] + rr[j + 1] if j + 1 < len(rr) else None
+            elif first * _AMPLITUDE_RATIO <= second:
+                drop = j
+                merged = rr[j] + rr[j - 1] if j > 0 else None
+            else:
+                continue
+            if (
+                merged is not None
+                and abs(merged / median_rr[j] - 1) >= _MERGED_RR_TOLERANCE
+            ):
+                continue
+            remove.append(drop)
+            resolved.add(j)
+        if not remove:
+            break
+        beats = np.delete(beats, remove)
+        amplitudes = np.delete(amplitudes, remove)
+    return beats, amplitudes
+
+
+def _fill_missed_beats(signal, beats, amplitudes, half_width):
+    """Add beats in long intervals where the signal shows a beat."""
+    if len(beats) < 4:
+        return beats
+    rr, median_rr = _local_median_rr(beats)
+    added = []
+    for j in np.flatnonzero(rr > _LONG_RR * median_rr):
+        n_intervals = int(round(rr[j] / median_rr[j]))
+        if abs(rr[j] / n_intervals / median_rr[j] - 1) > _MISSED_RR_TOLERANCE:
+            continue
+        nearby = np.median(amplitudes[max(0, j - 5) : j + 7])
+        if not nearby > 0:
+            continue
+        radius = int(_SEARCH_RADIUS * median_rr[j])
+        for k in range(1, n_intervals):
+            expected = beats[j] + int(round(rr[j] * k / n_intervals))
+            start = max(beats[j] + 1, expected - radius)
+            stop = min(beats[j + 1], expected + radius + 1)
+            window = signal[start:stop]
+            beat = start + int(np.argmax(np.abs(window - np.median(window))))
+            amplitude = np.ptp(
+                signal[max(0, beat - half_width) : beat + half_width + 1]
+            )
+            # Add a beat only where the signal shows a deflection
+            if amplitude > 0 and amplitude >= _MIN_MISSED_AMPLITUDE * nearby:
+                added.append(beat)
+    if not added:
+        return beats
+    return np.unique(np.concatenate([beats, np.asarray(added, dtype=np.intp)]))

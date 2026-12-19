@@ -65,6 +65,8 @@ Peaks
 
 .. autofunction:: correct_peaks
 
+.. autofunction:: correct_beats
+
 Filters
 -------
 
