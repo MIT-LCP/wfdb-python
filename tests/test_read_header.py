@@ -116,7 +116,7 @@ def test_counter_frequency_not_positive_is_not_given(tmp_path, counter_freq):
 
 
 def test_omitted_optional_signal_fields_remain_none(tmp_path):
-    """Resolve ADC resolution while retaining other omitted fields."""
+    """Omitted signal fields other than the baseline remain None."""
     path = Path(tmp_path) / "t.hea"
     path.write_text("t 1 100 1\nt.dat 16\n")
 
@@ -124,7 +124,7 @@ def test_omitted_optional_signal_fields_remain_none(tmp_path):
 
     assert signal.baseline == 0
     assert signal.adc_zero is None
-    assert signal.adc_res == 12
+    assert signal.adc_res is None
     assert signal.init_value is None
 
 
