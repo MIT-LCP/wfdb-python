@@ -20,23 +20,31 @@ def _decode_header_bytes(content: bytes) -> str:
         return content.decode("latin-1")
 
 
-# Keep omitted fields as empty strings for the header parsers.
-_OPTIONAL_NUMBER = r"(?:[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)?"
-
 # Record line pattern. Format:
 # RECORD_NAME/NUM_SEG NUM_SIG SAMP_FREQ/COUNT_FREQ(BASE_COUNT_VAL) SAMPS_PER_SIG
 # BASE_TIME BASE_DATE
+# Numeric fields must match complete numbers. Base time and date are kept as
+# whole tokens so that unsupported formats can still be ignored with warnings.
+_NUMBER = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?"
+
 rx_record = re.compile(
     rf"""
     [ \t]* (?P<record_name>[-\w]+)
            /?(?P<n_seg>\d*)
     [ \t]+ (?P<n_sig>\d+)
-    [ \t]* (?P<fs>{_OPTIONAL_NUMBER})
-           /*(?P<counter_freq>{_OPTIONAL_NUMBER})
-           \(?(?P<base_counter>{_OPTIONAL_NUMBER})\)?
-    [ \t]* (?P<sig_len>\d*)
-    [ \t]* (?P<base_time>\d{{,2}}:?\d{{,2}}:?\d{{,2}}\.?\d{{,6}})
-    [ \t]* (?P<base_date>\d{{,2}}/?\d{{,2}}/?\d{{,4}})
+    (?:
+        [ \t]+ (?P<fs>{_NUMBER})
+        (?: /? (?P<counter_freq>{_NUMBER})
+            (?: \( (?P<base_counter>{_NUMBER}) \) )?
+        )?
+        (?:
+            [ \t]+ (?P<sig_len>\d+)
+            (?: [ \t]+ (?P<base_time>\S+)
+                (?: [ \t]+ (?P<base_date>\S+) )?
+            )?
+        )?
+    )?
+    [ \t]*
     """,
     re.VERBOSE,
 )
@@ -44,6 +52,7 @@ rx_record = re.compile(
 # Signal line pattern. Format:
 # FILE_NAME FORMATxSAMP_PER_FRAME:SKEW+BYTE_OFFSET ADC_GAIN(BASELINE)/UNITS ADC_RES
 # ADC_ZERO CHECKSUM BLOCK_SIZE DESCRIPTION
+# Units without a slash are accepted immediately after a baseline.
 rx_signal = re.compile(
     rf"""
     [ \t]* (?P<file_name>~?[-\w]*\.?[\w]*)
@@ -51,15 +60,20 @@ rx_signal = re.compile(
            x?(?P<samps_per_frame>\d*)
            :?(?P<skew>\d*)
            \+?(?P<byte_offset>\d*)
-    [ \t]* (?P<adc_gain>{_OPTIONAL_NUMBER})
-           \(?(?P<baseline>-?\d*)\)?
-           /?(?P<units>\S*)
-    [ \t]* (?P<adc_res>\d*)
-    [ \t]* (?P<adc_zero>-?\d*)
-    [ \t]* (?P<init_value>-?\d*)
-    [ \t]* (?P<checksum>-?\d*)
-    [ \t]* (?P<block_size>\d*)
-    [ \t]* (?P<sig_name>[\S]?[^\t\n\r\f\v]*)
+    (?:
+        [ \t]+ (?P<adc_gain>{_NUMBER})
+               (?: \( (?P<baseline>-?\d*) \) )?
+               (?P<units>(?: / \S* | (?<=\)) [^\s/]+ ))?
+        (?:
+            [ \t]+ (?P<adc_res>\d*)
+            [ \t]* (?P<adc_zero>-?\d*)
+            [ \t]* (?P<init_value>-?\d*)
+            [ \t]* (?P<checksum>-?\d*)
+            [ \t]* (?P<block_size>-?\d*)
+            [ \t]* (?P<sig_name>[\S]?[^\t\n\r\f\v]*)
+        )?
+    )?
+    [ \t]*
     """,
     re.VERBOSE,
 )
@@ -69,6 +83,7 @@ rx_segment = re.compile(
     r"""
     [ \t]* (?P<seg_name>[-\w]*~?)
     [ \t]+ (?P<seg_len>\d+)
+    [ \t]*
     """,
     re.VERBOSE,
 )

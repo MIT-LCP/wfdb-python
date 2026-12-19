@@ -1546,9 +1546,9 @@ def _parse_record_line(record_line: str) -> dict:
     record_fields: dict[str, Any] = {}
 
     # Read string fields from record line
-    match = rx_record.match(record_line)
+    match = rx_record.fullmatch(record_line)
     if match is None:
-        raise HeaderSyntaxError("invalid syntax in record line")
+        raise HeaderSyntaxError(f"invalid syntax in record line: {record_line!r}")
     (
         record_fields["record_name"],
         record_fields["n_seg"],
@@ -1559,7 +1559,7 @@ def _parse_record_line(record_line: str) -> dict:
         record_fields["sig_len"],
         record_fields["base_time"],
         record_fields["base_date"],
-    ) = match.groups()
+    ) = match.groups(default="")
     # The base time and date are the fifth and sixth fields. Read them whole,
     # rather than the part that the pattern matches, so that a value in
     # another form (such as "05-Feb-2020") is ignored rather than misread.
@@ -1632,9 +1632,11 @@ def _parse_signal_lines(signal_lines):
 
     # Read string fields from signal line
     for ch in range(n_sig):
-        match = rx_signal.match(signal_lines[ch])
+        match = rx_signal.fullmatch(signal_lines[ch])
         if match is None:
-            raise HeaderSyntaxError("invalid syntax in signal line")
+            raise HeaderSyntaxError(
+                f"invalid syntax in signal line: {signal_lines[ch]!r}"
+            )
         (
             signal_fields["file_name"][ch],
             signal_fields["fmt"][ch],
@@ -1650,7 +1652,10 @@ def _parse_signal_lines(signal_lines):
             signal_fields["checksum"][ch],
             signal_fields["block_size"][ch],
             signal_fields["sig_name"][ch],
-        ) = match.groups()
+        ) = match.groups(default="")
+        if signal_fields["units"][ch].startswith("/"):
+            signal_fields["units"][ch] = signal_fields["units"][ch][1:]
+
         raw_gain = signal_fields["adc_gain"][ch]
         signal_fields["uncalibrated"][ch] = raw_gain == "" or float(raw_gain) == 0
 
@@ -1681,9 +1686,9 @@ def _read_segment_lines(segment_lines):
     """Parse segment lines into paired names and lengths."""
     segments = []
     for segment_line in segment_lines:
-        match = rx_segment.match(segment_line)
+        match = rx_segment.fullmatch(segment_line)
         if match is None:
-            raise HeaderSyntaxError("invalid syntax in segment line")
+            raise HeaderSyntaxError(f"invalid syntax in segment line: {segment_line!r}")
         seg_name, seg_len = match.groups()
         segments.append(_ParsedSegmentLine(seg_name, int(seg_len)))
     return tuple(segments)
