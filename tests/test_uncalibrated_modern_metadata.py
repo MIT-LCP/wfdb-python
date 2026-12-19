@@ -20,13 +20,13 @@ def test_uncalibrated_modern_header_and_record_metadata(tmp_path):
     path = _uncalibrated_record(tmp_path)
     header = wfdb.read_header(path)
     assert [signal.adc_gain for signal in header.signals] == [None, None]
-    assert [signal.adc_res for signal in header.signals] == [12, 12]
+    assert [signal.adc_res for signal in header.signals] == [None, None]
 
     digital = wfdb.read_record(path, kind="digital", layout="uniform")
     assert [signal.adc_gain for signal in digital.metadata.signals] == [None, None]
     assert [channel.storage.adc_res for channel in digital.metadata.channels] == [
-        12,
-        12,
+        None,
+        None,
     ]
     np.testing.assert_array_equal(
         digital.to_physical().signals.values, np.array([[1, 4], [2, 5], [3, 6]]) / 200
@@ -72,8 +72,8 @@ def test_segmented_metadata_reports_uncalibrated_gain(tmp_path):
         None,
     ]
     assert [channel.storage.adc_res for channel in parts.metadata.channels] == [
-        12,
-        12,
+        None,
+        None,
     ]
 
 
@@ -92,21 +92,16 @@ def test_conflicting_segment_gains_do_not_write_uncalibrated_header(tmp_path):
 
 
 @pytest.mark.parametrize(
-    ("fmt", "expected"),
-    [
-        ("0", 12),
-        ("8", 12),
-        ("16", 12),
-        ("32", 12),
-        ("80", 8),
-        ("160", 16),
-        ("212", 12),
-        ("310", 10),
-        ("311", 10),
-    ],
+    "fmt", ["0", "8", "16", "32", "80", "160", "212", "310", "311"]
 )
 @pytest.mark.parametrize("declared", ["", " 0"])
-def test_spec_default_adc_resolution(tmp_path, fmt, expected, declared):
-    """A missing or zero resolution uses the spec's format-specific default."""
+def test_adc_resolution_not_given_is_unknown(tmp_path, fmt, declared):
+    """A missing or zero ADC resolution is unknown, whatever the format."""
     (tmp_path / "r.hea").write_text(f"r 1 125 1\n~ {fmt} 200/mV{declared}\n")
-    assert wfdb.read_header(tmp_path / "r").signals[0].adc_res == expected
+    assert wfdb.read_header(tmp_path / "r").signals[0].adc_res is None
+
+
+def test_given_adc_resolution_is_kept(tmp_path):
+    """A given ADC resolution is reported as written."""
+    (tmp_path / "r.hea").write_text("r 1 125 1\n~ 16 200/mV 11\n")
+    assert wfdb.read_header(tmp_path / "r").signals[0].adc_res == 11
