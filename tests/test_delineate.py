@@ -1,0 +1,166 @@
+"""Tests for delineating the P, QRS and T waves of an ECG."""
+
+import numpy as np
+import pytest
+
+import wfdb
+from wfdb import processing
+
+RR_S = 0.8
+# Peak times (s, relative to the R wave), widths (s) and amplitudes of the
+# synthetic waves
+P = (-0.16, 0.025, 0.15)
+Q = (-0.02, 0.008, -0.1)
+R = (0.0, 0.01, 1.0)
+S = (0.022, 0.008, -0.2)
+T = (0.3, 0.045, 0.3)
+
+
+def make_ecg(fs, n_beats=20, t_sign=1, p_amplitude=P[2], seed=0):
+    """Return a synthetic ECG and the sample indices of its R waves."""
+    n = int((n_beats + 1) * RR_S * fs)
+    t = np.arange(n) / fs
+    ecg = np.random.default_rng(seed).normal(0, 0.005, n)
+    beats = np.arange(1, n_beats + 1) * RR_S
+    waves = [(P[0], P[1], p_amplitude), Q, R, S, (T[0], T[1], t_sign * T[2])]
+    for beat in beats:
+        for offset, width, amplitude in waves:
+            ecg += amplitude * np.exp(-0.5 * ((t - beat - offset) / width) ** 2)
+    return ecg, np.round(beats * fs).astype(int)
+
+
+def waves_by_beat(ann, beats, fs):
+    """Group the delineation of each beat, keyed by symbol and wave."""
+    out = []
+    names = {0: "P", 1: "QRS", 2: "T"}
+    for beat in beats:
+        lo, hi = beat - 0.3 * fs, beat + 0.5 * fs
+        marks = {}
+        for sample, symbol, num in zip(ann.sample, ann.symbol, ann.num):
+            if not lo <= sample < hi:
+                continue
+            if symbol in "()":
+                key = ("on" if symbol == "(" else "end", names[num])
+            else:
+                key = ("peak", {"p": "P", "N": "QRS", "t": "T"}[symbol])
+            marks.setdefault(key, []).append(sample)
+        out.append(marks)
+    return out
+
+
+@pytest.mark.parametrize("fs", [250, 360, 500])
+def test_synthetic_waves_are_found(fs):
+    ecg, beats = make_ecg(fs)
+    ann = processing.delineate(ecg, fs, beats)
+    tol = 0.012 * fs
+    # Skip the first and last beats, whose neighbours are missing
+    for marks in waves_by_beat(ann, beats, fs)[1:-1]:
+        r = marks[("peak", "QRS")][0]
+        assert abs(marks[("peak", "P")][0] - (r + P[0] * fs)) <= tol
+        assert abs(marks[("peak", "T")][0] - (r + T[0] * fs)) <= tol
+        for wave in ("P", "QRS", "T"):
+            on, end = marks[("on", wave)][0], marks[("end", wave)][0]
+            peak = marks[("peak", wave)][0]
+            assert on < peak < end
+        # The boundaries are in order and the QRS is of a normal width
+        assert marks[("end", "P")][0] <= marks[("on", "QRS")][0]
+        assert marks[("end", "QRS")][0] <= marks[("on", "T")][0]
+        assert 0.04 * fs <= marks[("end", "QRS")][0] - marks[("on", "QRS")][0]
+        assert marks[("end", "QRS")][0] - marks[("on", "QRS")][0] <= 0.12 * fs
+
+
+def test_results_agree_across_sampling_frequencies():
+    """The same ECG at 250 Hz and 500 Hz gives the same boundaries."""
+    ecg250, beats250 = make_ecg(250)
+    ecg500, beats500 = make_ecg(500)
+    a = processing.delineate(ecg250, 250, beats250)
+    b = processing.delineate(ecg500, 500, beats500)
+    assert a.symbol == b.symbol
+    np.testing.assert_allclose(a.sample / 250, b.sample / 500, atol=0.009)
+
+
+def test_inverted_t_wave():
+    ecg, beats = make_ecg(250, t_sign=-1)
+    ann = processing.delineate(ecg, 250, beats)
+    t_nums = [n for s, n in zip(ann.symbol, ann.num) if s == "t"]
+    assert len(t_nums) >= len(beats) - 2
+    assert set(t_nums) == {1}
+
+
+def test_upright_t_wave_num():
+    ecg, beats = make_ecg(250)
+    ann = processing.delineate(ecg, 250, beats)
+    assert {n for s, n in zip(ann.symbol, ann.num) if s == "t"} == {0}
+
+
+def test_missing_p_waves_are_left_out():
+    ecg, beats = make_ecg(250, p_amplitude=0)
+    ann = processing.delineate(ecg, 250, beats)
+    assert ann.symbol.count("p") <= 2
+    assert ann.symbol.count("N") == len(beats)
+
+
+def test_qrs_location_need_not_be_exact():
+    ecg, beats = make_ecg(250)
+    exact = processing.delineate(ecg, 250, beats)
+    shifted = processing.delineate(ecg, 250, beats + 8)
+    assert exact.symbol == shifted.symbol
+    np.testing.assert_array_equal(exact.sample, shifted.sample)
+
+
+def test_annotation_fields():
+    ecg, beats = make_ecg(250)
+    ann = processing.delineate(ecg, 250, beats, record_name="rec", extension="ecg")
+    assert ann.record_name == "rec"
+    assert ann.extension == "ecg"
+    assert ann.fs == 250
+    assert np.all(np.diff(ann.sample) >= 0)
+    assert set(ann.symbol) == {"(", ")", "p", "N", "t"}
+    for symbol, num in zip(ann.symbol, ann.num):
+        if symbol in "()":
+            assert num in (0, 1, 2)
+
+
+def test_annotation_can_be_written(tmp_path):
+    ecg, beats = make_ecg(250)
+    ann = processing.delineate(ecg, 250, beats, record_name="rec", extension="pu")
+    ann.wrann(write_dir=str(tmp_path))
+    read = wfdb.rdann(str(tmp_path / "rec"), "pu")
+    np.testing.assert_array_equal(read.sample, ann.sample)
+    assert read.symbol == ann.symbol
+    np.testing.assert_array_equal(read.num, ann.num)
+
+
+def test_no_beats_gives_empty_annotation():
+    ecg, _ = make_ecg(250)
+    ann = processing.delineate(ecg, 250, [])
+    assert len(ann.sample) == 0
+
+
+def test_beats_at_the_edges_and_out_of_range():
+    ecg, beats = make_ecg(250)
+    qrs = np.concatenate([[-5, 0, 3], beats, [len(ecg) - 1, len(ecg) + 10]])
+    ann = processing.delineate(ecg, 250, qrs)
+    assert np.all((ann.sample >= 0) & (ann.sample < len(ecg)))
+
+
+def test_record_100():
+    """Every reference beat of MIT-BIH record 100 is delineated."""
+    record = wfdb.rdrecord("sample-data/100", channels=[0], sampto=21600)
+    ref = wfdb.rdann("sample-data/100", "atr", sampto=21600)
+    beats = ref.sample[np.isin(ref.symbol, ["N", "V", "A"])]
+    sig = record.p_signal[:, 0]
+    ann = processing.delineate(sig, record.fs, beats)
+    peaks = ann.sample[np.array(ann.symbol) == "N"]
+    assert len(peaks) == len(beats)
+    assert np.max(np.abs(peaks - beats)) <= 0.05 * record.fs
+    # Most beats in this record have a P and a T wave
+    assert ann.symbol.count("p") >= 0.9 * len(beats)
+    assert ann.symbol.count("t") >= 0.9 * len(beats)
+
+
+def test_invalid_input():
+    with pytest.raises(ValueError):
+        processing.delineate(np.zeros((10, 2)), 250, [5])
+    with pytest.raises(ValueError):
+        processing.delineate(np.zeros(10), 0, [5])
