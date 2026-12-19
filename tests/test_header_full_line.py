@@ -35,10 +35,7 @@ def test_trailing_whitespace_and_units_without_slash_are_accepted(tmp_path):
 
 
 def test_leading_plus_in_numeric_header_fields_is_accepted(tmp_path):
-    text = (
-        "t 1 +360/+10(+2.5) 10\n"
-        "100.dat 16 +200(0)/mV 12 0 0 0 0 ECG\n"
-    )
+    text = "t 1 +360/+10(+2.5) 10\n100.dat 16 +200(0)/mV 12 0 0 0 0 ECG\n"
     header = wfdb.read_header(_write(tmp_path, text))
 
     assert header.fs == 360
