@@ -486,8 +486,10 @@ class TestEdfToWfdb:
         np.testing.assert_allclose(
             edf.p_signal, mit.p_signal, rtol=0, atol=physical_lsb.min() / 4
         )
-        assert edf.checksum[0] == 56364
-        assert edf.checksum == [int(channel.sum() % 65536) for channel in edf.adc().T]
+        assert edf.checksum[0] == -9172
+        assert edf.checksum == [
+            int(channel.sum() + 32768) % 65536 - 32768 for channel in edf.adc().T
+        ]
 
     def test_edf_non_uniform(self):
         """Mixed-rate EDF data follows its header despite legacy offsets."""
@@ -684,7 +686,7 @@ class TestEdfToWfdb:
             record.p_signal[:, 0], [(32767 - sample) / 65535 for sample in samples]
         )
         np.testing.assert_array_equal(record.adc()[:, 0], expected_digital)
-        assert record.checksum == [sum(expected_digital) % 65536]
+        assert record.checksum == [(sum(expected_digital) + 32768) % 65536 - 32768]
 
         record.wrsamp(write_dir=str(tmp_path))
         np.testing.assert_allclose(
@@ -1027,7 +1029,7 @@ class TestCsvToWfdb:
 
         # Initial values and checksums of the digital samples (gain 200)
         assert record.init_value == [20, -50]
-        assert record.checksum == [(20 + 100 - 200) % 65536, 100]
+        assert record.checksum == [20 + 100 - 200, 100]
         for field in ["fmt", "adc_gain", "baseline", "adc_res", "adc_zero"]:
             assert getattr(record, field) == getattr(header, field), field
         assert record.init_value == header.init_value
@@ -1107,7 +1109,7 @@ class TestCsvToWfdb:
                 csv_file, fs=100, units="mV", record_only=True, **kwargs
             )
 
-        assert record.checksum == [(20 + 100 - 200) % 65536, 100]
+        assert record.checksum == [20 + 100 - 200, 100]
         assert record.init_value == [20, -50]
         assert record.samps_per_frame is None
 
