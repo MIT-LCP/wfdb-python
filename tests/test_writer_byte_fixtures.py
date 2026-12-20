@@ -372,8 +372,8 @@ def test_invalid_checksum_declarations_leave_no_files(
             "sample-data/100",
             "record_name",
             "bad name",
-            "record_name must only comprise of letters, digits, hyphens, "
-            "and underscores.",
+            "record_name must be 1 to 50 ASCII letters, digits, underscores or "
+            "hyphens, and must not start with a hyphen",
         ),
         ("sample-data/100", "fs", -1, "fs must be a positive number"),
         (
@@ -400,8 +400,8 @@ def test_invalid_checksum_declarations_leave_no_files(
             "sample-data/multi-segment/041s/041s",
             "record_name",
             "bad name",
-            "record_name must only comprise of letters, digits, hyphens, "
-            "and underscores.",
+            "record_name must be 1 to 50 ASCII letters, digits, underscores or "
+            "hyphens, and must not start with a hyphen",
         ),
         (
             "sample-data/multi-segment/041s/041s",
@@ -424,8 +424,16 @@ def test_invalid_checksum_declarations_leave_no_files(
         (
             "sample-data/multi-segment/041s/041s",
             "seg_name",
-            ["bad name"],
+            ["041s01"],
             "The length of field: seg_name does not match field n_seg.",
+        ),
+        (
+            "sample-data/multi-segment/041s/041s",
+            "seg_name",
+            ["041s01", "bad name"],
+            "Non-null segment names must be 1 to 50 ASCII letters, digits, "
+            "underscores or hyphens, and must not start with a hyphen. Null "
+            "segment names must be set to '~'",
         ),
     ],
 )

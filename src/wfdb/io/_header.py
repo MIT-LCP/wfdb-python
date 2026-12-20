@@ -89,6 +89,15 @@ RECORD_SPECS = pd.DataFrame(
     ],
 )
 
+# A record name, as the WFDB specification defines it. Segment names and the
+# record names of annotation files follow the same rule.
+_RECORD_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_-]{0,49}")
+_RECORD_NAME_RULE = (
+    "must be 1 to 50 ASCII letters, digits, underscores or hyphens, "
+    "and must not start with a hyphen"
+)
+
+
 SIGNAL_SPECS = pd.DataFrame(
     index=[
         "file_name",

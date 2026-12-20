@@ -381,11 +381,8 @@ def _check_field_value(
 
     # Record specification fields
     elif field == "record_name":
-        # Allow letters, digits, hyphens, and underscores.
-        if re.fullmatch(r"[-\w]+", item) is None:
-            raise ValueError(
-                "record_name must only comprise of letters, digits, hyphens, and underscores."
-            )
+        if _header._RECORD_NAME.fullmatch(item) is None:
+            raise ValueError(f"record_name {_header._RECORD_NAME_RULE}")
     elif field == "n_seg":
         if item <= 0:
             raise ValueError("n_seg must be a positive integer")
@@ -461,8 +458,8 @@ def _check_field_value(
                 if item[ch] < 0:
                     raise ValueError("byte_offset values must be non-negative integers")
             elif field == "adc_gain":
-                if item[ch] <= 0:
-                    raise ValueError("adc_gain values must be positive")
+                if not 0 < item[ch] < math.inf:
+                    raise ValueError("adc_gain values must be positive finite numbers")
             elif field == "baseline":
                 # Original WFDB library 10.5.24 only has 4 bytes for baseline.
                 if item[ch] < -2147483648 or item[ch] > 2147483648:
@@ -470,6 +467,8 @@ def _check_field_value(
                         "baseline values must be between -2147483648 (-2^31) and 2147483647 (2^31 -1)"
                     )
             elif field == "units":
+                if item[ch] == "":
+                    raise ValueError("units strings may not be empty.")
                 if re.search(r"\s", item[ch]):
                     raise ValueError("units strings may not contain whitespaces.")
             elif field == "adc_res":
@@ -490,17 +489,28 @@ def _check_field_value(
                 if len(set(item)) != len(item):
                     raise ValueError("sig_name strings must be unique.")
 
-    # Segment specification fields and comments
+    elif field == "comments":
+        for comment in item:
+            if comment.startswith("#"):
+                print(
+                    "Note: comment strings do not need to begin with '#'. This library adds them automatically."
+                )
+            if re.search("[\t\n\r\f\v]", comment):
+                raise ValueError(
+                    "comments may not contain tabs or newlines (they may contain spaces and underscores)."
+                )
+
+    # Segment specification fields
     elif field in _header.SEGMENT_SPECS.index:
         for ch in range(len(item)):
             if field == "seg_name":
-                # Segment names must be alphanumerics or just a single '~'
+                # Segment names are record names, or '~' for a null segment
                 if item[ch] == "~":
                     continue
-                accepted_string = re.match(r"[-\w]+", item[ch])
-                if not accepted_string or accepted_string.string != item[ch]:
+                if _header._RECORD_NAME.fullmatch(item[ch]) is None:
                     raise ValueError(
-                        "Non-null segment names may only contain alphanumerics and dashes. Null segment names must be set to '~'"
+                        f"Non-null segment names {_header._RECORD_NAME_RULE}. "
+                        "Null segment names must be set to '~'"
                     )
             elif field == "seg_len":
                 # For records with more than 1 segment, the first
@@ -510,16 +520,6 @@ def _check_field_value(
                 if item[ch] < min_len:
                     raise ValueError(
                         "seg_len values must be positive integers. Only seg_len[0] may be 0 to indicate a layout segment"
-                    )
-            # Comment field
-            elif field == "comments":
-                if item[ch].startswith("#"):
-                    print(
-                        "Note: comment strings do not need to begin with '#'. This library adds them automatically."
-                    )
-                if re.search("[\t\n\r\f\v]", item[ch]):
-                    raise ValueError(
-                        "comments may not contain tabs or newlines (they may contain spaces and underscores)."
                     )
 
 
@@ -6490,8 +6490,8 @@ def wrsamp(
 
     """
     # Check for valid record name
-    if "." in record_name:
-        raise Exception("Record name must not contain '.'")
+    if _header._RECORD_NAME.fullmatch(record_name) is None:
+        raise ValueError(f"record_name {_header._RECORD_NAME_RULE}")
     # Check input field combinations
     signal_list = [p_signal, d_signal, e_p_signal, e_d_signal]
     signals_set = sum(1 for var in signal_list if var is not None)
