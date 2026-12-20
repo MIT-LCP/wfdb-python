@@ -137,6 +137,15 @@ def test_no_beats_gives_empty_annotation():
     assert len(ann.sample) == 0
 
 
+def test_empty_signal_gives_empty_annotation():
+    for qrs in ([], [0], [5]):
+        ann = processing.delineate(np.array([]), 250, qrs)
+        assert len(ann.sample) == 0
+        assert ann.symbol == []
+    ann = processing.delineate(np.array([]), 360, [])
+    assert len(ann.sample) == 0
+
+
 def test_beats_at_the_edges_and_out_of_range():
     ecg, beats = make_ecg(250)
     qrs = np.concatenate([[-5, 0, 3], beats, [len(ecg) - 1, len(ecg) + 10]])

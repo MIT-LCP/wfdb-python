@@ -51,7 +51,8 @@ def delineate(sig, fs, qrs_inds, record_name="delineate", extension="dln"):
         to 0, 1 or 2 for the P wave, QRS complex and T wave, and ``p``,
         ``N`` and ``t`` mark their peaks. The ``num`` of a ``t`` is 0 for an
         upright T wave, 1 for an inverted one and 4 for a biphasic one, which
-        has two peaks. A wave that is not found is left out.
+        has two peaks. A wave that is not found is left out, and an empty
+        signal gives an empty annotation.
 
     Notes
     -----
@@ -119,10 +120,15 @@ def _delineate(sig, fs, qrs_inds, record_name, extension, params=None):
     qrs_inds = np.unique(np.asarray(qrs_inds, dtype=np.int64))
     qrs_inds = qrs_inds[(qrs_inds >= 0) & (qrs_inds < len(sig))]
 
-    x, ratio = _resample(np.nan_to_num(sig), fs)
-    beats = np.unique(np.round(qrs_inds * ratio).astype(np.int64))
-    beats = beats[beats < len(x)]
-    waves = _Delineator(x, params).run(beats)
+    if len(sig) == 0:
+        # Nothing to delineate, and the wavelet transform cannot pad an
+        # empty signal
+        waves, ratio = [], 1.0
+    else:
+        x, ratio = _resample(np.nan_to_num(sig), fs)
+        beats = np.unique(np.round(qrs_inds * ratio).astype(np.int64))
+        beats = beats[beats < len(x)]
+        waves = _Delineator(x, params).run(beats)
 
     samples, symbols, nums = [], [], []
     for sample, symbol, num in sorted(waves):
