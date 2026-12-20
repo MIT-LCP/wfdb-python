@@ -38,7 +38,7 @@ def delineate(sig, fs, qrs_inds, record_name="delineate", extension="dln"):
         The sample indices of the QRS complexes, from any QRS detector or
         from reference annotations. Each should be within about 50 ms of the
         main wave of its QRS complex. Locations that lead to the same QRS
-        peak, such as a beat detected twice, count as one beat.
+        complex, such as a beat detected twice, count as one beat.
     record_name : str, optional
         The record name of the returned annotation.
     extension : str, optional
@@ -299,20 +299,11 @@ class _Delineator:
         waves = []
         n = len(self.x)
         prev_end = 0
-        qrs = [self.qrs(r) for r in beats]
-        # A detector can report one QRS complex twice, a few samples apart.
-        # Keep a beat only if its QRS peak differs from the one before.
-        keep, last_peak = [], None
-        for q in qrs:
-            keep.append(q is None or q[1] != last_peak)
-            if q is not None:
-                last_peak = q[1]
-        beats = [r for r, k in zip(beats, keep) if k]
-        qrs = [q for q, k in zip(qrs, keep) if k]
+        beats, qrs = self._merge_overlapping(beats, [self.qrs(r) for r in beats])
         for i, r in enumerate(beats):
             if qrs[i] is None:
                 continue
-            on, peak, end = qrs[i]
+            on, peak, end, _ = qrs[i]
             if i + 1 < len(beats):
                 rr = beats[i + 1] - r
             elif i > 0:
@@ -345,8 +336,36 @@ class _Delineator:
                 prev_end = t_end
         return waves
 
+    @staticmethod
+    def _merge_overlapping(beats, qrs):
+        """Keep one beat for each QRS complex.
+
+        A detector can report one QRS complex twice. The two locations can
+        lead to the same QRS peak, or to different peaks of the same complex,
+        whose boundaries then overlap. Of overlapping complexes, keep the one
+        with the larger wavelet maximum.
+        """
+        kept_beats, kept_qrs = [], []
+        last = None
+        for r, q in zip(beats, qrs):
+            if q is not None and last is not None:
+                prev = kept_qrs[last]
+                if q[1] == prev[1] or q[0] <= prev[2]:
+                    if q[3] > prev[3]:
+                        kept_beats[last], kept_qrs[last] = r, q
+                    continue
+            kept_beats.append(r)
+            kept_qrs.append(q)
+            if q is not None:
+                last = len(kept_qrs) - 1
+        return kept_beats, kept_qrs
+
     def qrs(self, r):
-        """Delineate the QRS complex near sample r."""
+        """Delineate the QRS complex near sample r.
+
+        Return its onset, peak and end, and the size of its largest wavelet
+        maximum, or None if no QRS complex is found.
+        """
         p = self.p
         w1, w2 = self.w[1], self.w[2]
         search = _ms(p["qrs_search_ms"])
@@ -385,7 +404,7 @@ class _Delineator:
         end_factor = p["qrs_end_pos"] if w2[last] > 0 else p["qrs_end_neg"]
         on = _onset(w2, first, on_factor, first - _ms(80))
         end = _offset(w2, last, end_factor, last + _ms(80))
-        return on, peak, end
+        return on, peak, end, level
 
     def _wave(self, start, stop, levels, rel, frac, on_factor, end_factor):
         """Find a P or T wave in [start, stop) at scale 2^4, else 2^5.
