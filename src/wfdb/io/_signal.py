@@ -1385,8 +1385,12 @@ def _rd_dat_signals(
     if (
         not no_file
         and fmt not in COMPRESSED_FMTS
-        and data_to_read.nbytes
-        < _required_byte_num("read", fmt, n_read_samples - extra_flat_samples)
+        and (
+            data_to_read.nbytes < _required_byte_num("read", fmt, n_read_samples)
+            # A skewed channel can need frames beyond sampto, which the file may
+            # lack without that showing up as a short read.
+            or available_frames < sampto
+        )
     ):
         file_size = _dat_file_size(file_name, dir_name, pn_dir, wfdb_archive)
         needed_bytes = max(
