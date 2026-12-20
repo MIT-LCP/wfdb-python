@@ -111,13 +111,38 @@ def test_qrs_location_need_not_be_exact():
 def test_near_duplicate_detections_count_once():
     ecg, beats = make_ecg(250)
     expected = processing.delineate(ecg, 250, beats)
-    for extra in (beats[5] + 5, beats[5] - 3, beats[0] + 2, beats[-1] + 4):
+    # Up to 60 ms away, the extra detection finds the same QRS peak. Further
+    # away, it can find another peak of the same complex, whose boundaries
+    # overlap those of the first.
+    extras = (beats[5] + 5, beats[5] - 3, beats[0] + 2, beats[-1] + 4)
+    extras += (beats[5] + 20, beats[5] - 20, beats[5] + 24)
+    for extra in extras:
         qrs = np.sort(np.append(beats, extra))
         ann = processing.delineate(ecg, 250, qrs)
         assert ann.symbol.count("N") == len(beats)
         assert ann.symbol == expected.symbol
         np.testing.assert_array_equal(ann.sample, expected.sample)
         np.testing.assert_array_equal(ann.num, expected.num)
+
+
+@pytest.mark.parametrize("fs", [250, 360, 500])
+def test_qrs_complexes_do_not_overlap(fs):
+    """An extra detection near a beat never gives overlapping complexes."""
+    ecg, beats = make_ecg(fs)
+    for offset in range(-int(0.15 * fs), int(0.15 * fs) + 1):
+        for beat in (beats[0], beats[5], beats[-1]):
+            ann = processing.delineate(
+                ecg, fs, np.sort(np.append(beats, beat + offset))
+            )
+            qrs = [
+                (sample, symbol)
+                for sample, symbol, num in zip(ann.sample, ann.symbol, ann.num)
+                if symbol in "()" and num == 1
+            ]
+            # Onsets and ends alternate, each complex ending before the next
+            assert [symbol for _, symbol in qrs] == ["(", ")"] * (len(qrs) // 2)
+            assert np.all(np.diff([sample for sample, _ in qrs]) > 0)
+            assert len(qrs) == 2 * ann.symbol.count("N")
 
 
 def test_annotation_fields():
