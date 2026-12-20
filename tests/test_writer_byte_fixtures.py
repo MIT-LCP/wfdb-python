@@ -325,6 +325,30 @@ def _written_bytes(path, *, archive):
     }
 
 
+def _with_6_0_header_changes(name, content):
+    """Apply the intended header changes since 5.17.0 to a fixture.
+
+    Checksums are now written as signed 16-bit integers, and comments
+    directly after the "#", as the WFDB specification gives them.
+    """
+    if not name.endswith(".hea"):
+        return content
+    lines = content.decode().split("\n")
+    record = lines[0].split()
+    n_sig = 0 if "/" in record[0] else int(record[1]) if len(record) > 1 else 0
+    signal = 0
+    for i, line in enumerate(lines[1:], start=1):
+        if line.startswith("# "):
+            lines[i] = "#" + line[2:]
+        elif line and signal < n_sig:
+            fields = line.split(" ")
+            if len(fields) > 6:
+                fields[6] = str((int(fields[6]) + 32768) % 65536 - 32768)
+            lines[i] = " ".join(fields)
+            signal += 1
+    return "\n".join(lines).encode()
+
+
 @pytest.mark.parametrize("case", CASES)
 def test_writer_output_matches_5_17_0_bytes(tmp_path, case):
     """Each selected write retains its 5.17.0 header and signal bytes."""
@@ -334,7 +358,10 @@ def test_writer_output_matches_5_17_0_bytes(tmp_path, case):
     CASES[case](path)
     actual = _written_bytes(path, archive=case == "archive")
     expected_dir = FIXTURE_ROOT / case
-    expected = {file.name: file.read_bytes() for file in expected_dir.iterdir()}
+    expected = {
+        file.name: _with_6_0_header_changes(file.name, file.read_bytes())
+        for file in expected_dir.iterdir()
+    }
     assert actual.keys() == expected.keys()
     for name in expected:
         assert actual[name] == expected[name], f"{case}: {name} differs from 5.17.0"

@@ -130,10 +130,16 @@ def _checksum(values):
     Returns
     -------
     int
-        The sum of the samples modulo 65536.
+        The sum of the samples modulo 65536, as a signed 16-bit integer.
 
     """
-    return int(np.sum(values) % CHECKSUM_MODULUS)
+    return _signed_checksum(int(np.sum(values)))
+
+
+def _signed_checksum(total):
+    """Return a sum modulo 65536 as a signed 16-bit integer."""
+    half = CHECKSUM_MODULUS // 2
+    return (total + half) % CHECKSUM_MODULUS - half
 
 
 def _checksums(signal):
@@ -147,10 +153,10 @@ def _checksums(signal):
     Returns
     -------
     list of int
-        The sum of each column modulo 65536.
+        The sum of each column modulo 65536, as a signed 16-bit integer.
 
     """
-    return [int(c) for c in np.sum(signal, axis=0) % CHECKSUM_MODULUS]
+    return [_signed_checksum(int(c)) for c in np.sum(signal, axis=0)]
 
 
 def _digital_initial_values(values, *, expanded=False):
@@ -232,11 +238,11 @@ def _adc_values(values, formats, adc_gain, baseline, *, expanded=False, inplace=
 
 
 def _resolved_write_checksums(values, previous, *, expanded=False):
-    """Keep omitted or modulo-equivalent declarations when writing samples."""
+    """Keep omitted checksums omitted when writing samples."""
     checksums = _digital_checksums(values, expanded=expanded)
     for channel, declared in enumerate(previous):
-        if declared is None or (checksums[channel] - declared) % CHECKSUM_MODULUS == 0:
-            checksums[channel] = declared
+        if declared is None:
+            checksums[channel] = None
     return checksums
 
 

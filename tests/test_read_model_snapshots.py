@@ -177,10 +177,40 @@ def _plain(value):
     raise TypeError(f"Unsupported snapshot value: {type(value).__name__}")
 
 
-def _digest(value):
+def _digest(value, *, unsigned_checksums=False):
     """Hash normalized samples independently from their missing mask."""
-    payload = json.dumps(_plain(value), sort_keys=True, separators=(",", ":"))
+    value = _plain(value)
+    if unsigned_checksums:
+        value = _unsigned_checksums(value)
+    payload = json.dumps(value, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(payload.encode()).hexdigest()
+
+
+def _unsigned_checksums(value):
+    """Give checksums in the unsigned form that the released readers computed.
+
+    Checksums computed for a selected range are now signed 16-bit integers,
+    as header files give them. Mapping them back to 0 to 65535 keeps the
+    comparison of every other field with the releases. Only the read's own
+    fields are mapped (its metadata and legacy record), not the checksums
+    of the source header in its provenance.
+    """
+    if isinstance(value, dict):
+        return {
+            key: (
+                [None if c is None else c % 65536 for c in item]
+                if key == "checksum" and isinstance(item, list)
+                else (
+                    item % 65536
+                    if key == "checksum" and isinstance(item, int)
+                    else _unsigned_checksums(item)
+                )
+            )
+            for key, item in value.items()
+        }
+    if isinstance(value, list):
+        return [_unsigned_checksums(item) for item in value]
+    return value
 
 
 def _array_snapshot(array):
@@ -203,7 +233,7 @@ def _metadata_snapshot(metadata):
         "fs": _plain(metadata.fs),
         "channel_names": [channel.name for channel in metadata.signals],
         "loaded_forms": list(metadata.loaded_forms),
-        "all_fields_sha256": _digest(metadata),
+        "all_fields_sha256": _digest(metadata, unsigned_checksums=True),
     }
 
 
@@ -266,7 +296,12 @@ def snapshot(case, kind, layout):
                     "error": str(error),
                 }
             else:
-                legacy_projection = _digest(vars(legacy))
+                fields = _plain(vars(legacy))
+                if fields.get("checksum") is not None:
+                    fields["checksum"] = [
+                        None if c is None else c % 65536 for c in fields["checksum"]
+                    ]
+                legacy_projection = _digest(fields)
             result = {
                 "arrays": [_array_snapshot(array) for array in arrays],
                 "conversion": conversion,

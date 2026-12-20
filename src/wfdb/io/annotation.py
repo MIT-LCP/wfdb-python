@@ -899,9 +899,9 @@ class Annotation:
                 )
         elif field == "num":
             # signed character
-            if len(self.num) and (min(self.num) < 0 or max(self.num) > 127):
+            if len(self.num) and (min(self.num) < -128 or max(self.num) > 127):
                 raise ValueError(
-                    "The 'num' field must only contain non-negative integers up to 127"
+                    "The 'num' field must only contain integers from -128 to 127"
                 )
 
         return

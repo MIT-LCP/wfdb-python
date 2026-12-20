@@ -65,7 +65,9 @@ def _selection_signals(read, arrays, indices, expanded):
                 init_value=int(digital[0])
                 if digital is not None and len(digital)
                 else None,
-                checksum=int(np.sum(digital) % 65536) if digital is not None else None,
+                checksum=_signal._signed_checksum(int(np.sum(digital)))
+                if digital is not None
+                else None,
             )
         )
     return tuple(selected)

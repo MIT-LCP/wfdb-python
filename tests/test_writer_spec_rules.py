@@ -65,3 +65,62 @@ def test_invalid_signal_fields_and_comments_are_rejected(tmp_path, fields, messa
     with pytest.raises(ValueError, match=message):
         _write(tmp_path, **fields)
     assert list(tmp_path.iterdir()) == []
+
+
+def _signal_lines(path):
+    lines = path.read_text().splitlines()
+    return [line.split() for line in lines[1:] if not line.startswith("#")]
+
+
+@pytest.mark.parametrize(
+    ("samples", "checksum"),
+    [([0, 32767, 1], -32768), ([-2047, 0, 0], -2047), ([1, 2, 3], 6)],
+)
+def test_checksums_are_written_as_signed_16_bit_integers(tmp_path, samples, checksum):
+    _write(tmp_path, d_signal=np.array(samples).reshape(-1, 1))
+    assert int(_signal_lines(tmp_path / "rec.hea")[0][6]) == checksum
+    record = wfdb.rdrecord(str(tmp_path / "rec"))
+    assert record.checksum == [checksum]
+
+
+def test_unsigned_checksums_are_rewritten_as_signed(tmp_path):
+    """A record that declares an unsigned checksum is rewritten with its signed form."""
+    record = wfdb.rdrecord("sample-data/test01_00s_skewframe", physical=False)
+    assert record.checksum[2] == 65135
+    record.wrsamp(write_dir=str(tmp_path))
+    assert int(_signal_lines(tmp_path / "test01_00s_skewframe.hea")[2][6]) == -401
+
+
+def test_comments_are_written_after_the_hash(tmp_path):
+    _write(tmp_path, comments=["Age: 58", "#hash"])
+    lines = (tmp_path / "rec.hea").read_text().splitlines()
+    assert lines[-2:] == ["#Age: 58", "##hash"]
+    assert wfdb.read_header(tmp_path / "rec").comments == ("Age: 58", "#hash")
+
+
+def test_negative_annotation_numbers_are_written(tmp_path):
+    wfdb.wrann(
+        "rec",
+        "atr",
+        np.array([10, 20, 30]),
+        label_store=np.array([1, 1, 14]),
+        subtype=np.array([-1, 0, -128]),
+        num=np.array([0, -2, -128]),
+        write_dir=str(tmp_path),
+    )
+    annotation = wfdb.rdann(str(tmp_path / "rec"), "atr")
+    assert list(annotation.num) == [0, -2, -128]
+    assert list(annotation.subtype) == [-1, 0, -128]
+
+
+@pytest.mark.parametrize("num", [-129, 128])
+def test_annotation_numbers_outside_8_bits_are_rejected(tmp_path, num):
+    with pytest.raises(ValueError, match="from -128 to 127"):
+        wfdb.wrann(
+            "rec",
+            "atr",
+            np.array([10]),
+            label_store=np.array([1]),
+            num=np.array([num]),
+            write_dir=str(tmp_path),
+        )

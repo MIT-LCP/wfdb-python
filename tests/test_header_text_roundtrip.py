@@ -14,7 +14,11 @@ from wfdb.io.archive import WFDBArchive
 
 @pytest.mark.parametrize("source", ["local", "cloud", "archive"])
 def test_unicode_header_round_trip(tmp_path, source):
-    """UTF-8 labels and comments survive every supported destination."""
+    """UTF-8 labels and comments survive every supported destination.
+
+    Comments are written directly after the "#", and the reader removes one
+    space after it, so a comment that starts with a space loses that space.
+    """
     data = wfdb.read_record(
         "sample-data/100", kind="physical", layout="uniform", stop=4
     )
@@ -32,10 +36,11 @@ def test_unicode_header_round_trip(tmp_path, source):
     header = wfdb.read_header(path)
     assert header.signals[0].name == "ÉCG lead II"
     assert header.signals[0].units == "µV"
-    assert header.comments == comments
+    read_back = (" leading space",) + comments[1:]
+    assert header.comments == read_back
     assert (
         wfdb.read_record(path, kind="physical", layout="uniform").metadata.comments
-        == comments
+        == read_back
     )
 
 

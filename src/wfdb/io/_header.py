@@ -295,12 +295,17 @@ def _serialize_single_header_lines(
                 and channel_index in signal_write_fields[field]
             ):
                 line += SIGNAL_SPECS.loc[field, "delimiter"]
-                line += str(getattr(channel, field))
+                value = getattr(channel, field)
+                if field == "checksum":
+                    # The specification gives checksums as signed 16-bit
+                    # integers; readers compare them modulo 65536
+                    value = (int(value) + 32768) % 65536 - 32768
+                line += str(value)
             if field == "baseline":
                 line += ")"
         lines.append(line)
     if "comments" in record_write_fields:
-        lines.extend("# " + comment for comment in record_fields["comments"])
+        lines.extend("#" + comment for comment in record_fields["comments"])
     return lines
 
 
@@ -319,7 +324,7 @@ def _serialize_multi_header_lines(
             + str(length)
         )
     if "comments" in write_fields:
-        lines.extend("# " + comment for comment in record_fields["comments"])
+        lines.extend("#" + comment for comment in record_fields["comments"])
     return lines
 
 
