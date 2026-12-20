@@ -2510,14 +2510,22 @@ def rdann(
     # Read the file in byte pairs
     if is_archive:
         filebytes, ann_record_name = _load_archive_byte_pairs(record_name, extension)
+        ann_source = f"'{ann_record_name}.{extension}' in '{record_name}'"
     else:
         filebytes = load_byte_pairs(record_name, extension, pn_dir)
         ann_record_name = os.path.split(record_name)[1]
+        ann_source = f"'{record_name}.{extension}'"
 
     # Get WFDB annotation fields from the file bytes
-    sample, label_store, subtype, chan, num, aux_note = proc_ann_bytes(
-        filebytes, sampto
-    )
+    try:
+        sample, label_store, subtype, chan, num, aux_note = proc_ann_bytes(
+            filebytes, sampto
+        )
+    except _TruncatedAnnotationFile as error:
+        raise ValueError(
+            f"annotation file {ann_source} is truncated: reading stopped at "
+            f"byte {error.offset}, in the middle of an annotation"
+        ) from None
 
     # Get the indices of annotations that hold definition information about
     # the entire annotation file, and other empty annotations to be removed.
@@ -2638,6 +2646,18 @@ def check_read_inputs(sampfrom, sampto, return_label_elements):
     return return_label_elements
 
 
+class _TruncatedAnnotationFile(Exception):
+    """Internal signal that an annotation file ended before it was complete.
+
+    Carries the byte offset at which reading stopped so the caller, which knows
+    the file name, can raise one clear error for every kind of truncation.
+    """
+
+    def __init__(self, offset):
+        super().__init__(offset)
+        self.offset = offset
+
+
 def load_byte_pairs(record_name, extension, pn_dir):
     """Load the annotation file 1 byte at a time and arrange in pairs.
 
@@ -2660,18 +2680,25 @@ def load_byte_pairs(record_name, extension, pn_dir):
         The input filestream converted to an Nx2 array of unsigned bytes.
 
     """
+    filename = record_name + "." + extension
+
     # local or cloud file
     if pn_dir is None:
-        with _fsspec_open(record_name + "." + extension, "rb") as f:
-            filebytes = util.fromfile(f, "<u1").reshape([-1, 2])
+        with _fsspec_open(filename, "rb") as f:
+            raw = util.fromfile(f, "<u1")
 
     # PhysioNet file
     else:
-        filebytes = download._stream_annotation(
-            record_name + "." + extension, pn_dir
-        ).reshape([-1, 2])
+        raw = download._stream_annotation(filename, pn_dir)
 
-    return filebytes
+    if raw.size % 2:
+        raise ValueError(
+            f"annotation file '{filename}' is truncated: it is {raw.size} bytes "
+            f"long, and annotation data is read in 2-byte pairs, so reading "
+            f"stopped at byte {raw.size - 1}"
+        )
+
+    return raw.reshape([-1, 2])
 
 
 def _load_archive_byte_pairs(archive_path, extension):
@@ -2697,8 +2724,14 @@ def _load_archive_byte_pairs(archive_path, extension):
     with WFDBArchive(archive_path, mode="r") as archive:
         record_name = archive.header_file_name()[: -len(".hea")]
         with archive.open(f"{record_name}.{extension}") as f:
-            filebytes = util.fromfile(f, "<u1").reshape([-1, 2])
-    return filebytes, record_name
+            raw = util.fromfile(f, "<u1")
+    if raw.size % 2:
+        raise ValueError(
+            f"annotation file '{record_name}.{extension}' in '{archive_path}' is "
+            f"truncated: it is {raw.size} bytes long, and annotation data is read "
+            f"in 2-byte pairs, so reading stopped at byte {raw.size - 1}"
+        )
+    return raw.reshape([-1, 2]), record_name
 
 
 def proc_ann_bytes(filebytes, sampto):
@@ -2753,45 +2786,53 @@ def proc_ann_bytes(filebytes, sampto):
     # - samp + sym pair
     # - other pairs (if any)
     # The last byte pair of the file is 0 indicating eof.
-    while bpi < len(pairs) - 1:
-        # Get the sample and label_store fields of the current annotation
-        sample_diff, current_label_store, bpi = proc_core_fields(pairs, bpi)
-        sample_total = sample_total + sample_diff
-        sample.append(sample_total)
-        label_store.append(current_label_store)
+    # Byte offset of the annotation being read. A file that ends part way
+    # through one is reported where that annotation starts, not where the
+    # read ran past the end.
+    ann_start = 0
+    try:
+        while bpi < len(pairs) - 1:
+            ann_start = bpi
+            # Get the sample and label_store fields of the current annotation
+            sample_diff, current_label_store, bpi = proc_core_fields(pairs, bpi)
+            sample_total = sample_total + sample_diff
+            sample.append(sample_total)
+            label_store.append(current_label_store)
 
-        # Process any other fields belonging to this annotation
+            # Process any other fields belonging to this annotation
 
-        # Flags that specify whether the extra fields need to be updated
-        update = {"subtype": True, "chan": True, "num": True, "aux_note": True}
-        # Get the next label store value - it may indicate additional
-        # fields for this annotation, or the values of the next annotation.
-        current_label_store = pairs[bpi][1] >> 2
-
-        while current_label_store > 59:
-            subtype, chan, num, aux_note, update, bpi = proc_extra_field(
-                current_label_store,
-                pairs,
-                bpi,
-                subtype,
-                chan,
-                num,
-                aux_note,
-                update,
-            )
-
+            # Flags that specify whether the extra fields need to be updated
+            update = {"subtype": True, "chan": True, "num": True, "aux_note": True}
+            # Get the next label store value - it may indicate additional
+            # fields for this annotation, or the values of the next annotation.
             current_label_store = pairs[bpi][1] >> 2
 
-        # Set defaults or carry over previous values if necessary
-        subtype, chan, num, aux_note = update_extra_fields(
-            subtype, chan, num, aux_note, update
-        )
+            while current_label_store > 59:
+                subtype, chan, num, aux_note, update, bpi = proc_extra_field(
+                    current_label_store,
+                    pairs,
+                    bpi,
+                    subtype,
+                    chan,
+                    num,
+                    aux_note,
+                    update,
+                )
 
-        if sampto and sample_total >= sampto:
-            sample, label_store, subtype, chan, num, aux_note = rm_last(
-                sample, label_store, subtype, chan, num, aux_note
+                current_label_store = pairs[bpi][1] >> 2
+
+            # Set defaults or carry over previous values if necessary
+            subtype, chan, num, aux_note = update_extra_fields(
+                subtype, chan, num, aux_note, update
             )
-            break
+
+            if sampto and sample_total >= sampto:
+                sample, label_store, subtype, chan, num, aux_note = rm_last(
+                    sample, label_store, subtype, chan, num, aux_note
+                )
+                break
+    except IndexError:
+        raise _TruncatedAnnotationFile(ann_start * 2) from None
 
     return sample, label_store, subtype, chan, num, aux_note
 
