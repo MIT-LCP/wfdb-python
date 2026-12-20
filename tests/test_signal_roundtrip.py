@@ -193,14 +193,14 @@ def test_write_rejects_ambiguous_or_unsupported_paths(path):
 def test_write_rejects_record_names_that_cannot_be_read_back(tmp_path, name):
     """The destination name must satisfy the WFDB header grammar."""
     read = wfdb.read_record("sample-data/100", layout="uniform", kind="digital", stop=2)
-    with pytest.raises(ValueError, match="record_name must only comprise"):
+    with pytest.raises(ValueError, match="record_name must be 1 to 50"):
         read.write(tmp_path / name)
 
 
 @pytest.mark.parametrize(
     ("record_name", "file_name", "message"),
     [
-        ("bad.name", "valid.dat", "record_name must only comprise"),
+        ("bad.name", "valid.dat", "record_name must be 1 to 50"),
         ("valid", "bad name.dat", "File names should only contain"),
     ],
 )

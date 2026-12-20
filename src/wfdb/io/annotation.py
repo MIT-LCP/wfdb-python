@@ -684,10 +684,8 @@ class Annotation:
 
         # Field specific checks
         if field == "record_name":
-            if bool(re.search(r"[^-\w]", self.record_name)):
-                raise ValueError(
-                    "record_name must only comprise of letters, digits, hyphens, and underscores."
-                )
+            if _header._RECORD_NAME.fullmatch(self.record_name) is None:
+                raise ValueError(f"record_name {_header._RECORD_NAME_RULE}")
         elif field == "extension":
             if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", self.extension) is None:
                 raise ValueError(
