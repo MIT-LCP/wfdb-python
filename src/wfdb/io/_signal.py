@@ -1385,6 +1385,31 @@ def _rd_dat_signals(
             wfdb_archive=wfdb_archive,
         )
 
+    # A signal file that ends before the frames the header declares is a broken
+    # record. Name the file and both sizes rather than letting a NumPy error
+    # escape from the reshape below.
+    if (
+        not no_file
+        and fmt not in COMPRESSED_FMTS
+        and (
+            data_to_read.nbytes < _required_byte_num("read", fmt, n_read_samples)
+            # A skewed channel can need frames beyond sampto, which the file may
+            # lack without that showing up as a short read.
+            or available_frames < sampto
+        )
+    ):
+        file_size = _dat_file_size(file_name, dir_name, pn_dir, wfdb_archive)
+        needed_bytes = max(
+            (byte_offset or 0)
+            + _required_byte_num("read", fmt, sig_len * tsamps_per_frame),
+            start_byte + total_read_bytes,
+        )
+        raise ValueError(
+            f"Signal file '{file_name}' is {file_size} bytes, but the header "
+            f"needs {needed_bytes} bytes for its {sig_len} frames of format "
+            f"{fmt}. The file ends early."
+        )
+
     if extra_flat_samples:
         if fmt in UNALIGNED_FMTS:
             # Extra number of bytes to append onto the bytes read from
@@ -2632,6 +2657,50 @@ def describe_list_indices(full_list):
     return unique_elements, element_indices
 
 
+def _dat_file_size(file_name, dir_name, pn_dir, wfdb_archive=None):
+    """Return the size in bytes of a dat file.
+
+    Parameters
+    ----------
+    file_name : str
+        Name of the dat file.
+    dir_name : str
+        The full directory where the dat file is located, if local or cloud.
+    pn_dir : str or None
+        The PhysioNet directory where the dat file is located, if remote.
+    wfdb_archive : WFDBArchive, optional
+        An open .wfdb archive to read the dat file from.
+
+    Returns
+    -------
+    file_size : int
+        The size of the dat file in bytes.
+    """
+    # If the dat file is in a .wfdb archive, get its uncompressed size
+    if wfdb_archive is not None:
+        return wfdb_archive.file_size(file_name)
+
+    # If this is a cloud path, use fsspec to open the file
+    if any(dir_name.startswith(proto) for proto in READ_URI_PROTOCOLS):
+        with _coreio._fsspec_open(
+            _coreio._join_path(dir_name, file_name), mode="rb"
+        ) as f:
+            return f.seek(0, os.SEEK_END)
+
+    # If the PhysioNet database path is provided, get the remote size
+    if pn_dir is not None:
+        # check to make sure a cloud path isn't being passed under pn_dir
+        if any(pn_dir.startswith(proto) for proto in READ_URI_PROTOCOLS):
+            raise ValueError(
+                "Cloud paths should be passed under record_name, not under pn_dir"
+            )
+
+        return download._remote_file_size(file_name=file_name, pn_dir=pn_dir)
+
+    # If it isn't a cloud path or a PhysioNet path, we treat as a local file
+    return os.path.getsize(os.path.join(dir_name, file_name))
+
+
 def _infer_sig_len(
     file_name,
     fmt,
@@ -2673,31 +2742,7 @@ def _infer_sig_len(
     sig_len * tsamps_per_frame * bytes_per_sample == file_size
 
     """
-    # If the dat file is in a .wfdb archive, get its uncompressed size
-    if wfdb_archive is not None:
-        file_size = wfdb_archive.file_size(file_name)
-
-    # If this is a cloud path, use fsspec to open the file
-    elif any(dir_name.startswith(proto) for proto in READ_URI_PROTOCOLS):
-        with _coreio._fsspec_open(
-            _coreio._join_path(dir_name, file_name), mode="rb"
-        ) as f:
-            file_size = f.seek(0, os.SEEK_END)
-
-    # If the PhysioNet database path is provided, construct the download path using the
-    # database version
-    elif pn_dir is not None:
-        # check to make sure a cloud path isn't being passed under pn_dir
-        if any(pn_dir.startswith(proto) for proto in READ_URI_PROTOCOLS):
-            raise ValueError(
-                "Cloud paths should be passed under record_name, not under pn_dir"
-            )
-
-        file_size = download._remote_file_size(file_name=file_name, pn_dir=pn_dir)
-
-    # If it isn't a cloud path or a PhysioNet path, we treat as a local file
-    else:
-        file_size = os.path.getsize(os.path.join(dir_name, file_name))
+    file_size = _dat_file_size(file_name, dir_name, pn_dir, wfdb_archive)
 
     if byte_offset is None:
         byte_offset = 0
