@@ -37,7 +37,8 @@ def delineate(sig, fs, qrs_inds, record_name="delineate", extension="dln"):
     qrs_inds : array_like
         The sample indices of the QRS complexes, from any QRS detector or
         from reference annotations. Each should be within about 50 ms of the
-        main wave of its QRS complex.
+        main wave of its QRS complex. Locations that lead to the same QRS
+        peak, such as a beat detected twice, count as one beat.
     record_name : str, optional
         The record name of the returned annotation.
     extension : str, optional
@@ -79,10 +80,13 @@ def delineate(sig, fs, qrs_inds, record_name="delineate", extension="dln"):
     of the two leads for each annotation, the mean and standard deviation of
     the error against the manual annotations are 1.9 +/- 10.4 ms for the QRS
     onset, 0.0 +/- 21.1 ms for the QRS end and 0.8 +/- 30.3 ms for the T
-    wave end, similar to those of ``ecgpuwave`` on the same beats. The
-    script ``benchmarks/delineate_benchmark.py`` in the repository repeats
-    this evaluation on the QTDB and on the Lobachevsky University Database
-    (LUDB), which was not used to adjust the method.
+    wave end. On the same beats, ``ecgpuwave`` gives -3.6 +/- 11.3 ms,
+    -0.9 +/- 11.1 ms and 3.7 +/- 34.0 ms. The QRS onset and T wave end are
+    similar, but ``ecgpuwave`` is better at the QRS end, mostly because of
+    the paced records (see below). The script
+    ``benchmarks/delineate_benchmark.py`` in the repository repeats this
+    evaluation on the QTDB and on the Lobachevsky University Database (LUDB),
+    which was not used to adjust the method.
 
     There are known weak spots:
 
@@ -102,9 +106,12 @@ def delineate(sig, fs, qrs_inds, record_name="delineate", extension="dln"):
 
     Examples
     --------
-    >>> record = wfdb.rdrecord("sample-data/100", channels=[0])
-    >>> qrs_inds = wfdb.processing.xqrs_detect(record.p_signal[:, 0], record.fs)
-    >>> ann = wfdb.processing.delineate(record.p_signal[:, 0], record.fs, qrs_inds)
+    >>> record = wfdb.read_record(
+    ...     "sample-data/100", kind="physical", layout="uniform", channels=[0]
+    ... )
+    >>> sig, fs = record.signals.values[:, 0], record.metadata.fs
+    >>> qrs_inds = wfdb.processing.xqrs_detect(sig, fs)
+    >>> ann = wfdb.processing.delineate(sig, fs, qrs_inds)
 
     """
     return _delineate(sig, fs, qrs_inds, record_name, extension)
@@ -293,6 +300,15 @@ class _Delineator:
         n = len(self.x)
         prev_end = 0
         qrs = [self.qrs(r) for r in beats]
+        # A detector can report one QRS complex twice, a few samples apart.
+        # Keep a beat only if its QRS peak differs from the one before.
+        keep, last_peak = [], None
+        for q in qrs:
+            keep.append(q is None or q[1] != last_peak)
+            if q is not None:
+                last_peak = q[1]
+        beats = [r for r, k in zip(beats, keep) if k]
+        qrs = [q for q, k in zip(qrs, keep) if k]
         for i, r in enumerate(beats):
             if qrs[i] is None:
                 continue

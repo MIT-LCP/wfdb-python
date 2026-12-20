@@ -187,6 +187,12 @@ def show(title, rows):
         print(f"P wave found in {fp} of {no_p} beats without one")
 
 
+def read_signals(path):
+    """Return the physical signals of a record and its sampling frequency."""
+    record = wfdb.read_record(path, kind="physical", layout="uniform")
+    return record.signals.values, record.metadata.fs
+
+
 def qtdb(path, quick, methods):
     path = Path(path)
     records = (path / "RECORDS").read_text().split()
@@ -196,18 +202,18 @@ def qtdb(path, quick, methods):
     names += ["ecgpuwave_lead0", "ecgpuwave_best"]
     scores = {name: Score() for name in names}
     for rec in records:
-        record = wfdb.rdrecord(str(path / rec))
-        fs = record.fs
-        ref = fiducials(wfdb.rdann(str(path / rec), "q1c"))
+        sig, fs = read_signals(path / rec)
+        ref = fiducials(wfdb.read_annotations(path / rec, annotator="q1c"))
         beats = ref.get("QRS", [])
-        qrs_inds = xqrs_detect(record.p_signal[:, 0], fs, verbose=False)
+        qrs_inds = xqrs_detect(sig[:, 0], fs, verbose=False)
         for method, func in methods.items():
-            dets = [
-                func(record.p_signal[:, ch], fs, qrs_inds) for ch in range(record.n_sig)
-            ]
+            dets = [func(sig[:, ch], fs, qrs_inds) for ch in range(sig.shape[1])]
             scores[f"{method}_lead0"].add(ref, dets[:1], fs, beats)
             scores[f"{method}_best"].add(ref, dets, fs, beats)
-        pu = [fiducials(wfdb.rdann(str(path / rec), e)) for e in ("pu0", "pu1")]
+        pu = [
+            fiducials(wfdb.read_annotations(path / rec, annotator=e))
+            for e in ("pu0", "pu1")
+        ]
         scores["ecgpuwave_lead0"].add(ref, pu[:1], fs, beats)
         scores["ecgpuwave_best"].add(ref, pu, fs, beats)
     out = {name: score.rows() for name, score in scores.items()}
@@ -223,10 +229,9 @@ def ludb(path, quick, methods):
         records = records[::5]
     scores = {f"{m}_{v}": Score() for m in methods for v in ("lead_ii", "all")}
     for rec in records:
-        record = wfdb.rdrecord(str(path / "data" / rec))
-        fs = record.fs
+        sig, fs = read_signals(path / "data" / rec)
         for i, lead in enumerate(LUDB_LEADS):
-            ref = fiducials(wfdb.rdann(str(path / "data" / rec), lead))
+            ref = fiducials(wfdb.read_annotations(path / "data" / rec, annotator=lead))
             beats = ref.get("QRS", [])
             if len(beats) == 0:
                 continue
@@ -235,7 +240,7 @@ def ludb(path, quick, methods):
             hi = max(v.max() for v in ref.values() if len(v))
             ref = {k: v[(v >= lo) & (v <= hi)] for k, v in ref.items()}
             for method, func in methods.items():
-                det = func(record.p_signal[:, i], fs, beats)
+                det = func(sig[:, i], fs, beats)
                 scores[f"{method}_all"].add(ref, [det], fs, beats)
                 if lead == "ii":
                     scores[f"{method}_lead_ii"].add(ref, [det], fs, beats)

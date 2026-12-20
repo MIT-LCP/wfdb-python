@@ -108,6 +108,18 @@ def test_qrs_location_need_not_be_exact():
     np.testing.assert_array_equal(exact.sample, shifted.sample)
 
 
+def test_near_duplicate_detections_count_once():
+    ecg, beats = make_ecg(250)
+    expected = processing.delineate(ecg, 250, beats)
+    for extra in (beats[5] + 5, beats[5] - 3, beats[0] + 2, beats[-1] + 4):
+        qrs = np.sort(np.append(beats, extra))
+        ann = processing.delineate(ecg, 250, qrs)
+        assert ann.symbol.count("N") == len(beats)
+        assert ann.symbol == expected.symbol
+        np.testing.assert_array_equal(ann.sample, expected.sample)
+        np.testing.assert_array_equal(ann.num, expected.num)
+
+
 def test_annotation_fields():
     ecg, beats = make_ecg(250)
     ann = processing.delineate(ecg, 250, beats, record_name="rec", extension="ecg")
@@ -124,8 +136,8 @@ def test_annotation_fields():
 def test_annotation_can_be_written(tmp_path):
     ecg, beats = make_ecg(250)
     ann = processing.delineate(ecg, 250, beats, record_name="rec", extension="pu")
-    ann.wrann(write_dir=str(tmp_path))
-    read = wfdb.rdann(str(tmp_path / "rec"), "pu")
+    wfdb.write_annotations(tmp_path / "rec.pu", ann)
+    read = wfdb.read_annotations(tmp_path / "rec.pu")
     np.testing.assert_array_equal(read.sample, ann.sample)
     assert read.symbol == ann.symbol
     np.testing.assert_array_equal(read.num, ann.num)
@@ -155,14 +167,20 @@ def test_beats_at_the_edges_and_out_of_range():
 
 def test_record_100():
     """Every reference beat of MIT-BIH record 100 is delineated."""
-    record = wfdb.rdrecord("sample-data/100", channels=[0], sampto=21600)
-    ref = wfdb.rdann("sample-data/100", "atr", sampto=21600)
+    record = wfdb.read_record(
+        "sample-data/100",
+        kind="physical",
+        layout="uniform",
+        channels=[0],
+        stop=21600,
+    )
+    ref = wfdb.read_annotations("sample-data/100.atr", stop=21600)
     beats = ref.sample[np.isin(ref.symbol, ["N", "V", "A"])]
-    sig = record.p_signal[:, 0]
-    ann = processing.delineate(sig, record.fs, beats)
+    sig, fs = record.signals.values[:, 0], record.metadata.fs
+    ann = processing.delineate(sig, fs, beats)
     peaks = ann.sample[np.array(ann.symbol) == "N"]
     assert len(peaks) == len(beats)
-    assert np.max(np.abs(peaks - beats)) <= 0.05 * record.fs
+    assert np.max(np.abs(peaks - beats)) <= 0.05 * fs
     # Most beats in this record have a P and a T wave
     assert ann.symbol.count("p") >= 0.9 * len(beats)
     assert ann.symbol.count("t") >= 0.9 * len(beats)
