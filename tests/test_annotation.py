@@ -874,6 +874,8 @@ def test_truncated_annotation_file_names_the_file_and_byte(tmp_path):
             message = str(error)
             assert f"{record_name}.atr" in message, message
             offset = int(re.search(r"byte (\d+)", message).group(1))
-            assert 0 <= offset < len(raw), message
+            # the offset is where the incomplete annotation starts, so it has
+            # to fall inside the part of the file that is still there
+            assert 0 <= offset < cut, (cut, message)
         # Any other exception type propagates and fails the test.
     path.write_bytes(raw)
