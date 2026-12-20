@@ -158,3 +158,21 @@ def test_record_100_keeps_its_beats():
     after = processing.compare_annotations(qrs, corrected, int(0.1 * fields["fs"]))
     assert after.tp >= before.tp
     assert after.fp <= before.fp
+
+
+@pytest.mark.parametrize("offset", [-30, 30])
+def test_extra_detection_next_to_the_first_beat_is_removed(offset):
+    """A short interval at the start must not become its own median."""
+    beats = regular_beats()
+    signal = make_ecg(beats)
+    detected = np.sort(np.append(beats, beats[0] + offset))
+    np.testing.assert_array_equal(processing.correct_beats(signal, detected, FS), beats)
+
+
+@pytest.mark.parametrize("offset", [-30, 30])
+def test_extra_detection_next_to_the_last_beat_is_removed(offset):
+    """A short interval at the end must not become its own median."""
+    beats = regular_beats()
+    signal = make_ecg(beats)
+    detected = np.sort(np.append(beats, beats[-1] + offset))
+    np.testing.assert_array_equal(processing.correct_beats(signal, detected, FS), beats)

@@ -447,9 +447,15 @@ def _beat_amplitudes(signal, beats, half_width):
 
 
 def _local_median_rr(beats):
-    """Return the RR intervals and the median of those around each one."""
+    """Return the RR intervals and the median of those around each one.
+
+    The window is reflected at the ends of the record rather than padded by
+    repeating the first and last intervals. A repeated interval is counted
+    five times in its own window, so a short interval next to the first or
+    last beat becomes the local median itself and is never treated as short.
+    """
     rr = np.diff(beats).astype(np.float64)
-    return rr, median_filter(rr, size=_RR_MEDIAN_WINDOW, mode="nearest")
+    return rr, median_filter(rr, size=_RR_MEDIAN_WINDOW, mode="reflect")
 
 
 def _remove_extra_beats(beats, amplitudes):
