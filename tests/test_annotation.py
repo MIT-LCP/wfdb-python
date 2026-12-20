@@ -832,3 +832,48 @@ def test_custom_labels_are_a_dataframe_with_only_label_store():
     )
     assert isinstance(annotation.custom_labels, pd.DataFrame)
     assert annotation.custom_labels.values.tolist() == [[42, "CAL", "Calibration"]]
+
+
+def test_truncated_annotation_file_names_the_file_and_byte(tmp_path):
+    """A truncated annotation file fails with one clear, named error.
+
+    Write random annotations, read them back whole, then read the same file cut
+    at every byte. A cut that happens to end on a complete annotation may still
+    read; every other cut must raise ValueError naming the file and the byte
+    where reading stopped, never the IndexError or reshape error a raw read
+    produces.
+    """
+    rng = np.random.default_rng(20261220)
+    n_ann = 12
+    sample = np.cumsum(rng.integers(1, 400, n_ann)).astype(np.int64)
+    symbols = np.array(list("NVA|+~"))[rng.integers(0, 6, n_ann)]
+    notes = [f"note {i}" if rng.random() < 0.5 else None for i in range(n_ann)]
+    record_name = "trunc"
+    wfdb.wrann(
+        record_name,
+        "atr",
+        sample,
+        symbols,
+        fs=250,
+        aux_note=notes,
+        write_dir=str(tmp_path),
+    )
+    path = tmp_path / f"{record_name}.atr"
+    raw = path.read_bytes()
+
+    whole = wfdb.read_annotations(str(path))
+    assert list(whole.sample) == list(sample)
+    assert list(whole.symbol) == list(symbols)
+    assert list(whole.aux_note) == [note or "" for note in notes]
+
+    for cut in range(1, len(raw)):
+        path.write_bytes(raw[:cut])
+        try:
+            wfdb.read_annotations(str(path))
+        except ValueError as error:
+            message = str(error)
+            assert f"{record_name}.atr" in message, message
+            offset = int(re.search(r"byte (\d+)", message).group(1))
+            assert 0 <= offset < len(raw), message
+        # Any other exception type propagates and fails the test.
+    path.write_bytes(raw)

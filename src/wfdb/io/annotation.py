@@ -2510,14 +2510,22 @@ def rdann(
     # Read the file in byte pairs
     if is_archive:
         filebytes, ann_record_name = _load_archive_byte_pairs(record_name, extension)
+        ann_source = f"'{ann_record_name}.{extension}' in '{record_name}'"
     else:
         filebytes = load_byte_pairs(record_name, extension, pn_dir)
         ann_record_name = os.path.split(record_name)[1]
+        ann_source = f"'{record_name}.{extension}'"
 
     # Get WFDB annotation fields from the file bytes
-    sample, label_store, subtype, chan, num, aux_note = proc_ann_bytes(
-        filebytes, sampto
-    )
+    try:
+        sample, label_store, subtype, chan, num, aux_note = proc_ann_bytes(
+            filebytes, sampto
+        )
+    except _TruncatedAnnotationFile as error:
+        raise ValueError(
+            f"annotation file {ann_source} is truncated: reading stopped at "
+            f"byte {error.offset}, in the middle of an annotation"
+        ) from None
 
     # Get the indices of annotations that hold definition information about
     # the entire annotation file, and other empty annotations to be removed.
@@ -2638,6 +2646,32 @@ def check_read_inputs(sampfrom, sampto, return_label_elements):
     return return_label_elements
 
 
+class _TruncatedAnnotationFile(Exception):
+    """Internal signal that an annotation file ended before it was complete.
+
+    Carries the byte offset at which reading stopped so the caller, which knows
+    the file name, can raise one clear error for every kind of truncation.
+    """
+
+    def __init__(self, offset):
+        super().__init__(offset)
+        self.offset = offset
+
+
+class _BytePairs(list):
+    """Byte pairs that report the offset when a read runs past the end."""
+
+    def __getitem__(self, index):
+        try:
+            return super().__getitem__(index)
+        except IndexError:
+            if isinstance(index, int):
+                offset = max(index, 0) * 2
+            else:
+                offset = len(self) * 2
+            raise _TruncatedAnnotationFile(offset) from None
+
+
 def load_byte_pairs(record_name, extension, pn_dir):
     """Load the annotation file 1 byte at a time and arrange in pairs.
 
@@ -2660,18 +2694,25 @@ def load_byte_pairs(record_name, extension, pn_dir):
         The input filestream converted to an Nx2 array of unsigned bytes.
 
     """
+    filename = record_name + "." + extension
+
     # local or cloud file
     if pn_dir is None:
-        with _fsspec_open(record_name + "." + extension, "rb") as f:
-            filebytes = util.fromfile(f, "<u1").reshape([-1, 2])
+        with _fsspec_open(filename, "rb") as f:
+            raw = util.fromfile(f, "<u1")
 
     # PhysioNet file
     else:
-        filebytes = download._stream_annotation(
-            record_name + "." + extension, pn_dir
-        ).reshape([-1, 2])
+        raw = download._stream_annotation(filename, pn_dir)
 
-    return filebytes
+    if raw.size % 2:
+        raise ValueError(
+            f"annotation file '{filename}' is truncated: it is {raw.size} bytes "
+            f"long, and annotation data is read in 2-byte pairs, so reading "
+            f"stopped at byte {raw.size - 1}"
+        )
+
+    return raw.reshape([-1, 2])
 
 
 def _load_archive_byte_pairs(archive_path, extension):
@@ -2697,8 +2738,14 @@ def _load_archive_byte_pairs(archive_path, extension):
     with WFDBArchive(archive_path, mode="r") as archive:
         record_name = archive.header_file_name()[: -len(".hea")]
         with archive.open(f"{record_name}.{extension}") as f:
-            filebytes = util.fromfile(f, "<u1").reshape([-1, 2])
-    return filebytes, record_name
+            raw = util.fromfile(f, "<u1")
+    if raw.size % 2:
+        raise ValueError(
+            f"annotation file '{record_name}.{extension}' in '{archive_path}' is "
+            f"truncated: it is {raw.size} bytes long, and annotation data is read "
+            f"in 2-byte pairs, so reading stopped at byte {raw.size - 1}"
+        )
+    return raw.reshape([-1, 2]), record_name
 
 
 def proc_ann_bytes(filebytes, sampto):
@@ -2743,7 +2790,7 @@ def proc_ann_bytes(filebytes, sampto):
     # only store sample_diff
     sample_total = 0
     # Python ints are much faster to index one at a time than NumPy scalars.
-    pairs = filebytes.tolist()
+    pairs = _BytePairs(filebytes.tolist())
     # Byte pair index
     bpi = 0
 
