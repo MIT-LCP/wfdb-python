@@ -7,6 +7,7 @@ from wfdb.processing.basic import (
     resample_singlechan,
 )
 from wfdb.processing.beat_comparison import BxbResult, bxb, bxb_record, sumstats
+from wfdb.processing.delineate import delineate
 from wfdb.processing.evaluate import (
     Comparator,
     benchmark_mitdb,

@@ -67,6 +67,11 @@ Peaks
 
 .. autofunction:: correct_beats
 
+Wave Delineation
+----------------
+
+.. autofunction:: delineate
+
 Filters
 -------
 
