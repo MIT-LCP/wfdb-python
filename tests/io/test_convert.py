@@ -1273,6 +1273,39 @@ class TestWfdbToWav:
         assert not any(record.skew)
         np.testing.assert_array_equal(record.p_signal, expected.p_signal)
 
+    def test_fractional_sampling_frequency(self, tmp_path, monkeypatch):
+        """A fractional sampling frequency is rounded in the .wav file only.
+
+        WFDB's ``mit2wav`` writes 16 Hz for drive02 (15.5 Hz), and its header
+        keeps 15.5 Hz.
+        """
+        record_path = os.path.abspath("sample-data/drive02")
+        monkeypatch.chdir(tmp_path)
+        wfdb_to_wav(record_path, sampto=1000, write_header=True)
+
+        with wave.open("drive02.wav", "rb") as wav:
+            assert wav.getframerate() == 16
+        record = rdrecord("drive02")
+        expected = rdrecord(record_path, sampto=1000)
+        assert record.fs == 15.5
+        np.testing.assert_array_equal(record.p_signal, expected.p_signal)
+
+    def test_sampling_frequency_below_half_hz(self, tmp_path, monkeypatch):
+        """A sampling frequency that rounds to 0 Hz cannot be written."""
+        monkeypatch.chdir(tmp_path)
+        wrsamp(
+            "slow",
+            fs=0.4,
+            units=["mV"],
+            sig_name=["x"],
+            d_signal=np.array([[1], [2]]),
+            fmt=["16"],
+            adc_gain=[200],
+            baseline=[0],
+        )
+        with pytest.raises(ValueError, match="rounds to 0 Hz"):
+            wfdb_to_wav("slow")
+
     def test_channels(self, tmp_path):
         """Only the selected channels are written."""
         wav_file = str(tmp_path / "out.wav")
