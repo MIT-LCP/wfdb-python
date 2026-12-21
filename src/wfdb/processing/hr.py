@@ -305,6 +305,10 @@ def rr2ann(rr_array, record_name, extension, fs=250, as_time=False):
     (For exceptions, see the `as_time` parameter below.). An optional second column may
     be provided which gives the respective annotation mnemonic.
 
+    Times and cumulative intervals are rounded to the nearest sample with halves
+    rounding up, as in the WFDB library. When `as_time` is False, zero and negative
+    intervals are skipped, matching WFDB's ``rr2ann``.
+
     Parameters
     ----------
     rr_array : ndarray
@@ -351,21 +355,28 @@ def rr2ann(rr_array, record_name, extension, fs=250, as_time=False):
     >>> processing.rr2ann(rr_array, 'sample_ann', 'atr')
 
     """
+    rr_array = np.asarray(rr_array)
     try:
         ann_sample = rr_array[:, 0]
     except IndexError:
         ann_sample = rr_array
 
-    # With a symbol column, the array holds strings, so convert the numbers.
-    if as_time:
-        ann_sample = np.round(fs * ann_sample.astype(np.float64)).astype(np.int64)
-    else:
-        # Sum as floats and round once, so fractional intervals don't drift.
-        ann_sample = np.round(np.cumsum(ann_sample.astype(np.float64))).astype(np.int64)
-
     try:
         ann_symbol = rr_array[:, 1].tolist()
     except IndexError:
         ann_symbol = rr_array.shape[0] * ['"']
+
+    # With a symbol column, the array holds strings, so convert the numbers.
+    # Halves round up, as in the WFDB library.
+    values = ann_sample.astype(np.float64)
+    if as_time:
+        ann_sample = np.floor(fs * values + 0.5).astype(np.int64)
+    else:
+        # Skip zero and negative intervals, as WFDB's rr2ann does.
+        keep = values > 0
+        values = values[keep]
+        ann_symbol = [sym for sym, k in zip(ann_symbol, keep) if k]
+        # Sum as floats and round once, so fractional intervals don't drift.
+        ann_sample = np.floor(np.cumsum(values) + 0.5).astype(np.int64)
 
     wrann(record_name, extension, ann_sample, symbol=ann_symbol)

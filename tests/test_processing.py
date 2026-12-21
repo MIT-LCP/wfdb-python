@@ -956,11 +956,75 @@ class TestRr2Ann:
         assert ann.symbol == ["V", "N", "V"]
 
     def test_fractional_intervals(self, tmp_path, monkeypatch):
-        """Fractional intervals are summed before rounding, so they don't drift."""
+        """Fractional intervals are summed before rounding, with halves up."""
         monkeypatch.chdir(tmp_path)
         processing.hr.rr2ann(np.array([4.5, 4.5, 4.5]), "t", "atr")
-        np.testing.assert_array_equal(wfdb.rdann("t", "atr").sample, [4, 9, 14])
+        np.testing.assert_array_equal(wfdb.rdann("t", "atr").sample, [5, 9, 14])
 
         rr_array = np.array([[4.5, 4.5, 4.5], ["V", "N", "V"]]).T
         processing.hr.rr2ann(rr_array, "t", "atr")
-        np.testing.assert_array_equal(wfdb.rdann("t", "atr").sample, [4, 9, 14])
+        np.testing.assert_array_equal(wfdb.rdann("t", "atr").sample, [5, 9, 14])
+
+    @pytest.mark.parametrize(
+        "intervals, expected",
+        [
+            ([0.5] * 6, [1, 1, 2, 2, 3, 3]),
+            ([72.5] * 3, [73, 145, 218]),
+            ([4.5, 4.5, 4.5], [5, 9, 14]),
+        ],
+    )
+    def test_half_sample_intervals_round_up(
+        self, tmp_path, monkeypatch, intervals, expected
+    ):
+        """Half-sample cumulative intervals round up, matching WFDB C."""
+        monkeypatch.chdir(tmp_path)
+        processing.hr.rr2ann(intervals, "t", "atr")
+        np.testing.assert_array_equal(wfdb.rdann("t", "atr").sample, expected)
+
+    def test_half_sample_times_round_up(self, tmp_path, monkeypatch):
+        """Half-sample times round up, matching WFDB C."""
+        monkeypatch.chdir(tmp_path)
+        times = np.array([0.1, 0.3, 0.5])
+        processing.hr.rr2ann(times, "t", "atr", fs=25, as_time=True)
+        np.testing.assert_array_equal(wfdb.rdann("t", "atr").sample, [3, 8, 13])
+
+    def test_zero_time_kept(self, tmp_path, monkeypatch):
+        """A time of zero is kept when as_time is True."""
+        monkeypatch.chdir(tmp_path)
+        # Use a beat symbol because rdann drops sample 0 with '"' (NOTE).
+        rr_array = np.array([[0.0, 0.1, 0.3], ["N", "N", "N"]]).T
+        processing.hr.rr2ann(rr_array, "t", "atr", fs=25, as_time=True)
+        np.testing.assert_array_equal(wfdb.rdann("t", "atr").sample, [0, 3, 8])
+
+    @pytest.mark.parametrize(
+        "intervals, expected",
+        [
+            ([100, 0, 100], [100, 200]),
+            ([100, -50, 100], [100, 200]),
+            ([100, np.nan, 50], [100, 150]),
+        ],
+    )
+    def test_skips_non_positive_intervals(
+        self, tmp_path, monkeypatch, intervals, expected
+    ):
+        """Zero, negative, and NaN intervals are skipped, matching WFDB C."""
+        monkeypatch.chdir(tmp_path)
+        processing.hr.rr2ann(intervals, "t", "atr")
+        np.testing.assert_array_equal(wfdb.rdann("t", "atr").sample, expected)
+
+    def test_skips_non_positive_intervals_with_symbols(self, tmp_path, monkeypatch):
+        """Symbols are skipped along with zero and negative intervals."""
+        monkeypatch.chdir(tmp_path)
+        rr_array = np.array([[100, 0, -5, 50], ["N", "V", "S", "N"]]).T
+        processing.hr.rr2ann(rr_array, "t", "atr")
+
+        ann = wfdb.rdann("t", "atr")
+        np.testing.assert_array_equal(ann.sample, [100, 150])
+        assert ann.symbol == ["N", "N"]
+
+    @pytest.mark.parametrize("rr_array", [np.array([]), np.empty((0, 2)), [0, -1, 0]])
+    def test_empty_after_filtering_raises(self, tmp_path, monkeypatch, rr_array):
+        """wrann rejects empty output from empty or non-positive inputs."""
+        monkeypatch.chdir(tmp_path)
+        with pytest.raises(ValueError, match="length greater than 0"):
+            processing.hr.rr2ann(rr_array, "t", "atr")
