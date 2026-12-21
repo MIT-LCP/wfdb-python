@@ -140,6 +140,29 @@ def test_ann2rr_time_range(mixed_annotations, start_time, stop_time, expected):
     np.testing.assert_array_equal(intervals, expected)
 
 
+def test_ann2rr_without_sampling_frequency(tmp_path):
+    """An annotation file with no header or time resolution has no fs.
+
+    WFDB C's ``ann2rr -r beats -a atr`` prints 100, 50 and 250 for this file.
+    Sample intervals need no sampling frequency; times in seconds do.
+    """
+    annotation = wfdb.Annotation(
+        record_name="beats",
+        extension="atr",
+        sample=np.array([100, 150, 400]),
+        symbol=["N", "V", "N"],
+    )
+    wfdb.write_annotations(tmp_path / "beats.atr", annotation)
+    record = str(tmp_path / "beats")
+
+    intervals = processing.ann2rr(record, "atr")
+
+    np.testing.assert_array_equal(intervals, [100, 50, 250])
+    for kwargs in [{"format": "s"}, {"start_time": 1}, {"stop_time": 1}]:
+        with pytest.raises(ValueError, match="no sampling frequency"):
+            processing.ann2rr(record, "atr", **kwargs)
+
+
 def test_ann2rr_start_after_stop(mixed_annotations):
     with pytest.raises(ValueError, match="start_time"):
         processing.ann2rr(mixed_annotations, "atr", start_time=2, stop_time=1)

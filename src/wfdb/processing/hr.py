@@ -239,7 +239,9 @@ def ann2rr(
     Raises
     ------
     ValueError
-        If `start_time` is after `stop_time`.
+        If `start_time` is after `stop_time`, or if the annotation file has
+        no sampling frequency and `format`, `start_time` or `stop_time` needs
+        one.
 
     Examples
     --------
@@ -262,6 +264,14 @@ def ann2rr(
         record_name, extension, pn_dir=pn_dir, return_label_elements=["label_store"]
     )
 
+    if ann.fs is None and (
+        format in ("s", "m", "h") or start_time is not None or stop_time is not None
+    ):
+        raise ValueError(
+            "The annotation file has no sampling frequency, so times and "
+            "intervals in seconds, minutes or hours cannot be computed"
+        )
+
     samples = ann.sample
     if not all_annotations:
         samples = samples[np.isin(ann.label_store, np.flatnonzero(is_qrs))]
@@ -280,17 +290,15 @@ def ann2rr(
     if samples.size:
         rr_interval = np.insert(rr_interval, 0, samples[0] - start)
 
-    time_interval = rr_interval / ann.fs
-
-    # Already given in seconds (format == 's')
     if format == "s":
-        out_interval = time_interval
+        out_interval = rr_interval / ann.fs
     elif format == "m":
-        out_interval = time_interval / 60
+        out_interval = rr_interval / ann.fs / 60
     elif format == "h":
-        out_interval = time_interval / (60 * 60)
+        out_interval = rr_interval / ann.fs / (60 * 60)
     else:
-        out_interval = np.around(time_interval * ann.fs).astype(np.int64)
+        # Sample intervals need no sampling frequency
+        out_interval = np.asarray(rr_interval, dtype=np.int64)
 
     if as_array:
         return out_interval
