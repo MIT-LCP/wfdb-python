@@ -1767,7 +1767,7 @@ def gqrs_detect(
         the `d_sig`, `adc_gain`, and `adc_zero` parameters. There may be minor
         differences in detection results (ie. an occasional 1 sample
         difference) between using `signal` and `d_sig`. To replicate the exact
-        output of the original GQRS algorithm, use the `d_sig` argument
+        output of the original GQRS algorithm, use the `digital_signal` argument
         instead, with the parameters described in the notes below. ``sig``
         remains an alias for ``signal``.
     fs : int, float, optional

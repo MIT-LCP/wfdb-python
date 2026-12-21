@@ -442,14 +442,17 @@ class TestProcessing:
         those four values, ``gqrs_detect`` gives the same beats. With its own
         defaults, it misses the beat at sample 64.
         """
-        record = wfdb.rdrecord("sample-data/100", channels=[0], physical=False)
+        record = wfdb.read_record(
+            "sample-data/100", kind="digital", layout="uniform", channels=[0]
+        )
+        signal = wfdb.read_header("sample-data/100").signals[0]
         reference = wfdb.read_annotations("sample-data/100.qrs")
         expected = reference.sample[np.array(reference.symbol) == "N"]
         kwargs = dict(
-            d_sig=record.d_signal[:, 0],
-            fs=record.fs,
-            adc_gain=record.adc_gain[0],
-            adc_zero=record.adc_zero[0],
+            digital_signal=record.signals.values[:, 0],
+            fs=record.metadata.fs,
+            adc_gain=signal.adc_gain,
+            adc_zero=signal.adc_zero,
         )
 
         peaks = processing.gqrs_detect(
