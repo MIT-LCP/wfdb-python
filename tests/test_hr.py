@@ -146,13 +146,13 @@ def test_ann2rr_without_sampling_frequency(tmp_path):
     WFDB C's ``ann2rr -r beats -a atr`` prints 100, 50 and 250 for this file.
     Sample intervals need no sampling frequency; times in seconds do.
     """
-    wfdb.wrann(
-        "beats",
-        "atr",
-        np.array([100, 150, 400]),
+    annotation = wfdb.Annotation(
+        record_name="beats",
+        extension="atr",
+        sample=np.array([100, 150, 400]),
         symbol=["N", "V", "N"],
-        write_dir=str(tmp_path),
     )
+    wfdb.write_annotations(tmp_path / "beats.atr", annotation)
     record = str(tmp_path / "beats")
 
     intervals = processing.ann2rr(record, "atr")
