@@ -1023,8 +1023,11 @@ class TestRr2Ann:
         assert ann.symbol == ["N", "N"]
 
     @pytest.mark.parametrize("rr_array", [np.array([]), np.empty((0, 2)), [0, -1, 0]])
-    def test_empty_after_filtering_raises(self, tmp_path, monkeypatch, rr_array):
-        """wrann rejects empty output from empty or non-positive inputs."""
+    def test_empty_after_filtering(self, tmp_path, monkeypatch, rr_array):
+        """Empty or non-positive inputs write an empty annotation file."""
         monkeypatch.chdir(tmp_path)
-        with pytest.raises(ValueError, match="length greater than 0"):
-            processing.hr.rr2ann(rr_array, "t", "atr")
+        processing.hr.rr2ann(rr_array, "t", "atr")
+
+        ann = wfdb.rdann("t", "atr")
+        assert ann.sample.size == 0
+        assert ann.symbol == []
