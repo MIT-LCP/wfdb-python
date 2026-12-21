@@ -1768,7 +1768,8 @@ def gqrs_detect(
         differences in detection results (ie. an occasional 1 sample
         difference) between using `signal` and `d_sig`. To replicate the exact
         output of the original GQRS algorithm, use the `d_sig` argument
-        instead. ``sig`` remains an alias for ``signal``.
+        instead, with the parameters described in the notes below. ``sig``
+        remains an alias for ``signal``.
     fs : int, float, optional
         The sampling frequency of the signal.
     digital_signal : 1d numpy array, optional
@@ -1813,6 +1814,12 @@ def gqrs_detect(
     Notes
     -----
     This function should not be used for signals with fs <= 50Hz.
+
+    The default parameters are those of the ``gqrs.conf`` file distributed
+    with WFDB, so the results match ``gqrs -c gqrs.conf``. Without a
+    configuration file, WFDB's ``gqrs`` uses ``RRmin=0.2``, ``RTmin=0.21``,
+    ``RTmax=0.35`` and ``QRSamin=150`` instead, and can find different beats.
+    To match ``gqrs`` run without ``-c``, pass these four values.
 
     The algorithm theoretically works as follows:
 

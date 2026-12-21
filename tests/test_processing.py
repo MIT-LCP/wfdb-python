@@ -435,6 +435,31 @@ class TestProcessing:
 
         assert np.array_equal(peaks, expected_peaks)
 
+    def test_gqrs_matches_wfdb_gqrs_without_configuration_file(self):
+        """
+        ``sample-data/100.qrs`` was written by ``gqrs -r 100``, which uses
+        WFDB's built-in parameters rather than those of ``gqrs.conf``. With
+        those four values, ``gqrs_detect`` gives the same beats. With its own
+        defaults, it misses the beat at sample 64.
+        """
+        record = wfdb.rdrecord("sample-data/100", channels=[0], physical=False)
+        reference = wfdb.read_annotations("sample-data/100.qrs")
+        expected = reference.sample[np.array(reference.symbol) == "N"]
+        kwargs = dict(
+            d_sig=record.d_signal[:, 0],
+            fs=record.fs,
+            adc_gain=record.adc_gain[0],
+            adc_zero=record.adc_zero[0],
+        )
+
+        peaks = processing.gqrs_detect(
+            **kwargs, RRmin=0.2, RTmin=0.21, RTmax=0.35, QRSamin=150
+        )
+
+        assert len(expected) == 2273
+        np.testing.assert_array_equal(peaks, expected)
+        assert 64 not in processing.gqrs_detect(**kwargs)
+
     @staticmethod
     def _run_gqrs(x, fs, adc_gain, adc_zero):
         """Run GQRS, and return its annotations and final state."""
