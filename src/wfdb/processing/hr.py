@@ -307,7 +307,8 @@ def rr2ann(rr_array, record_name, extension, fs=250, as_time=False):
 
     Times and cumulative intervals are rounded to the nearest sample with halves
     rounding up, as in the WFDB library. When `as_time` is False, zero and negative
-    intervals are skipped, matching WFDB's ``rr2ann``.
+    intervals are skipped, matching WFDB's ``rr2ann``. Unlike WFDB's ``rr2ann``, a
+    time of 0 is kept when `as_time` is True.
 
     Parameters
     ----------

@@ -979,22 +979,24 @@ class TestRr2Ann:
         """Half-sample cumulative intervals round up, matching WFDB C."""
         monkeypatch.chdir(tmp_path)
         processing.hr.rr2ann(intervals, "t", "atr")
-        np.testing.assert_array_equal(wfdb.rdann("t", "atr").sample, expected)
+        ann = wfdb.read_annotations(tmp_path / "t.atr")
+        np.testing.assert_array_equal(ann.sample, expected)
 
     def test_half_sample_times_round_up(self, tmp_path, monkeypatch):
         """Half-sample times round up, matching WFDB C."""
         monkeypatch.chdir(tmp_path)
         times = np.array([0.1, 0.3, 0.5])
         processing.hr.rr2ann(times, "t", "atr", fs=25, as_time=True)
-        np.testing.assert_array_equal(wfdb.rdann("t", "atr").sample, [3, 8, 13])
+        ann = wfdb.read_annotations(tmp_path / "t.atr")
+        np.testing.assert_array_equal(ann.sample, [3, 8, 13])
 
     def test_zero_time_kept(self, tmp_path, monkeypatch):
         """A time of zero is kept when as_time is True."""
         monkeypatch.chdir(tmp_path)
-        # Use a beat symbol because rdann drops sample 0 with '"' (NOTE).
-        rr_array = np.array([[0.0, 0.1, 0.3], ["N", "N", "N"]]).T
-        processing.hr.rr2ann(rr_array, "t", "atr", fs=25, as_time=True)
-        np.testing.assert_array_equal(wfdb.rdann("t", "atr").sample, [0, 3, 8])
+        times = np.array([0.0, 0.1, 0.3])
+        processing.hr.rr2ann(times, "t", "atr", fs=25, as_time=True)
+        ann = wfdb.read_annotations(tmp_path / "t.atr")
+        np.testing.assert_array_equal(ann.sample, [0, 3, 8])
 
     @pytest.mark.parametrize(
         "intervals, expected",
@@ -1010,7 +1012,8 @@ class TestRr2Ann:
         """Zero, negative, and NaN intervals are skipped, matching WFDB C."""
         monkeypatch.chdir(tmp_path)
         processing.hr.rr2ann(intervals, "t", "atr")
-        np.testing.assert_array_equal(wfdb.rdann("t", "atr").sample, expected)
+        ann = wfdb.read_annotations(tmp_path / "t.atr")
+        np.testing.assert_array_equal(ann.sample, expected)
 
     def test_skips_non_positive_intervals_with_symbols(self, tmp_path, monkeypatch):
         """Symbols are skipped along with zero and negative intervals."""
@@ -1018,7 +1021,7 @@ class TestRr2Ann:
         rr_array = np.array([[100, 0, -5, 50], ["N", "V", "S", "N"]]).T
         processing.hr.rr2ann(rr_array, "t", "atr")
 
-        ann = wfdb.rdann("t", "atr")
+        ann = wfdb.read_annotations(tmp_path / "t.atr")
         np.testing.assert_array_equal(ann.sample, [100, 150])
         assert ann.symbol == ["N", "N"]
 
@@ -1028,6 +1031,6 @@ class TestRr2Ann:
         monkeypatch.chdir(tmp_path)
         processing.hr.rr2ann(rr_array, "t", "atr")
 
-        ann = wfdb.rdann("t", "atr")
+        ann = wfdb.read_annotations(tmp_path / "t.atr")
         assert ann.sample.size == 0
         assert ann.symbol == []
