@@ -1003,17 +1003,24 @@ class TestRr2Ann:
         [
             ([100, 0, 100], [100, 200]),
             ([100, -50, 100], [100, 200]),
-            ([100, np.nan, 50], [100, 150]),
         ],
     )
     def test_skips_non_positive_intervals(
         self, tmp_path, monkeypatch, intervals, expected
     ):
-        """Zero, negative, and NaN intervals are skipped, matching WFDB C."""
+        """Zero and negative intervals are skipped, matching WFDB C."""
         monkeypatch.chdir(tmp_path)
         processing.hr.rr2ann(intervals, "t", "atr")
         ann = wfdb.read_annotations(tmp_path / "t.atr")
         np.testing.assert_array_equal(ann.sample, expected)
+
+    @pytest.mark.parametrize("bad_value", [np.nan, np.inf, -np.inf])
+    @pytest.mark.parametrize("as_time", [False, True])
+    def test_rejects_non_finite_values(self, tmp_path, monkeypatch, bad_value, as_time):
+        """Non-finite intervals and times raise ValueError."""
+        monkeypatch.chdir(tmp_path)
+        with pytest.raises(ValueError, match="finite"):
+            processing.hr.rr2ann([1.0, bad_value, 2.0], "t", "atr", as_time=as_time)
 
     def test_skips_non_positive_intervals_with_symbols(self, tmp_path, monkeypatch):
         """Symbols are skipped along with zero and negative intervals."""

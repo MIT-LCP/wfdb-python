@@ -341,6 +341,11 @@ def rr2ann(rr_array, record_name, extension, fs=250, as_time=False):
     -------
     N/A
 
+    Raises
+    ------
+    ValueError
+        If `rr_array` contains non-finite values (NaN or infinity).
+
     Examples
     --------
     Using times of occurrence as input:
@@ -370,6 +375,8 @@ def rr2ann(rr_array, record_name, extension, fs=250, as_time=False):
     # With a symbol column, the array holds strings, so convert the numbers.
     # Halves round up, as in the WFDB library.
     values = ann_sample.astype(np.float64)
+    if not np.all(np.isfinite(values)):
+        raise ValueError("rr_array must only contain finite values")
     if as_time:
         ann_sample = np.floor(fs * values + 0.5).astype(np.int64)
     else:
