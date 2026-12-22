@@ -19,8 +19,14 @@ class TimedSegment:
     samples : ndarray
         Index of each of the segment's samples in the input. Samples left out
         because no channel is present are not included.
+    frame : int
+        The segment's first frame, counted from the first sample.
     start_time : datetime.datetime or float
-        Time of the segment's first sample, in the form of the input times.
+        Time of the segment's first frame: the time of the first sample plus
+        ``frame / fs``, in the form of the input times. Because frames are
+        counted from the intervals between samples, this can differ slightly
+        from the time of the segment's first sample. Passing it to
+        :meth:`wfdb.SegmentedRecordWriter.add` puts the segment at ``frame``.
     n_frames : int
         Number of frames in the segment, including filled gaps.
     frames : ndarray
@@ -31,6 +37,7 @@ class TimedSegment:
     start: int
     stop: int
     samples: np.ndarray
+    frame: int
     start_time: datetime.datetime | float
     n_frames: int
     frames: np.ndarray
@@ -78,6 +85,13 @@ def split_segments(
     segment. A longer interval leaves a gap in the segment, filled with
     missing samples, of the number of frames it rounds to. An interval longer
     than ``max_gap`` starts a new segment.
+
+    Segments split at ``max_duration``, or where the channels change without
+    a gap, follow each other without a gap. After a gap longer than
+    ``max_gap``, the count starts again from the time of the next sample, so
+    clock drift does not build up across a long record. Each segment's
+    ``start_time`` is the time of its first frame on this count, so the
+    segments can be given to :class:`wfdb.SegmentedRecordWriter` in order.
 
     Parameters
     ----------
@@ -169,21 +183,37 @@ def split_segments(
     kept = np.flatnonzero(keep)
     if kept.size == 0:
         return []
+    elapsed = seconds[kept] - seconds[kept[0]]
     # Frames from one kept sample to the next, and where a segment must end.
-    intervals = np.diff(seconds[kept]) * fs
+    intervals = np.diff(elapsed) * fs
     steps = np.where(intervals > 1.5, np.floor(intervals + 0.5), 1).astype(np.int64)
-    breaks = intervals > 1.5
+    gap_breaks = intervals > 1.5
     if max_gap is not None:
-        gaps = np.diff(seconds[kept]) - 1 / fs
-        breaks &= gaps > max_gap + 1e-9
+        gap_breaks &= np.diff(elapsed) - 1 / fs > max_gap + 1e-9
+    breaks = gap_breaks.copy()
     if present is not None:
         breaks |= np.any(present[kept[1:]] != present[kept[:-1]], axis=1)
+
+    # The frame of each sample in the record. Within a run of samples between
+    # gaps, frames are counted from the intervals. After a gap, the count
+    # starts again from the sample's time, so that clock drift doesn't build
+    # up over a long record, but never before the end of the previous run.
+    record_frames = np.empty(kept.size, dtype=np.int64)
+    block_starts = np.r_[0, np.flatnonzero(gap_breaks) + 1]
+    block_stops = np.r_[block_starts[1:], kept.size]
+    end = 0
+    for block_start, block_stop in zip(block_starts.tolist(), block_stops.tolist()):
+        first = max(int(np.floor(elapsed[block_start] * fs + 0.5)), end)
+        record_frames[block_start:block_stop] = (
+            first + np.r_[0, np.cumsum(steps[block_start : block_stop - 1])]
+        )
+        end = int(record_frames[block_stop - 1]) + 1
+
     run_starts = np.r_[0, np.flatnonzero(breaks) + 1]
     run_stops = np.r_[run_starts[1:], kept.size]
-
     segments = []
     for run_start, run_stop in zip(run_starts.tolist(), run_stops.tolist()):
-        frames = np.r_[0, np.cumsum(steps[run_start : run_stop - 1])]
+        frames = record_frames[run_start:run_stop]
         first = 0
         while first < frames.size:
             last = frames.size
@@ -194,9 +224,10 @@ def split_segments(
             segments.append(
                 _segment(
                     kept[run_start + first : run_start + last],
-                    frames[first:last] - frames[first],
+                    frames[first:last],
+                    fs,
                     origin,
-                    seconds,
+                    seconds[kept[0]],
                     as_datetime,
                 )
             )
@@ -204,22 +235,26 @@ def split_segments(
     return segments
 
 
-def _segment(samples, frames, origin, seconds, as_datetime):
+def _segment(samples, record_frames, fs, origin, first_time, as_datetime):
     samples = np.asarray(samples, dtype=np.int64)
-    frames = np.asarray(frames, dtype=np.int64)
-    start_time = seconds[samples[0]]
+    frame = int(record_frames[0])
+    frames = np.asarray(record_frames, dtype=np.int64) - frame
+    # The time of the segment's first frame on the record's timeline, which
+    # can differ slightly from the first sample's own time.
+    offset = first_time + frame / fs
     if as_datetime:
         if isinstance(origin, _Zoned):
-            moment = origin.utc + datetime.timedelta(seconds=float(start_time))
+            moment = origin.utc + datetime.timedelta(seconds=float(offset))
             start_time = moment.astimezone(origin.zone)
         else:
-            start_time = origin + datetime.timedelta(seconds=float(start_time))
+            start_time = origin + datetime.timedelta(seconds=float(offset))
     else:
-        start_time = float(origin + start_time)
+        start_time = float(origin + offset)
     return TimedSegment(
         start=int(samples[0]),
         stop=int(samples[-1]) + 1,
         samples=samples,
+        frame=frame,
         start_time=start_time,
         n_frames=int(frames[-1]) + 1,
         frames=frames,

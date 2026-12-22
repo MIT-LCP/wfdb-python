@@ -19,7 +19,7 @@ def test_contiguous_samples():
     segments = wfdb.split_segments(np.arange(100) / 10, fs=10)
     assert _summary(segments) == [(0, 100, 100)]
     np.testing.assert_array_equal(segments[0].frames, np.arange(100))
-    assert segments[0].start_time == 0.0
+    assert (segments[0].frame, segments[0].start_time) == (0, 0.0)
 
 
 @pytest.mark.parametrize(
@@ -146,6 +146,47 @@ def test_max_duration_includes_filled_gaps():
     times = np.r_[np.arange(5), np.arange(8, 15)] / 10
     segments = wfdb.split_segments(times, fs=10, max_gap=1, max_duration=1)
     assert _summary(segments) == [(0, 7, 10), (7, 12, 5)]
+
+
+def test_duration_splits_follow_each_other():
+    """Segments split at max_duration continue the frame count."""
+    times = [START + datetime.timedelta(seconds=i / 10.01) for i in range(1000)]
+    segments = wfdb.split_segments(times, fs=10, max_duration=10)
+
+    assert [segment.frame for segment in segments] == list(range(0, 1000, 100))
+    assert {segment.n_frames for segment in segments} == {100}
+    # Each start time is the time of the segment's first frame, which drifts
+    # from the time of its first sample.
+    for segment in segments:
+        assert segment.start_time == START + datetime.timedelta(
+            seconds=segment.frame / 10
+        )
+    assert segments[-1].start_time != times[segments[-1].start]
+
+
+def test_channel_changes_follow_each_other():
+    """A segment that starts where the channels change continues the count."""
+    times = np.arange(1000) / 10.01
+    present = np.ones((1000, 2), dtype=bool)
+    present[600:, 1] = False
+    first, second = wfdb.split_segments(times, fs=10, channels_present=present)
+    assert (second.frame, second.start_time) == (600, 60.0)
+
+
+def test_count_restarts_after_a_gap():
+    """After a gap, frames are counted from the time of the next sample."""
+    times = np.r_[np.arange(10_000) / 10.01, 10_000 / 10.01 + 60 + np.arange(10)]
+    first, second = wfdb.split_segments(times, fs=10, max_gap=1)
+    assert first.n_frames == 10_000
+    assert second.frame == int(np.floor(times[10_000] * 10 + 0.5))
+    assert second.frame < 10_000 + 600
+
+
+def test_count_never_goes_back_after_a_gap():
+    """A gap shorter than the drift before it leaves no gap in the count."""
+    times = np.r_[np.arange(10_000) / 10.5, 10_000 / 10.5 + 3 + np.arange(10)]
+    first, second = wfdb.split_segments(times, fs=10, max_gap=1)
+    assert second.frame == first.n_frames == 10_000
 
 
 def test_channels_present():
