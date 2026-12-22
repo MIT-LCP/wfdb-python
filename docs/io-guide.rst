@@ -818,6 +818,25 @@ For example, write a selected window while keeping its segment boundaries::
     )
     segments.write("selected-segments")
 
+To write a new multi-segment record from your own data, use
+``SegmentedRecordWriter``. Add each segment with its start time, and the writer
+fills every gap with a ``~`` segment, so that each segment is read at its own
+time. Each segment is written as it is added, so only one segment needs to be
+in memory. When the writer is closed, it writes the layout and master headers.
+If an error ends the ``with`` block, nothing is written::
+
+    with wfdb.SegmentedRecordWriter("record", fs=125, formats="16") as writer:
+        for start, values, names, units in segments:
+            writer.add(values, start=start, channel_names=names, units=units)
+
+``add`` takes the same values and options as ``write_signals``, or a
+``RecordData``. A signal sampled faster than the record's frame rate can be
+given with ``signal_fs``, which must be a whole multiple of the frame rate. A
+signal's units and samples per frame must be the same in every segment. In the
+layout segment, each signal gets the largest ADC gain it has in any segment,
+so that readers that convert every segment to the layout's gain lose no
+precision.
+
 ``MultiRecord.segment_views`` is a read-only snapshot derived from the current
 ``seg_name`` and ``seg_len`` lists. Each descriptor also has an ``index``,
 ``kind``, and ``n_frames``. The property returns ``None`` if the segment lists

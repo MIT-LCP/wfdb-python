@@ -137,6 +137,57 @@ def _record_fields(name, data, *, segment_count, frame_count, date, time, commen
     }
 
 
+def _layout_signal_line(name, adc_gain, baseline, units, samples_per_frame):
+    """Return a layout-segment signal line, which has no signal file."""
+    # The name can only follow the ADC resolution, ADC zero, initial value,
+    # checksum and block size. Zero means each of these is not given.
+    return _header._ParsedSignalLine(
+        file_name="~",
+        fmt="0",
+        samps_per_frame=samples_per_frame,
+        skew=None,
+        byte_offset=None,
+        adc_gain=adc_gain,
+        baseline=baseline,
+        units=units,
+        adc_res=0,
+        adc_zero=0,
+        init_value=0,
+        checksum=0,
+        block_size=0,
+        sig_name=name,
+    )
+
+
+def _write_layout_lines(staging, name, fields, signals):
+    """Write a variable-layout header from its record fields and signal lines."""
+    fields_to_write = _header._select_record_header_fields(fields, multi_segment=False)
+    everything = list(range(len(signals)))
+    channel_fields = {
+        key: everything
+        for key in (
+            "file_name",
+            "fmt",
+            "adc_gain",
+            "baseline",
+            "units",
+            "adc_res",
+            "adc_zero",
+            "init_value",
+            "checksum",
+            "block_size",
+            "sig_name",
+        )
+    }
+    channel_fields["samps_per_frame"] = [
+        index for index, signal in enumerate(signals) if signal.samps_per_frame != 1
+    ]
+    lines = _header._serialize_single_header_lines(
+        fields, signals, fields_to_write, channel_fields
+    )
+    _header._write_header_lines(name, lines, staging, None)
+
+
 def _write_layout_header(staging, name, data, date, time):
     """Write a selected variable-layout header from explicit channel fields."""
     fields = _record_fields(
@@ -152,35 +203,15 @@ def _write_layout_header(staging, name, data, date, time):
     for channel, source_index in enumerate(data.source_selection.channels):
         source = data.channel_header.signals[source_index]
         signals.append(
-            _header._ParsedSignalLine(
-                file_name="~",
-                fmt="0",
-                samps_per_frame=data.metadata.samples_per_frame[channel],
-                skew=None,
-                byte_offset=None,
-                adc_gain=source.adc_gain or 200,
-                baseline=source.baseline if source.baseline is not None else 0,
-                units=source.units or "mV",
-                adc_res=None,
-                adc_zero=None,
-                init_value=None,
-                checksum=None,
-                block_size=None,
-                sig_name=data.metadata.channel_names[channel],
+            _layout_signal_line(
+                data.metadata.channel_names[channel],
+                source.adc_gain or 200,
+                source.baseline if source.baseline is not None else 0,
+                source.units or "mV",
+                data.metadata.samples_per_frame[channel],
             )
         )
-    fields_to_write = _header._select_record_header_fields(fields, multi_segment=False)
-    channel_fields = {
-        key: list(range(data.metadata.n_signals))
-        for key in ("file_name", "fmt", "adc_gain", "baseline", "units", "sig_name")
-    }
-    channel_fields["samps_per_frame"] = [
-        index for index, spf in enumerate(data.metadata.samples_per_frame) if spf != 1
-    ]
-    lines = _header._serialize_single_header_lines(
-        fields, signals, fields_to_write, channel_fields
-    )
-    _header._write_header_lines(name, lines, staging, None)
+    _write_layout_lines(staging, name, fields, signals)
 
 
 def _write_master_header(staging, name, data, segments, date, time):
