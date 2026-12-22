@@ -10,7 +10,7 @@ import pytest
 from scipy.io import loadmat
 
 from wfdb.io.annotation import rdann
-from wfdb.io.convert import wfdb_to_wav
+from wfdb.io.convert import read_wav, wfdb_to_wav
 from wfdb.io.convert.csv import csv2ann, csv_to_wfdb
 from wfdb.io.convert.edf import rdedfann, read_edf, wfdb_to_edf
 from wfdb.io.convert.matlab import wfdb_to_mat
@@ -1317,6 +1317,54 @@ class TestWfdbToWav:
         expected = rdrecord(record_path)
         np.testing.assert_array_equal(record.p_signal, expected.p_signal)
         assert np.isnan(record.p_signal[1, 0])
+
+
+class TestReadWav:
+    """Tests for read_wav."""
+
+    @pytest.mark.parametrize(
+        ("sample_width", "frames", "expected"),
+        [
+            (
+                2,
+                np.array([[1000, -1000], [32767, -32767], [1, 31]], dtype="<i2"),
+                [[1000, -1000], [32767, -32767], [1, 31]],
+            ),
+            (
+                1,
+                np.array([[0, 128], [255, 10], [200, 129]], dtype="u1"),
+                [[-128, 0], [127, -118], [72, 1]],
+            ),
+        ],
+    )
+    def test_samples(self, tmp_path, monkeypatch, sample_width, frames, expected):
+        """The samples are returned as stored, like wav2mit reads them."""
+        monkeypatch.chdir(tmp_path)
+        with wave.open("in.wav", "wb") as wav:
+            wav.setnchannels(2)
+            wav.setsampwidth(sample_width)
+            wav.setframerate(100)
+            wav.writeframes(frames.tobytes())
+
+        record = read_wav("in.wav", delete_file=False, record_only=True)
+        assert record.sig_len == 3
+        np.testing.assert_array_equal(record.d_signal, expected)
+
+        # The same samples as a header for the .wav file gives, like wav2mit writes
+        fmt = "16" if sample_width == 2 else "80"
+        Path("in.hea").write_text(f"in 2 100 3\nin.wav {fmt}+44\nin.wav {fmt}+44\n")
+        np.testing.assert_array_equal(rdrecord("in", physical=False).d_signal, expected)
+
+    def test_wfdb_to_wav(self, tmp_path):
+        """The samples written by wfdb_to_wav are read back unchanged."""
+        wav_file = str(tmp_path / "out.wav")
+        wfdb_to_wav("sample-data/100", sampto=1000, output_filename=wav_file)
+
+        record = read_wav(wav_file, delete_file=False, record_only=True)
+        expected = TestWfdbToWav.expected_samples(
+            rdrecord("sample-data/100", sampto=1000, physical=False)
+        )
+        np.testing.assert_array_equal(record.d_signal, expected)
 
 
 class TestWfdbToMat:

@@ -328,12 +328,14 @@ def read_wav(record_name, pn_dir=None, delete_file=True, record_only=False):
 
     data = wave_file.read()
     wave_file.close()
-    sig_data = (
-        np.frombuffer(data, dtype=np.int16, count=len(data) // 2).reshape(
-            (-1, num_channels)
-        )
-        / (2 * adc_res)
-    ).astype(np.int16)
+    # The samples are returned as stored, as if read as format 16 (signed
+    # little-endian) or format 80 (offset binary) samples, like wav2mit does.
+    count = sig_len * num_channels
+    if adc_res == 16:
+        samples = np.frombuffer(data, dtype="<i2", count=count)
+    else:
+        samples = np.frombuffer(data, dtype="u1", count=count).astype(np.int16) - 128
+    sig_data = samples.reshape((-1, num_channels)).astype(np.int16)
 
     init_value = [int(s[0]) for s in np.transpose(sig_data)]
     checksum = _checksums(sig_data)  # not all values correct?
