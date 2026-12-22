@@ -5,6 +5,8 @@ import numbers
 import warnings
 from fractions import Fraction
 
+import numpy as np
+
 __all__ = ["frame_rate"]
 
 # A frame rate this many times slower than the slowest signal is valid, but
@@ -84,9 +86,25 @@ def _exact(rate):
     if isinstance(rate, numbers.Rational):
         return Fraction(rate)
     # A float such as 1000 / 3 isn't exactly a fraction with a small
-    # denominator, but is meant to be one.
-    value = float(rate)
-    fraction = Fraction(value).limit_denominator(1_000_000)
-    if not math.isclose(fraction, value, rel_tol=1e-12):
-        fraction = Fraction(value)
-    return fraction
+    # denominator, but is meant to be one. Take the simplest fraction that
+    # rounds to the same value in the float's own precision, which is coarser
+    # for a NumPy float32 than for a Python float.
+    value = Fraction(float(rate))
+    if isinstance(rate, np.floating):
+        spacing = max(float(np.spacing(np.abs(rate))), math.ulp(float(rate)))
+    else:
+        spacing = math.ulp(float(rate))
+    half = Fraction(spacing) / 2
+    return _simplest_between(value - half, value + half)
+
+
+def _simplest_between(low, high):
+    """Return the fraction with the smallest denominator in [low, high]."""
+    whole = math.floor(low)
+    if whole == low:
+        return Fraction(whole)
+    if whole < math.floor(high):
+        return Fraction(whole + 1)
+    # Both ends have the same whole part: continue with the reciprocals of
+    # their fractional parts, as in a continued fraction.
+    return whole + 1 / _simplest_between(1 / (high - whole), 1 / (low - whole))

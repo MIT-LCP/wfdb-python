@@ -21,6 +21,12 @@ import wfdb
         ([0.5, 1.5], 0.5),
         ([np.float64(128), np.int64(256)], 128.0),
         ([fractions.Fraction(125, 2), 125], 62.5),
+        ([np.float32(1000 / 3), 500], 500 / 3),
+        ([np.float32(1000 / 3)], 1000 / 3),
+        ([np.float16(62.5), np.float32(125)], 62.5),
+        ([np.float32(0.1), 1], 0.1),
+        ([0.1, 0.3], 0.1),
+        ([250.5, 125.25], 125.25),
     ],
 )
 def test_frame_rate(rates, expected):
@@ -35,6 +41,12 @@ def test_rounded_frequency_warns():
         assert wfdb.frame_rate([500, 256]) == 4.0
     with pytest.raises(ValueError, match="only 4 Hz"):
         wfdb.frame_rate([500, 256], strict=True)
+
+
+def test_rounded_float32_frequency_warns():
+    """A float32 rate is read only to its own precision, not beyond it."""
+    with pytest.warns(UserWarning, match="only 0.01 Hz"):
+        assert wfdb.frame_rate([np.float32(250.01), 500]) == pytest.approx(0.01)
 
 
 def test_eight_samples_per_frame_is_fine():
