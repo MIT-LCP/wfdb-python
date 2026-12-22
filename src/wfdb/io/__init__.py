@@ -73,6 +73,7 @@ from wfdb.io.segment_values import (
     SegmentedRecordMetadata,
     read_segments,
 )
+from wfdb.io.segment_writer import SegmentedRecordWriter
 from wfdb.io.signal_values import ExpandedSignals, RecordData, UniformSignals
 from wfdb.io.signal_write import write_signals
 

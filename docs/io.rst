@@ -23,6 +23,7 @@ WFDB Records
     write_record
     write_signals
     write_segments
+    SegmentedRecordWriter
     iter_dataframes
     RecordData
     UniformSignals
@@ -41,6 +42,9 @@ WFDB Records
 .. autofunction:: write_signals
 
 .. autofunction:: write_segments
+
+.. autoclass:: SegmentedRecordWriter
+    :members: add, close, abort, n_frames
 
 .. autofunction:: iter_dataframes
 
