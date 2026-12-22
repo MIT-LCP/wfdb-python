@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 from scipy.io import loadmat
 
+import wfdb
 from wfdb.io.annotation import rdann
 from wfdb.io.convert import read_wav, wfdb_to_wav
 from wfdb.io.convert.csv import csv2ann, csv_to_wfdb
@@ -1353,7 +1354,8 @@ class TestReadWav:
         # The same samples as a header for the .wav file gives, like wav2mit writes
         fmt = "16" if sample_width == 2 else "80"
         Path("in.hea").write_text(f"in 2 100 3\nin.wav {fmt}+44\nin.wav {fmt}+44\n")
-        np.testing.assert_array_equal(rdrecord("in", physical=False).d_signal, expected)
+        header_read = wfdb.read_record("in", layout="uniform", kind="digital")
+        np.testing.assert_array_equal(header_read.signals.values, expected)
 
     def test_wfdb_to_wav(self, tmp_path):
         """The samples written by wfdb_to_wav are read back unchanged."""
