@@ -83,6 +83,9 @@ def split_segments(
     ----------
     times : sequence of datetime.datetime, ndarray of datetime64, or ndarray
         Time of each sample, in increasing order. Numbers are in seconds.
+        Datetimes can have a time zone, but must all have one or all have
+        none. Times with a time zone are compared in UTC, and segment start
+        times are given in the time zone of the first.
     fs : int or float
         Frame rate of the record, in frames per second.
     max_gap : datetime.timedelta or float, optional
@@ -206,7 +209,11 @@ def _segment(samples, frames, origin, seconds, as_datetime):
     frames = np.asarray(frames, dtype=np.int64)
     start_time = seconds[samples[0]]
     if as_datetime:
-        start_time = origin + datetime.timedelta(seconds=float(start_time))
+        if isinstance(origin, _Zoned):
+            moment = origin.utc + datetime.timedelta(seconds=float(start_time))
+            start_time = moment.astimezone(origin.zone)
+        else:
+            start_time = origin + datetime.timedelta(seconds=float(start_time))
     else:
         start_time = float(origin + start_time)
     return TimedSegment(
@@ -225,20 +232,44 @@ def _seconds(times):
     if array.ndim != 1 or array.size == 0:
         raise ValueError("times must be a nonempty sequence")
     if np.issubdtype(array.dtype, np.datetime64) or array.dtype == object:
-        try:
-            stamps = array.astype("datetime64[us]")
-        except (TypeError, ValueError):
-            raise ValueError("times must be datetimes or numbers") from None
+        zone = None
+        if array.dtype == object:
+            if not all(isinstance(time, datetime.datetime) for time in array):
+                raise ValueError("times must be datetimes or numbers")
+            aware = [time.tzinfo is not None for time in array]
+            if any(aware) and not all(aware):
+                raise ValueError("times must all have a time zone, or all have none")
+            if all(aware):
+                # Compare in UTC, and give start times in the zone of the first.
+                zone = array[0].tzinfo
+                array = np.array(
+                    [
+                        time.astimezone(datetime.UTC).replace(tzinfo=None)
+                        for time in array
+                    ]
+                )
+        stamps = array.astype("datetime64[us]")
         if np.isnat(stamps).any():
             raise ValueError("times must not be missing")
         offsets = (stamps - stamps[0]).astype(np.int64) / 1e6
-        return stamps[0].astype(datetime.datetime), offsets, True
+        origin = stamps[0].astype(datetime.datetime)
+        if zone is not None:
+            origin = _Zoned(origin.replace(tzinfo=datetime.UTC), zone)
+        return origin, offsets, True
     if not np.issubdtype(array.dtype, np.number):
         raise ValueError("times must be datetimes or numbers")
     array = array.astype(np.float64)
     if not np.isfinite(array).all():
         raise ValueError("times must be finite")
     return array[0], array - array[0], False
+
+
+@dataclass(frozen=True)
+class _Zoned:
+    """The first time in UTC, and the time zone to give start times in."""
+
+    utc: datetime.datetime
+    zone: datetime.tzinfo
 
 
 def _duration(value, name):

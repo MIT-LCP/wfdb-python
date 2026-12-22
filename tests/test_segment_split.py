@@ -76,6 +76,33 @@ def test_datetimes():
     assert _summary(wfdb.split_segments(stamps, fs=4, max_gap=1)) == _summary(segments)
 
 
+def test_daylight_saving_change():
+    """Times with a time zone are compared in UTC, and keep their zone."""
+    zoneinfo = pytest.importorskip("zoneinfo")
+    try:
+        new_york = zoneinfo.ZoneInfo("America/New_York")
+    except zoneinfo.ZoneInfoNotFoundError:
+        pytest.skip("No time zone database")
+    # The clocks go back at 02:00, so 01:00:00 follows 01:59:59.
+    times = [
+        datetime.datetime(2026, 11, 1, 1, 59, 58, tzinfo=new_york),
+        datetime.datetime(2026, 11, 1, 1, 59, 59, tzinfo=new_york),
+        datetime.datetime(2026, 11, 1, 1, 0, 0, fold=1, tzinfo=new_york),
+        datetime.datetime(2026, 11, 1, 1, 0, 1, fold=1, tzinfo=new_york),
+    ]
+    (segment,) = wfdb.split_segments(times, fs=1)
+    assert segment.n_frames == 4
+    assert segment.start_time == times[0]
+    assert segment.start_time.tzinfo is new_york
+
+
+def test_time_zones_cannot_be_mixed():
+    """Times must all have a time zone, or all have none."""
+    times = [START, START.replace(second=1, tzinfo=datetime.UTC)]
+    with pytest.raises(ValueError, match="time zone"):
+        wfdb.split_segments(times, fs=1)
+
+
 def test_clock_drift_does_not_build_up():
     """A sample clock that runs slightly fast still gives consecutive frames."""
     times = np.arange(100_000) / 250.01
