@@ -189,6 +189,31 @@ def test_count_never_goes_back_after_a_gap():
     assert second.frame == first.n_frames == 10_000
 
 
+def test_segments_can_be_written_in_order(tmp_path):
+    """Each segment goes where the writer expects it, despite clock drift."""
+    times = [START + datetime.timedelta(seconds=i / 10.01) for i in range(1000)]
+    times += [times[-1] + datetime.timedelta(seconds=30 + i / 10) for i in range(50)]
+    values = np.arange(len(times), dtype=float)[:, None]
+    segments = wfdb.split_segments(times, fs=10, max_gap=5, max_duration=10)
+
+    with wfdb.SegmentedRecordWriter(tmp_path / "rec", fs=10, formats="16") as writer:
+        for segment in segments:
+            writer.add(
+                segment.fill(values),
+                start=segment.start_time,
+                channel_names=["x"],
+                units=["mV"],
+            )
+
+    record = wfdb.read_record(tmp_path / "rec", layout="uniform").signals.values
+    for segment in segments:
+        frames = segment.frame + segment.frames
+        np.testing.assert_allclose(
+            record[frames, 0], values[segment.samples, 0], atol=0.05
+        )
+    assert wfdb.check_record(str(tmp_path / "rec")) == []
+
+
 def test_channels_present():
     """A change in the channels starts a segment."""
     present = np.array([[True, False]] * 4 + [[True, True]] * 3 + [[True, False]] * 2)
