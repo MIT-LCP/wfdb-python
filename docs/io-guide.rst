@@ -837,6 +837,23 @@ layout segment, each signal gets the largest ADC gain it has in any segment,
 so that readers that convert every segment to the layout's gain lose no
 precision.
 
+Data exported from monitoring systems often come as samples with timestamps.
+``split_segments(times, fs=..., max_gap=..., max_duration=...)`` finds where
+each segment of a multi-segment record should start and end. A gap up to
+``max_gap`` is kept in its segment, and ``TimedSegment.fill`` puts missing
+samples in it. A longer gap, a segment longer than ``max_duration``, or a change
+in ``channels_present`` starts a new segment. Frames are counted from the
+interval between each sample and the next, so a clock that runs slightly fast
+or slow does not build up an error within a segment. Times that go backwards
+or repeat are errors::
+
+    segments = wfdb.split_segments(
+        times, fs=125, max_gap=datetime.timedelta(seconds=20),
+        max_duration=datetime.timedelta(hours=8),
+    )
+    for segment in segments:
+        values = segment.fill(samples)  # one row per frame, NaN in the gaps
+
 ``MultiRecord.segment_views`` is a read-only snapshot derived from the current
 ``seg_name`` and ``seg_len`` lists. Each descriptor also has an ``index``,
 ``kind``, and ``n_frames``. The property returns ``None`` if the segment lists
