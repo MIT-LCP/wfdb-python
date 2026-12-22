@@ -29,6 +29,11 @@ def wfdb_to_wav(
 
     The .wav file has format 16, multiplexed signals, and embedded header information.
 
+    A .wav file stores its sampling frequency as a whole number of Hz. As in
+    WFDB's ``mit2wav``, a fractional sampling frequency is rounded to the
+    nearest whole number, with halves rounded up, in the .wav file. The header
+    written with `write_header` keeps the exact sampling frequency.
+
     Parameters
     ----------
     record_name : str
@@ -79,7 +84,14 @@ def wfdb_to_wav(
 
     # Get information needed for the header and format chunks
     num_samps = record.sig_len
-    samps_per_second = record.fs
+    # A .wav file can only store a whole number of samples per second.
+    # Halves round up, as in the WFDB library.
+    samps_per_second = int(np.floor(record.fs + 0.5))
+    if samps_per_second < 1:
+        raise ValueError(
+            f"The sampling frequency {record.fs} Hz rounds to 0 Hz, "
+            "which a .wav file cannot store"
+        )
     frame_length = record.n_sig * 2
     chunk_bytes = num_samps * frame_length
     file_bytes = chunk_bytes + 36

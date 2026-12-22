@@ -2,6 +2,7 @@ import datetime
 import math
 import os
 import shutil
+import struct
 import wave
 from pathlib import Path
 
@@ -9,6 +10,7 @@ import numpy as np
 import pytest
 from scipy.io import loadmat
 
+import wfdb
 from wfdb.io.annotation import rdann
 from wfdb.io.convert import wfdb_to_wav
 from wfdb.io.convert.csv import csv2ann, csv_to_wfdb
@@ -1272,6 +1274,33 @@ class TestWfdbToWav:
         record = rdrecord("100skew")
         assert not any(record.skew)
         np.testing.assert_array_equal(record.p_signal, expected.p_signal)
+
+    def test_fractional_sampling_frequency(self, tmp_path, monkeypatch):
+        """A fractional sampling frequency is rounded in the .wav file only.
+
+        WFDB's ``mit2wav`` writes 16 Hz for drive02 (15.5 Hz), and its header
+        keeps 15.5 Hz.
+        """
+        record_path = os.path.abspath("sample-data/drive02")
+        monkeypatch.chdir(tmp_path)
+        wfdb_to_wav(record_path, sampto=1000, write_header=True)
+
+        with wave.open("drive02.wav", "rb") as wav:
+            assert wav.getframerate() == 16
+        record = wfdb.read_record("drive02", layout="uniform")
+        expected = wfdb.read_record(record_path, layout="uniform", stop=1000)
+        assert record.metadata.fs == 15.5
+        np.testing.assert_array_equal(record.signals.values, expected.signals.values)
+
+    def test_sampling_frequency_below_half_hz(self, tmp_path, monkeypatch):
+        """A sampling frequency that rounds to 0 Hz cannot be written."""
+        monkeypatch.chdir(tmp_path)
+        (tmp_path / "slow.hea").write_text(
+            "slow 1 0.4 2\nslow.dat 16 200 16 0 0 0 0 x\n"
+        )
+        (tmp_path / "slow.dat").write_bytes(struct.pack("<hh", 1, 2))
+        with pytest.raises(ValueError, match="rounds to 0 Hz"):
+            wfdb_to_wav("slow")
 
     def test_channels(self, tmp_path):
         """Only the selected channels are written."""
