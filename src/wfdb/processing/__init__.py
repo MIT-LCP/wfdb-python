@@ -1,3 +1,8 @@
+from wfdb.processing._signal_quality import (
+    QualityInterval,
+    SignalQuality,
+    signal_quality,
+)
 from wfdb.processing.basic import (
     get_filter_gain,
     normalize_bound,

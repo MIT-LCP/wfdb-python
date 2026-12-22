@@ -120,3 +120,13 @@ Beat-by-beat Comparison
 .. autoclass:: BxbResult
     :members: count, matrix, statistics, rms_rr_error, shutdown_seconds,
               report, line_columns, lines
+
+
+Signal Quality
+--------------
+
+.. autofunction:: signal_quality
+
+.. autoclass:: SignalQuality
+
+.. autoclass:: QualityInterval
