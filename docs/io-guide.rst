@@ -831,8 +831,9 @@ If an error ends the ``with`` block, nothing is written::
 
 ``add`` takes the same values and options as ``write_signals``, or a
 ``RecordData``. A signal sampled faster than the record's frame rate can be
-given with ``signal_fs``, which must be a whole multiple of the frame rate. A
-signal's units and samples per frame must be the same in every segment. In the
+given with ``signal_fs``, which must be a whole multiple of the frame rate.
+``frame_rate`` gives the highest frame rate that suits a set of sampling
+frequencies: ``wfdb.frame_rate([500, 250, 62.5])`` is 62.5. A signal's units and samples per frame must be the same in every segment. In the
 layout segment, each signal gets the largest ADC gain it has in any segment,
 so that readers that convert every segment to the layout's gain lose no
 precision.

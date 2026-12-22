@@ -24,6 +24,7 @@ WFDB Records
     write_signals
     write_segments
     SegmentedRecordWriter
+    frame_rate
     split_segments
     TimedSegment
     iter_dataframes
@@ -47,6 +48,8 @@ WFDB Records
 
 .. autoclass:: SegmentedRecordWriter
     :members: add, close, abort, n_frames
+
+.. autofunction:: frame_rate
 
 .. autofunction:: split_segments
 
