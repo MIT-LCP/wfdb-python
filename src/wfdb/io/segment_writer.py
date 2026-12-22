@@ -59,7 +59,10 @@ class SegmentedRecordWriter:
     start : datetime.datetime, optional
         Start time of the record. By default, the record starts at the start
         time of the first segment. A record without a start time can only
-        have segments that follow each other without gaps.
+        have segments that follow each other without gaps. Start times can
+        have a time zone, but must all have one or all have none. Times with
+        a time zone are compared in UTC, and headers give the local time of
+        the record's start plus the time since.
     formats : str or sequence of str, optional
         Default storage format for the segments, as for
         :func:`wfdb.write_signals`. A sequence gives one format per signal of
@@ -482,7 +485,7 @@ class SegmentedRecordWriter:
                     "A record without a start time cannot have segments with one"
                 )
             record_start = start
-        delta = start - record_start
+        delta = _elapsed(start, record_start)
         if delta < datetime.timedelta(0):
             raise ValueError("The segment starts before the record")
         microseconds = Fraction(delta // datetime.timedelta(microseconds=1))
@@ -500,7 +503,12 @@ class SegmentedRecordWriter:
     def _time_at(self, offset, record_start):
         if record_start is None:
             return None, None
-        moment = record_start + datetime.timedelta(seconds=offset / self._fs)
+        # Headers have no time zone, so they give the record's local start
+        # time plus the time since. A daylight saving change during the record
+        # does not change them.
+        moment = record_start.replace(tzinfo=None) + datetime.timedelta(
+            seconds=offset / self._fs
+        )
         return moment.date(), moment.time()
 
     def _layout_signal(self, name):
@@ -562,13 +570,24 @@ class SegmentedRecordWriter:
                 )
             with WFDBArchive(self._destination, mode="w") as output:
                 for file_name in sorted(os.listdir(self._staging)):
-                    with open(os.path.join(self._staging, file_name), "rb") as source:
-                        output.write(file_name, source.read())
+                    output.add_file(os.path.join(self._staging, file_name))
         elif is_cloud_path(self._directory):
             _warn_overwrites(self._directory, os.listdir(self._staging))
         else:
             _warn_overwrites(self._directory, os.listdir(self._staging))
             _move_files_into_place(self._staging, self._directory)
+
+
+def _elapsed(later, earlier):
+    """Return the time from `earlier` to `later`, in UTC for aware times."""
+    if (later.tzinfo is None) != (earlier.tzinfo is None):
+        raise ValueError("Start times must all have a time zone, or all have none")
+    if later.tzinfo is not None:
+        # Python subtracts times in the same zone by their clock times, which
+        # is wrong across a daylight saving change.
+        later = later.astimezone(datetime.UTC)
+        earlier = earlier.astimezone(datetime.UTC)
+    return later - earlier
 
 
 def _frame_count(values, spf):

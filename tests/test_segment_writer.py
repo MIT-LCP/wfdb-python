@@ -333,6 +333,52 @@ def test_cloud(tmp_path):
     assert not fs.glob("/segment-writer/failed*")
 
 
+def test_archive_streams_files(tmp_path, monkeypatch):
+    """Staged files are copied into an archive from disk, not read into memory."""
+
+    def fail(self, name, data):
+        raise AssertionError(f"{name} was read into memory")
+
+    monkeypatch.setattr(wfdb.io.archive.WFDBArchive, "write", fail)
+    _write_two_segments(tmp_path / "rec.wfdb")
+    assert wfdb.read_header(tmp_path / "rec.wfdb").n_frames == 2500
+
+
+def test_daylight_saving_change(tmp_path):
+    """Times with a time zone are compared in UTC."""
+    zoneinfo = pytest.importorskip("zoneinfo")
+    try:
+        new_york = zoneinfo.ZoneInfo("America/New_York")
+    except zoneinfo.ZoneInfoNotFoundError:
+        pytest.skip("No time zone database")
+    # The clocks go back at 02:00, so 01:30 happens twice, an hour apart.
+    first = datetime.datetime(2026, 11, 1, 1, 30, tzinfo=new_york)
+    second = datetime.datetime(2026, 11, 1, 1, 30, fold=1, tzinfo=new_york)
+    with wfdb.SegmentedRecordWriter(tmp_path / "rec", fs=1, formats="16") as writer:
+        writer.add(np.ones((10, 1)), start=first, channel_names=["x"], units=["mV"])
+        writer.add(np.ones((10, 1)), start=second, channel_names=["x"], units=["mV"])
+
+    lines = _header_lines(tmp_path / "rec.hea")
+    assert lines[0] == "rec/4 1 1 3610 01:30:00 01/11/2026"
+    assert lines[3:] == ["~ 3590", "rec_0002 10"]
+    # Headers give the local start time plus the time since.
+    segment = wfdb.read_header(tmp_path / "rec_0002")
+    assert segment.base_datetime == datetime.datetime(2026, 11, 1, 2, 30)
+
+
+def test_time_zones_cannot_be_mixed(tmp_path):
+    """Start times must all have a time zone, or all have none."""
+    with wfdb.SegmentedRecordWriter(tmp_path / "rec", fs=1, formats="16") as writer:
+        writer.add(np.ones((10, 1)), start=START, channel_names=["x"], units=["mV"])
+        with pytest.raises(ValueError, match="time zone"):
+            writer.add(
+                np.ones((10, 1)),
+                start=START.replace(tzinfo=datetime.UTC),
+                channel_names=["x"],
+                units=["mV"],
+            )
+
+
 def test_record_without_a_start_time_cannot_have_gaps(tmp_path):
     """A start time after untimed segments is an error."""
     with wfdb.SegmentedRecordWriter(tmp_path / "rec", fs=10, formats="16") as writer:
