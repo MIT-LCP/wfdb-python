@@ -66,6 +66,7 @@ from wfdb.io.record import (
     write_record,
     wrsamp,
 )
+from wfdb.io.segment_split import TimedSegment, split_segments
 from wfdb.io.segment_values import (
     SegmentData,
     SegmentedRecordData,

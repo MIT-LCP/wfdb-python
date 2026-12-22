@@ -1,0 +1,168 @@
+"""Splitting timestamped samples into segments."""
+
+import datetime
+
+import numpy as np
+import pytest
+
+import wfdb
+
+START = datetime.datetime(2020, 1, 1, 12)
+
+
+def _summary(segments):
+    return [(segment.start, segment.stop, segment.n_frames) for segment in segments]
+
+
+def test_contiguous_samples():
+    """Samples one frame apart form one segment."""
+    segments = wfdb.split_segments(np.arange(100) / 10, fs=10)
+    assert _summary(segments) == [(0, 100, 100)]
+    np.testing.assert_array_equal(segments[0].frames, np.arange(100))
+    assert segments[0].start_time == 0.0
+
+
+@pytest.mark.parametrize(
+    ("max_gap", "expected"),
+    [
+        (None, [(0, 10, 10), (10, 20, 10)]),
+        (0.2, [(0, 10, 10), (10, 20, 10)]),
+        (0.3, [(0, 20, 23)]),
+        (datetime.timedelta(seconds=1), [(0, 20, 23)]),
+    ],
+)
+def test_gaps(max_gap, expected):
+    """A gap up to max_gap is filled, and a longer gap starts a segment."""
+    times = np.r_[np.arange(10), np.arange(13, 23)] / 10
+    assert _summary(wfdb.split_segments(times, fs=10, max_gap=max_gap)) == expected
+
+
+def test_fill():
+    """fill puts missing samples in the gaps."""
+    times = np.r_[np.arange(3), np.arange(5, 7)] / 10
+    values = np.c_[np.arange(5), 10 * np.arange(5)]
+    (segment,) = wfdb.split_segments(times, fs=10, max_gap=1)
+
+    np.testing.assert_array_equal(
+        segment.fill(values),
+        [
+            [0, 0],
+            [1, 10],
+            [2, 20],
+            [np.nan, np.nan],
+            [np.nan, np.nan],
+            [3, 30],
+            [4, 40],
+        ],
+    )
+    np.testing.assert_array_equal(
+        segment.fill(values[:, 0]), [0, 1, 2, np.nan, np.nan, 3, 4]
+    )
+
+
+def test_datetimes():
+    """Datetimes give segment start times as datetimes."""
+    times = [START + datetime.timedelta(seconds=i / 4) for i in range(8)]
+    times += [START + datetime.timedelta(seconds=10 + i / 4) for i in range(4)]
+    segments = wfdb.split_segments(times, fs=4, max_gap=1)
+
+    assert _summary(segments) == [(0, 8, 8), (8, 12, 4)]
+    assert [segment.start_time for segment in segments] == [
+        START,
+        START + datetime.timedelta(seconds=10),
+    ]
+
+    stamps = np.array(times, dtype="datetime64[ns]")
+    assert _summary(wfdb.split_segments(stamps, fs=4, max_gap=1)) == _summary(segments)
+
+
+def test_clock_drift_does_not_build_up():
+    """A sample clock that runs slightly fast still gives consecutive frames."""
+    times = np.arange(100_000) / 250.01
+    (segment,) = wfdb.split_segments(times, fs=250, max_gap=1)
+    assert segment.n_frames == 100_000
+
+
+def test_jitter():
+    """Intervals within half a frame of one frame are consecutive frames."""
+    rng = np.random.default_rng(0)
+    times = np.arange(1000) / 100 + rng.uniform(-0.002, 0.002, 1000)
+    (segment,) = wfdb.split_segments(times, fs=100)
+    np.testing.assert_array_equal(segment.frames, np.arange(1000))
+
+
+@pytest.mark.parametrize(
+    ("times", "message"),
+    [
+        ([0.0, 0.2, 0.1], "sample 2 is not after sample 1"),
+        ([0.0, 0.1, 0.1], "sample 2 is not after sample 1"),
+        ([0.0, 0.1, 0.13], "Samples 1 and 2 are less than half a frame apart"),
+    ],
+)
+def test_bad_times(times, message):
+    """Times that go backwards, repeat or are too close are errors."""
+    with pytest.raises(ValueError, match=message):
+        wfdb.split_segments(times, fs=10)
+
+
+def test_max_duration():
+    """A segment longer than max_duration is split."""
+    segments = wfdb.split_segments(
+        np.arange(25) / 10, fs=10, max_duration=datetime.timedelta(seconds=1)
+    )
+    assert _summary(segments) == [(0, 10, 10), (10, 20, 10), (20, 25, 5)]
+    assert [segment.start_time for segment in segments] == [0.0, 1.0, 2.0]
+
+
+def test_max_duration_includes_filled_gaps():
+    """Filled gaps count towards a segment's duration."""
+    times = np.r_[np.arange(5), np.arange(8, 15)] / 10
+    segments = wfdb.split_segments(times, fs=10, max_gap=1, max_duration=1)
+    assert _summary(segments) == [(0, 7, 10), (7, 12, 5)]
+
+
+def test_channels_present():
+    """A change in the channels starts a segment."""
+    present = np.array([[True, False]] * 4 + [[True, True]] * 3 + [[True, False]] * 2)
+    segments = wfdb.split_segments(np.arange(9) / 10, fs=10, channels_present=present)
+    assert _summary(segments) == [(0, 4, 4), (4, 7, 3), (7, 9, 2)]
+
+
+@pytest.mark.parametrize(
+    ("max_gap", "expected"),
+    [(None, [(0, 3, 3), (5, 8, 3)]), (1, [(0, 8, 8)])],
+)
+def test_samples_without_channels_are_gaps(max_gap, expected):
+    """Samples without any channel are left out, as gaps."""
+    present = np.ones((8, 1), dtype=bool)
+    present[3:5] = False
+    segments = wfdb.split_segments(
+        np.arange(8) / 10, fs=10, max_gap=max_gap, channels_present=present
+    )
+    assert _summary(segments) == expected
+    if max_gap is not None:
+        np.testing.assert_array_equal(segments[0].samples, [0, 1, 2, 5, 6, 7])
+        filled = segments[0].fill(np.arange(8.0))
+        np.testing.assert_array_equal(filled, [0, 1, 2, np.nan, np.nan, 5, 6, 7])
+
+
+@pytest.mark.parametrize(
+    ("options", "message"),
+    [
+        ({"fs": 0}, "fs must be"),
+        ({"fs": 10, "max_duration": 0.05}, "at least one frame"),
+        ({"fs": 10, "max_gap": -1}, "max_gap must be"),
+        ({"fs": 10, "channels_present": np.ones((2, 1))}, "one row per sample"),
+    ],
+)
+def test_invalid_options(options, message):
+    """Invalid options are errors."""
+    with pytest.raises(ValueError, match=message):
+        wfdb.split_segments(np.arange(5) / 10, **options)
+
+
+@pytest.mark.parametrize("times", [[], ["a", "b"], [0.0, np.nan]])
+def test_invalid_times(times):
+    """Times must be nonempty datetimes or numbers."""
+    with pytest.raises(ValueError, match="times must"):
+        wfdb.split_segments(times, fs=10)
