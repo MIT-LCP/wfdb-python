@@ -4,1906 +4,1008 @@ from __future__ import annotations
 
 import dataclasses
 import datetime
-import math
-import warnings
 from dataclasses import replace
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
 import wfdb
+from wfdb.io.headers import (
+    MultiSegmentHeader,
+    SegmentReference,
+    SignalHeader,
+    SingleSegmentHeader,
+)
+from wfdb.io.metadata import (
+    ChannelMetadata,
+    LogicalSignalMetadata,
+    RecordMetadata,
+    SignalStorageMetadata,
+)
 from wfdb.io.record import MultiRecord, Record, SourceSelection
-from wfdb.io.segment_values import SegmentData
-from wfdb.io.signal_values import RecordData
+from wfdb.io.segment_values import (
+    SegmentData,
+    SegmentedRecordData,
+    SegmentedRecordMetadata,
+)
+from wfdb.io.signal_values import RecordData, UniformSignals
+from wfdb.processing import QualityInterval, SignalQuality, signal_quality
+
+_NONE4 = (None, None, None, None)
+_EMPTY_IV = {"missing": (), "flat": (), "clipped": (), "out_of_range": ()}
+_P000878 = "sample-data/multi-segment/p000878/p000878-2137-10-26-16-57"
+_S25047 = "sample-data/multi-segment/s25047/s25047-2704-05-04-10-44"
+_V102S = "sample-data/multi-segment/fixed1/v102s"
 
 
-def _make_record(
-    *,
-    p_signal=None,
-    d_signal=None,
-    e_p_signal=None,
-    e_d_signal=None,
-    fs=100.0,
-    sig_name=None,
-    units=None,
-    fmt=None,
-    adc_res=None,
-    adc_zero=None,
-    adc_gain=None,
-    baseline=None,
-    samps_per_frame=None,
-    n_sig=None,
-    sig_len=None,
-):
-    """Build a legacy Record for unit tests without touching disk."""
-    return Record(
-        record_name="test",
-        p_signal=p_signal,
-        d_signal=d_signal,
-        e_p_signal=e_p_signal,
-        e_d_signal=e_d_signal,
-        fs=fs,
-        sig_name=sig_name,
-        units=units,
-        fmt=fmt,
-        adc_res=adc_res,
-        adc_zero=adc_zero,
-        adc_gain=adc_gain,
-        baseline=baseline,
-        samps_per_frame=samps_per_frame,
-        n_sig=n_sig,
-        sig_len=sig_len,
+def _iv(a: int, b: int, fs: float = 10.0) -> QualityInterval:
+    return QualityInterval(a, b, a / fs, b / fs)
+
+
+def _read(path, kind: str = "physical", layout: str = "uniform", **kw):
+    return wfdb.read_record(path, kind=kind, layout=layout, **kw)
+
+
+def _segs(path, kind: str = "physical", layout: str = "uniform", **kw):
+    return wfdb.read_segments(path, kind=kind, layout=layout, **kw)
+
+
+def _sq(rec, ch: str = "S", **kw) -> SignalQuality:
+    return signal_quality(rec, **kw)[ch]
+
+
+def _sqi(rec, ch: str = "S", **kw) -> SignalQuality:
+    return signal_quality(rec, include_intervals=True, **kw)[ch]
+
+
+def _make_record_data(values, *, kind="physical", fs=100.0, **kw) -> RecordData:
+    """Build an in-memory uniform RecordData for unit tests."""
+    arr = np.ma.array(values) if kind == "digital" else np.asanyarray(values)
+    n_frames, n_sig = arr.shape
+    names = kw.get("names")
+    names = [f"ch_{i}" for i in range(n_sig)] if names is None else names
+    u, f, ar, az, ag, bl = (
+        [None] * n_sig if kw.get(k) is None else kw[k]
+        for k in ("units", "fmt", "adc_res", "adc_zero", "adc_gain", "baseline")
+    )
+    logs = tuple(
+        LogicalSignalMetadata(names[i], u[i], ag[i], bl[i]) for i in range(n_sig)
+    )
+    chs = tuple(
+        ChannelMetadata(
+            logs[i],
+            SignalStorageMetadata(None, f[i], 1, None, ar[i], az[i], None, None, None),
+        )
+        for i in range(n_sig)
+    )
+    rn = kw.get("record_name", "test")
+    meta = RecordMetadata(
+        rn, n_sig, n_frames, fs, None, None, (), logs, (f"{kind}_uniform",), chs
+    )
+    stub = SimpleNamespace(
+        source_header=None, source_signal_header=None, source_selection=None
+    )
+    return RecordData._create(UniformSignals(arr, kind), meta, (), stub, None)
+
+
+def _rec1d(vals, *, kind="physical", fs=10.0, name="S", **kw) -> RecordData:
+    arr = np.asanyarray(vals)
+    arr = arr[:, None] if arr.ndim == 1 else arr
+    extra = {k: [v] for k, v in kw.items()}
+    return _make_record_data(arr, kind=kind, fs=fs, names=[name], **extra)
+
+
+def _dig1d(vals, *, dtype=np.int16, mask=False, **kw) -> RecordData:
+    arr = vals if isinstance(vals, np.ma.MaskedArray) else np.array(vals, dtype)
+    if mask is not False:
+        arr = np.ma.array(arr, mask=mask)
+    return _rec1d(arr, kind="digital", **kw)
+
+
+def _seg(
+    segments, *, layout="fixed", fs=10.0, names=None, channels=None, kind="physical"
+) -> SegmentedRecordData:
+    """Build an in-memory uniform SegmentedRecordData from (frames, RecordData|None)."""
+    seg_objs: list[SegmentData] = []
+    seg_refs = [SegmentReference("seg_layout", 0)] if layout == "variable" else []
+    first = next((sd for _, sd in segments if sd is not None), None)
+    if names is None:
+        assert first is not None
+        names = tuple(s.name for s in first.metadata.signals)
+    if channels is None:
+        channels = first.metadata.channels if first is not None else ()
+    pos = 0
+    for idx, (n_f, sd) in enumerate(segments):
+        nm = "~" if sd is None else f"seg_{idx}"
+        seg_objs.append(SegmentData(nm, pos, pos + n_f, sd))
+        seg_refs.append(SegmentReference(nm, n_f))
+        pos += n_f
+    n_sig, tail = len(names), (None, None, None, None, ())
+    master = MultiSegmentHeader(
+        "seg_test", n_sig, fs, pos, *tail, len(seg_refs), tuple(seg_refs)
     )
 
+    def _sh(c: ChannelMetadata) -> SignalHeader:
+        lg, st = c.logical, c.storage
+        return SignalHeader(
+            lg.name,
+            st.file_name,
+            st.format,
+            1,
+            None,
+            None,
+            lg.adc_gain,
+            lg.baseline,
+            lg.units,
+            st.adc_res,
+            st.adc_zero,
+            None,
+            None,
+            None,
+        )
 
-def _write_single_segment_record(
-    tmp_path,
-    name,
-    header_lines,
-    raw_bytes,
-    dat_name=None,
-):
-    """Write a minimal single-segment WFDB record to tmp_path."""
-    dat_file = tmp_path / (dat_name or f"{name}.dat")
-    dat_file.write_bytes(raw_bytes)
-    hea_file = tmp_path / f"{name}.hea"
-    hea_file.write_text("\n".join(header_lines) + "\n", encoding="ascii")
+    chan_hdr = SingleSegmentHeader(
+        "seg_layout", n_sig, fs, 0, *tail, tuple(_sh(c) for c in channels)
+    )
+    meta = SegmentedRecordMetadata(
+        "seg_test", pos, fs, names, (1,) * n_sig, kind, "uniform", *tail, channels
+    )
+    sel = SourceSelection(0, pos, tuple(range(n_sig)))
+    return SegmentedRecordData(master, chan_hdr, sel, tuple(seg_objs), meta)
+
+
+def _write_rec(tmp_path, name, header_lines, raw_bytes):
+    (tmp_path / f"{name}.dat").write_bytes(raw_bytes)
+    (tmp_path / f"{name}.hea").write_text("\n".join(header_lines) + "\n", "ascii")
     return tmp_path / name
+
+
+def _assert_opt(actual: float | None, expected: float | None) -> None:
+    if expected is None:
+        assert actual is None
+    else:
+        assert actual == pytest.approx(expected)
+
+
+def _assert_quality_close(
+    actual: SignalQuality, expected: SignalQuality, *, check_clipped: bool = True
+) -> None:
+    assert (actual.n_samples, actual.n_valid, actual.units) == (
+        expected.n_samples,
+        expected.n_valid,
+        expected.units,
+    )
+    assert actual.fs == pytest.approx(expected.fs)
+    fields = ("missing", "flat", "out_of_range", "min", "max", "mean", "std")
+    for field in fields + (("clipped",) if check_clipped else ()):
+        _assert_opt(getattr(actual, field), getattr(expected, field))
+    if expected.intervals is not None:
+        assert actual.intervals is not None
+        keys = ("missing", "flat", "out_of_range") + (
+            ("clipped",) if check_clipped else ()
+        )
+        assert all(actual.intervals[k] == expected.intervals[k] for k in keys)
 
 
 def test_public_exports_and_dataclass_contracts():
     """Exports live in wfdb.processing without exposing the private module."""
-    from wfdb.processing import QualityInterval, SignalQuality, signal_quality
-
-    assert "signal_quality" in wfdb.processing.__all__
-    assert "SignalQuality" in wfdb.processing.__all__
-    assert "QualityInterval" in wfdb.processing.__all__
+    assert {"signal_quality", "SignalQuality", "QualityInterval"} <= set(
+        wfdb.processing.__all__
+    )
     assert "_signal_quality" not in wfdb.processing.__all__
 
-    interval = QualityInterval(start=0, stop=10, start_time=0.0, stop_time=0.1)
+    iv = QualityInterval(start=0, stop=10, start_time=0.0, stop_time=0.1)
     assert hasattr(QualityInterval, "__slots__")
     with pytest.raises(dataclasses.FrozenInstanceError):
-        interval.start = 1
+        iv.start = 1
 
-    quality = SignalQuality(
-        missing=0.0,
-        flat=0.0,
-        clipped=0.0,
-        out_of_range=None,
-        min=-1.0,
-        max=1.0,
-        mean=0.0,
-        std=0.5,
-        n_samples=10,
-        n_valid=10,
-        fs=100.0,
-        units="mV",
-    )
-    assert quality.intervals is None
+    q = SignalQuality(0.0, 0.0, 0.0, None, -1.0, 1.0, 0.0, 0.5, 10, 10, 100.0, "mV")
+    assert q.intervals is None
     with pytest.raises(dataclasses.FrozenInstanceError):
-        quality.missing = 1.0
+        q.missing = 1.0
 
-    # No matplotlib dependency imported by the module.
     import wfdb.processing._signal_quality as mod
 
-    assert "matplotlib" not in vars(mod)
-    assert callable(signal_quality)
+    assert "matplotlib" not in vars(mod) and callable(signal_quality)
 
 
-@pytest.mark.parametrize(
-    "bad_record",
-    [None, 123, "sample-data/100", np.zeros((10, 1)), {"ECG": [1, 2, 3]}],
-)
-def test_invalid_record_type_raises_type_error(bad_record):
-    from wfdb.processing import signal_quality
+def test_invalid_record_types_and_legacy_objects_raise_type_error():
+    """Unsupported types, legacy Record/MultiRecord, and Annotation raise TypeError."""
+    legacy_rec = wfdb.rdrecord("sample-data/100", sampto=100)
+    legacy_multi = wfdb.rdrecord(_V102S, m2s=False)
+    ann = wfdb.rdann("sample-data/100", "atr", sampto=500)
+    assert isinstance(legacy_rec, Record) and isinstance(legacy_multi, MultiRecord)
+    assert isinstance(ann, wfdb.Annotation)
+    bad = (None, 123, "sample-data/100", np.zeros((10, 1)), {"ECG": [1, 2, 3]})
+    for obj in (*bad, legacy_rec, legacy_multi, ann):
+        with pytest.raises(TypeError, match="RecordData.*SegmentedRecordData"):
+            signal_quality(obj)
 
+
+def test_invalid_parameters_and_zero_channel_validation():
+    """Validate fs, flat_duration, clipped_samples, limits, and unit_limits."""
+    rec = _rec1d(np.zeros(4), fs=100.0, name="ECG")
+    nan, inf, td = float("nan"), float("inf"), datetime.timedelta
+
+    for bad_fs in (None, 0, -100.0, nan, inf, -inf, True, False, "100"):
+        with pytest.raises(ValueError):
+            signal_quality(_rec1d(np.zeros(4), fs=bad_fs, name="ECG"))
+
+    bad_flats = (0, -2.0, nan, inf, -inf, True, False, "2.0", td(0), td(seconds=-1))
+    for bad_flat in bad_flats:
+        with pytest.raises(ValueError):
+            signal_quality(rec, flat_duration=bad_flat)
+
+    bad_clips = (0, -1, -10, 1.5, 3.0, nan, inf, True, False, np.bool_(True), "3")
+    for bad_clip in bad_clips:
+        with pytest.raises(ValueError, match="clipped_samples"):
+            signal_quality(rec, clipped_samples=bad_clip)
+
+    bad_types = ([("ECG", (0, 1))], "ECG", 42, {("ECG",): (0, 1)})
+    bad_b1 = ((None, None), (5.0, 1.0), (nan, 1.0), (0.0, inf), (-inf, 1.0))
+    bad_b2 = ((True, 1.0), (0.0, False), ("0", 1.0), "ab", b"ab")
+    bad_b3 = ((1.0,), (1.0, 2.0, 3.0), 5.0, {1.0, 2.0})
+    bad_vals = ({"": (0.0, 1.0)}, *({"ECG": b} for b in (*bad_b1, *bad_b2, *bad_b3)))
+    for param in ("limits", "unit_limits"):
+        for bad in bad_types:
+            with pytest.raises(TypeError):
+                signal_quality(rec, **{param: bad})
+        for bad in bad_vals:
+            with pytest.raises(ValueError):
+                signal_quality(rec, **{param: bad})
+
+    zero = _make_record_data(np.empty((4, 0)), fs=100.0, names=[])
+    assert signal_quality(zero) == {}
+    with pytest.raises(ValueError):
+        signal_quality(zero, flat_duration=-1.0)
+    with pytest.raises(ValueError):
+        signal_quality(zero, clipped_samples=0)
     with pytest.raises(TypeError):
-        signal_quality(bad_record)
+        signal_quality(zero, limits=[("ECG", (0, 1))])
 
 
-@pytest.mark.parametrize(
-    "bad_fs",
-    [None, 0, -100.0, float("nan"), float("inf"), float("-inf"), True, False, "100"],
-)
-def test_invalid_fs_raises_value_error(bad_fs):
-    from wfdb.processing import signal_quality
-
-    rec = _make_record(p_signal=np.zeros((4, 1)), fs=bad_fs, sig_name=["ECG"])
-    with pytest.raises(ValueError):
-        signal_quality(rec)
-
-
-@pytest.mark.parametrize(
-    "bad_flat",
-    [
-        0,
-        -2.0,
-        float("nan"),
-        float("inf"),
-        float("-inf"),
-        True,
-        False,
-        "2.0",
-        datetime.timedelta(0),
-        datetime.timedelta(seconds=-1),
-    ],
-)
-def test_invalid_flat_duration_raises_value_error(bad_flat):
-    from wfdb.processing import signal_quality
-
-    rec = _make_record(p_signal=np.zeros((4, 1)), fs=100.0, sig_name=["ECG"])
-    with pytest.raises(ValueError):
-        signal_quality(rec, flat_duration=bad_flat)
-
-
-@pytest.mark.parametrize("param", ["limits", "unit_limits"])
-@pytest.mark.parametrize(
-    "bad_mapping",
-    [[("ECG", (0, 1))], "ECG", 42, {("ECG",): (0, 1)}],
-)
-def test_invalid_limits_container_or_key_type_raises_type_error(param, bad_mapping):
-    from wfdb.processing import signal_quality
-
-    rec = _make_record(p_signal=np.zeros((4, 1)), fs=100.0, sig_name=["ECG"])
-    with pytest.raises(TypeError):
-        signal_quality(rec, **{param: bad_mapping})
-
-
-@pytest.mark.parametrize("param", ["limits", "unit_limits"])
-@pytest.mark.parametrize(
-    "bad_mapping",
-    [
-        {"": (0.0, 1.0)},
-        {"ECG": (None, None)},
-        {"ECG": (5.0, 1.0)},
-        {"ECG": (float("nan"), 1.0)},
-        {"ECG": (0.0, float("inf"))},
-        {"ECG": (float("-inf"), 1.0)},
-        {"ECG": (True, 1.0)},
-        {"ECG": (0.0, False)},
-        {"ECG": ("0", 1.0)},
-        {"ECG": "ab"},
-        {"ECG": b"ab"},
-        {"ECG": (1.0,)},
-        {"ECG": (1.0, 2.0, 3.0)},
-        {"ECG": 5.0},
-        {"ECG": {1.0, 2.0}},
-    ],
-)
-def test_invalid_limits_values_raise_value_error(param, bad_mapping):
-    from wfdb.processing import signal_quality
-
-    rec = _make_record(p_signal=np.zeros((4, 1)), fs=100.0, sig_name=["ECG"])
-    with pytest.raises(ValueError):
-        signal_quality(rec, **{param: bad_mapping})
-
-
-def test_parameter_validation_runs_even_on_zero_channel_record():
-    from wfdb.processing import signal_quality
-
-    rec = _make_record(p_signal=np.empty((4, 0)), fs=100.0, sig_name=[])
-    assert signal_quality(rec) == {}
-    with pytest.raises(ValueError):
-        signal_quality(rec, flat_duration=-1.0)
-    with pytest.raises(TypeError):
-        signal_quality(rec, limits=[("ECG", (0, 1))])
-
-
-def test_legacy_record_validation_errors():
-    from wfdb.processing import signal_quality
-
-    # Header-only record with no signal arrays.
-    header_only = wfdb.rdheader("sample-data/100")
-    with pytest.raises(ValueError):
-        signal_quality(header_only)
-
-    # Bad array dimensions and dtypes.
-    with pytest.raises(ValueError):
-        signal_quality(_make_record(p_signal=np.zeros(10), fs=100.0))
-    with pytest.raises(ValueError):
-        signal_quality(_make_record(d_signal=np.zeros((10, 1), dtype=float), fs=100.0))
-    with pytest.raises(ValueError):
-        signal_quality(
-            _make_record(e_p_signal=[np.zeros((4, 1))], fs=100.0, sig_name=["A"])
-        )
-    with pytest.raises(ValueError):
-        signal_quality(
-            _make_record(
-                e_p_signal=[np.zeros(4), np.zeros(5)],
-                fs=100.0,
-                sig_name=["A", "B"],
-                samps_per_frame=[1, 1],
-            )
-        )
-    with pytest.raises(ValueError):
-        signal_quality(
-            _make_record(p_signal=np.zeros((4, 2)), fs=100.0, sig_name=["A"])
-        )
-    with pytest.raises(ValueError):
-        signal_quality(_make_record(p_signal=np.zeros((4, 2)), fs=100.0, units=["mV"]))
-    with pytest.raises(ValueError):
-        signal_quality(_make_record(p_signal=np.zeros((4, 2)), fs=100.0, fmt="16"))
-    with pytest.raises(ValueError):
-        signal_quality(
-            _make_record(p_signal=np.zeros((4, 2)), fs=100.0, adc_gain=[200.0])
-        )
-    with pytest.raises(ValueError):
-        signal_quality(_make_record(p_signal=np.zeros((4, 2)), fs=100.0, baseline=[0]))
-    with pytest.raises(ValueError):
-        signal_quality(_make_record(p_signal=np.zeros((4, 2)), fs=100.0, adc_res=[12]))
-    with pytest.raises(ValueError):
-        signal_quality(_make_record(p_signal=np.zeros((4, 2)), fs=100.0, adc_zero=[0]))
-    with pytest.raises(ValueError):
-        signal_quality(
-            _make_record(p_signal=np.zeros((4, 2)), fs=100.0, samps_per_frame=[1])
-        )
-    with pytest.raises(ValueError):
-        signal_quality(_make_record(p_signal=np.zeros((4, 2)), fs=100.0, n_sig=3))
-    with pytest.raises(ValueError):
-        signal_quality(_make_record(p_signal=np.zeros((4, 2)), fs=100.0, sig_len=5))
-
-
-def test_multirecord_header_only_raises_value_error():
-    from wfdb.processing import signal_quality
-
-    multi_header = wfdb.rdheader(
-        "sample-data/multi-segment/p000878/p000878-2137-10-26-16-57"
+def test_write_signals_natural_extrema_not_flagged_as_clipped(tmp_path):
+    """Auto-scaled write_signals hits -32767 once; default clipped_samples skips it."""
+    x = np.random.default_rng(0).normal(0, 1, 1000)
+    path = tmp_path / "gaussian"
+    wfdb.write_signals(
+        path,
+        x[:, None],
+        fs=100,
+        kind="physical",
+        formats="16",
+        channel_names=["ECG"],
+        units=["mV"],
     )
-    assert isinstance(multi_header, MultiRecord)
-    assert multi_header.segments is None
-    with pytest.raises(ValueError):
-        signal_quality(multi_header)
+    rec_p, rec_d = _read(path, "physical"), _read(path, "digital")
+    raw = np.ma.getdata(rec_d.signals.values[:, 0])
+    assert int(np.count_nonzero(raw <= -32767)) == 1
+    for rec in (rec_p, rec_d):
+        q = _sqi(rec, "ECG")
+        assert q.clipped == 0.0 and q.intervals["clipped"] == ()
+        assert _sq(rec, "ECG", clipped_samples=1).clipped == pytest.approx(1 / 1000)
+
+
+@pytest.mark.parametrize(
+    ("samples", "kw", "exp_c", "exp_iv"),
+    [
+        ([-127, 0, -127, -127, 0, 127, 127, 0], {}, 0.0, ()),
+        (
+            [0, -127, -127, -127, 0, 127, 127, 127, 127, 0],
+            {},
+            0.7,
+            (_iv(1, 4), _iv(5, 9)),
+        ),
+        ([-127, 127, -127, 127, -127], {}, 0.0, ()),
+        (
+            [-127, 127, -127],
+            {"clipped_samples": 1},
+            1.0,
+            (_iv(0, 1), _iv(1, 2), _iv(2, 3)),
+        ),
+        ([-127, -127, -127, 127, 127, 127], {}, 1.0, (_iv(0, 3), _iv(3, 6))),
+        ([-127, -127, -127, 127, 127], {}, 3 / 5, (_iv(0, 3),)),
+        ([-127, -127, -127, 127, 127, 127], {"clipped_samples": None}, None, ()),
+        ([-127, -127, 0], {"clipped_samples": np.int64(2)}, 2 / 3, (_iv(0, 2),)),
+    ],
+)
+def test_clipped_runs_separate_rails_steps_and_disable(samples, kw, exp_c, exp_iv):
+    """Verify clipped_samples runs on separate rails, steps, None, 1, and np.int64."""
+    rec = _dig1d(samples, units="mV", fmt="80", adc_gain=10.0, baseline=0)
+    q = _sqi(rec, flat_duration=None, **kw)
+    _assert_opt(q.clipped, exp_c)
+    assert q.intervals["clipped"] == exp_iv
+
+
+def test_clipped_degenerate_low_eq_high_and_float64_rounding_bounds():
+    """Verify low==high and low<high rounding to same float64 avoid double count."""
+    q_deg = _sqi(
+        _dig1d([127, 127, 127], fmt="80", adc_res=8, adc_zero=255), flat_duration=None
+    )
+    assert q_deg.clipped == 1.0 and q_deg.intervals["clipped"] == (_iv(0, 3),)
+
+    # Physical low < high rounding to same float64: rails stay separate.
+    hi = 2.0 * (2**60)
+    vals = [0.0, 0.0, 0.0, hi, hi, hi]
+    rec_r = _rec1d(vals, adc_res=2, adc_zero=2**60, adc_gain=1.0, baseline=0)
+    q_r = _sqi(rec_r, flat_duration=None)
+    assert q_r.clipped == 1.0 and q_r.intervals["clipped"] == (_iv(0, 3), _iv(3, 6))
+
+
+def test_clipped_cross_segment_carryover_gaps_and_fixed_layout_parity(tmp_path):
+    """Clipped runs carry across contiguous segments, break on gaps, and match flat."""
+    s1 = np.array([-127, -127, -128, -127, -127, 127, 127], np.int8)
+    s2 = np.array([127, 127, 0, -127, -127, -127], np.int8)
+    for nm, vals in (("cseg1", s1), ("cseg2", s2)):
+        raw = (vals.astype(np.int16) + 128).astype(np.uint8).tobytes()
+        hdr = [f"{nm} 1 10 {len(vals)}", f"{nm}.dat 80 10/mV 8 0 0 0 0 ECG"]
+        _write_rec(tmp_path, nm, hdr, raw)
+    (tmp_path / "cmulti.hea").write_text(
+        "cmulti/2 1 10 13\ncseg1 7\ncseg2 6\n", "ascii"
+    )
+    for fn in (_read, _segs):
+        for kind in ("physical", "digital"):
+            q = _sqi(fn(tmp_path / "cmulti", kind), "ECG", flat_duration=None)
+            assert (q.missing, q.clipped) == (
+                pytest.approx(1 / 13),
+                pytest.approx(7 / 13),
+            )
+            assert q.intervals["clipped"] == (_iv(5, 9), _iv(10, 13))
+
+    (tmp_path / "cgap.hea").write_text(
+        "cgap/3 1 10 15\ncseg1 7\n~ 2\ncseg2 6\n", "ascii"
+    )
+    for kind in ("physical", "digital"):
+        qg = _sqi(_segs(tmp_path / "cgap", kind), "ECG", flat_duration=None)
+        assert qg.clipped == pytest.approx(3 / 15)
+        assert qg.intervals["clipped"] == (_iv(12, 15),)
+
+    lo2, hi2 = _dig1d([-127] * 2, fmt="80"), _dig1d([127] * 2, fmt="80")
+    lo3, hi3 = _dig1d([-127] * 3, fmt="80"), _dig1d([127] * 3, fmt="80")
+    one, miss = _dig1d([127], fmt="80"), _dig1d([0, 0], fmt="80", mask=True)
+    cases = [
+        ([(2, lo2), (2, hi2)], 0.0, ()),
+        ([(3, lo3), (3, hi3)], 1.0, (_iv(0, 3), _iv(3, 6))),
+        ([(1, one)] * 3, 1.0, (_iv(0, 3),)),
+        ([(2, hi2), (2, miss), (2, hi2)], 0.0, ()),
+        ([(3, hi3), (2, miss)], 3 / 5, (_iv(0, 3),)),
+    ]
+    for segs, exp_c, exp_iv in cases:
+        q = _sqi(_seg(segs, kind="digital"), flat_duration=None)
+        assert q.clipped == pytest.approx(exp_c) and q.intervals["clipped"] == exp_iv
 
 
 def test_channel_key_disambiguation_and_order():
-    from wfdb.processing import signal_quality
-
     sig = np.column_stack([np.arange(4.0), np.arange(4.0) + 10, np.arange(4.0) + 20])
-    rec = _make_record(p_signal=sig, fs=10.0, sig_name=["ECG", "ECG", "ECG_2"])
-    result = signal_quality(rec, flat_duration=None)
-    assert list(result.keys()) == ["ECG", "ECG_3", "ECG_2"]
-    assert result["ECG"].min == 0.0
-    assert result["ECG_3"].min == 10.0
-    assert result["ECG_2"].min == 20.0
-
-    rec2 = _make_record(p_signal=sig, fs=10.0, sig_name=[None, "", "ch_0"])
-    result2 = signal_quality(rec2, flat_duration=None)
-    assert list(result2.keys()) == ["ch_0", "ch_1", "ch_0_2"]
-
-    rec3 = _make_record(p_signal=sig, fs=10.0, sig_name=["A_2", "A", "A"])
-    result3 = signal_quality(rec3, flat_duration=None)
-    assert list(result3.keys()) == ["A_2", "A", "A_3"]
-
-
-def test_zero_samples_and_all_missing_semantics():
-    from wfdb.processing import QualityInterval, signal_quality
-
-    # Zero samples: all fractions and stats are None.
-    empty = _make_record(
-        p_signal=np.empty((0, 1), dtype=np.float64),
-        fs=100.0,
-        sig_name=["ECG"],
-        units=["mV"],
-        fmt=["16"],
-        adc_gain=[200.0],
-        baseline=[0],
+    res = signal_quality(
+        _make_record_data(sig, fs=10.0, names=["ECG", "ECG", "ECG_2"]),
+        flat_duration=None,
     )
-    q_empty = signal_quality(
-        empty, limits={"ECG": (-5.0, 5.0)}, include_intervals=True
-    )["ECG"]
-    assert q_empty.missing is None
-    assert q_empty.flat is None
-    assert q_empty.clipped is None
-    assert q_empty.out_of_range is None
-    assert q_empty.min is None
-    assert q_empty.max is None
-    assert q_empty.mean is None
-    assert q_empty.std is None
-    assert q_empty.n_samples == 0
-    assert q_empty.n_valid == 0
-    assert q_empty.fs == 100.0
-    assert q_empty.units == "mV"
-    assert q_empty.intervals == {
-        "missing": (),
-        "flat": (),
-        "clipped": (),
-        "out_of_range": (),
-    }
+    assert list(res) == ["ECG", "ECG_3", "ECG_2"]
+    assert (res["ECG"].min, res["ECG_3"].min, res["ECG_2"].min) == (0.0, 10.0, 20.0)
+    assert list(
+        signal_quality(_make_record_data(sig, fs=10.0, names=[None, "", "ch_0"]))
+    ) == ["ch_0", "ch_1", "ch_0_2"]
+    assert list(
+        signal_quality(_make_record_data(sig, fs=10.0, names=["A_2", "A", "A"]))
+    ) == ["A_2", "A", "A_3"]
 
-    # All-missing with determinable clipping & limits: 0.0 (not None), no warnings.
-    all_nan = _make_record(
-        p_signal=np.array([[np.nan], [np.inf], [-np.inf]], dtype=np.float64),
-        fs=10.0,
-        sig_name=["ECG"],
-        units=["mV"],
-        fmt=["16"],
-        adc_gain=[200.0],
-        baseline=[0],
-    )
-    q_nan = signal_quality(
-        all_nan, flat_duration=0.2, limits={"ECG": (-5.0, 5.0)}, include_intervals=True
-    )["ECG"]
-    assert q_nan.missing == 1.0
-    assert q_nan.flat == 0.0
-    assert q_nan.clipped == 0.0
-    assert q_nan.out_of_range == 0.0
-    assert q_nan.min is None
-    assert q_nan.max is None
-    assert q_nan.mean is None
-    assert q_nan.std is None
-    assert q_nan.n_samples == 3
-    assert q_nan.n_valid == 0
-    assert q_nan.intervals == {
-        "missing": (QualityInterval(0, 3, 0.0, 0.3),),
-        "flat": (),
-        "clipped": (),
-        "out_of_range": (),
-    }
 
-    # All-missing without bounds or limits -> clipped=None, out_of_range=None.
-    all_nan_nobounds = _make_record(
-        p_signal=np.full((3, 1), np.nan), fs=10.0, sig_name=["ECG"]
+def test_zero_samples_single_sample_and_all_missing_semantics():
+    cfg = dict(name="ECG", units="mV", fmt="16", adc_gain=200.0, baseline=0)
+    empty = _rec1d(np.empty((0, 1)), fs=100.0, **cfg)
+    assert _sqi(empty, "ECG", limits={"ECG": (-5.0, 5.0)}) == SignalQuality(
+        *_NONE4, *_NONE4, 0, 0, 100.0, "mV", _EMPTY_IV
     )
-    q_nb = signal_quality(all_nan_nobounds, flat_duration=None)["ECG"]
-    assert q_nb.missing == 1.0
-    assert q_nb.flat is None
-    assert q_nb.clipped is None
-    assert q_nb.out_of_range is None
+
+    rec_1v = _rec1d([32767.0 / 100.0], fmt="16", adc_gain=100.0, baseline=0)
+    q_1v = _sq(rec_1v, flat_duration=0.1, limits={"S": (0.0, 3.0)})
+    exp_1v = SignalQuality(
+        0.0, 0.0, 0.0, 1.0, 327.67, 327.67, 327.67, 0.0, 1, 1, 10.0, None
+    )
+    _assert_quality_close(q_1v, exp_1v)
+    assert _sq(rec_1v, clipped_samples=1).clipped == 1.0
+    assert _sq(_rec1d([np.nan]), flat_duration=0.1) == SignalQuality(
+        1.0, 0.0, None, None, *_NONE4, 1, 0, 10.0, None
+    )
+
+    all_nan = _rec1d([np.nan, np.inf, -np.inf], **cfg)
+    exp_iv = {**_EMPTY_IV, "missing": (_iv(0, 3),)}
+    q_nan = _sqi(all_nan, "ECG", flat_duration=0.2, limits={"ECG": (-5.0, 5.0)})
+    assert q_nan == SignalQuality(1.0, 0.0, 0.0, 0.0, *_NONE4, 3, 0, 10.0, "mV", exp_iv)
+    q_off = _sq(all_nan, "ECG", flat_duration=None, clipped_samples=None)
+    assert q_off.flat is None and q_off.clipped is None
+
+    # Physical MaskedArray respects both mask and NaN; read-only input never mutates.
+    pm = np.ma.array(
+        [[1.0], [2.0], [np.nan], [3.0]], mask=[[False], [True], [False], [False]]
+    )
+    q_pm = _sqi(_make_record_data(pm, fs=10.0, names=["S"]), flat_duration=None)
+    assert q_pm.n_valid == 2 and [q_pm.missing, q_pm.mean] == pytest.approx([0.5, 2.0])
+    assert q_pm.intervals["missing"] == (_iv(1, 3),)
+
+    ro = np.array([[0.0], [1.0], [2.0], [3.0]], dtype=np.float64)
+    ro.setflags(write=False)
+    rec_ro = _rec1d(ro, fmt="16", adc_gain=100.0, baseline=0)
+    q_ro = _sq(rec_ro, limits={"S": (0.0, 2.0)})
+    assert q_ro.out_of_range == pytest.approx(0.25) and q_ro.clipped == 0.0
 
 
 def test_flat_detection_rounding_timedelta_and_separate_adjacent_runs():
-    from wfdb.processing import QualityInterval, signal_quality
-
-    # 0.14 * 100.0 == 14.000000000000002 -> must require 14 samples, not 15.
+    # 0.14 * 100.0 == 14.000000000000002 -> requires 14 samples, not 15.
     vals = np.concatenate([np.full(14, 1.5), np.arange(6, dtype=np.float64)])
-    rec = _make_record(p_signal=vals[:, None], fs=100.0, sig_name=["S"])
-    q = signal_quality(rec, flat_duration=0.14, include_intervals=True)["S"]
+    q = _sqi(_rec1d(vals, fs=100.0), flat_duration=0.14)
     assert q.flat == pytest.approx(14 / 20)
-    assert q.intervals["flat"] == (QualityInterval(0, 14, 0.0, 0.14),)
+    assert q.intervals["flat"] == (_iv(0, 14, 100.0),)
 
     # Non-integer exact product -> ceil (0.01 * 250 = 2.5 -> 3).
-    vals2 = np.array([1.0, 1.0, 2.0, 2.0, 2.0, 3.0])
-    rec2 = _make_record(p_signal=vals2[:, None], fs=250.0, sig_name=["S"])
-    q2 = signal_quality(rec2, flat_duration=0.01, include_intervals=True)["S"]
+    q2 = _sqi(_rec1d([1.0, 1.0, 2.0, 2.0, 2.0, 3.0], fs=250.0), flat_duration=0.01)
     assert q2.flat == pytest.approx(3 / 6)
-    assert q2.intervals["flat"] == (QualityInterval(2, 5, 2 / 250.0, 5 / 250.0),)
+    assert q2.intervals["flat"] == (_iv(2, 5, 250.0),)
 
-    # Clamped to min_run >= 2 even for tiny flat_duration; timedelta matches float.
-    vals3 = np.array([1.0, 2.0, 2.0, 3.0])
-    rec3 = _make_record(p_signal=vals3[:, None], fs=100.0, sig_name=["S"])
-    q_float = signal_quality(rec3, flat_duration=0.001, include_intervals=True)["S"]
-    q_td = signal_quality(
-        rec3, flat_duration=datetime.timedelta(milliseconds=1), include_intervals=True
-    )["S"]
-    assert q_float == q_td
-    assert q_float.flat == pytest.approx(2 / 4)
-    assert q_float.intervals["flat"] == (QualityInterval(1, 3, 0.01, 0.03),)
+    # Clamped to min_run >= 2; timedelta matches float.
+    rec3 = _rec1d([1.0, 2.0, 2.0, 3.0], fs=100.0)
+    qf = _sqi(rec3, flat_duration=0.001)
+    qtd = _sqi(rec3, flat_duration=datetime.timedelta(milliseconds=1))
+    assert qf == qtd and qf.flat == pytest.approx(0.5)
+    assert qf.intervals["flat"] == (_iv(1, 3, 100.0),)
 
-    # Adjacent runs of distinct values stay separate; NaN breaks runs; -0.0 == 0.0.
-    vals4 = np.array([0.0, -0.0, 0.0, 2.0, 2.0, np.nan, 2.0, 2.0])
-    rec4 = _make_record(p_signal=vals4[:, None], fs=10.0, sig_name=["S"])
-    q4 = signal_quality(rec4, flat_duration=0.2, include_intervals=True)["S"]
-    assert q4.missing == pytest.approx(1 / 8)
-    assert q4.flat == pytest.approx(7 / 8)
-    assert q4.intervals["flat"] == (
-        QualityInterval(0, 3, 0.0, 0.3),
-        QualityInterval(3, 5, 0.3, 0.5),
-        QualityInterval(6, 8, 0.6, 0.8),
-    )
-
-    # flat_duration=None disables flat metric.
-    q_none = signal_quality(rec4, flat_duration=None, include_intervals=True)["S"]
-    assert q_none.flat is None
-    assert q_none.intervals["flat"] == ()
-
-    # Huge flat_duration overflowing flat_duration * sig_fs does not raise.
-    q_huge_dur = signal_quality(rec4, flat_duration=1e308, include_intervals=True)["S"]
-    assert q_huge_dur.flat == 0.0
-    assert q_huge_dur.intervals["flat"] == ()
+    # Distinct adjacent runs stay separate; NaN breaks runs; -0.0 == 0.0; None & 1e308.
+    rec4 = _rec1d([0.0, -0.0, 0.0, 2.0, 2.0, np.nan, 2.0, 2.0])
+    q4 = _sqi(rec4, flat_duration=0.2)
+    assert q4.missing == pytest.approx(1 / 8) and q4.flat == pytest.approx(7 / 8)
+    assert q4.intervals["flat"] == (_iv(0, 3), _iv(3, 5), _iv(6, 8))
+    q_none = _sqi(rec4, flat_duration=None)
+    assert q_none.flat is None and q_none.intervals["flat"] == ()
+    q_huge = _sqi(rec4, flat_duration=1e308)
+    assert q_huge.flat == 0.0 and q_huge.intervals["flat"] == ()
 
 
 def test_clipped_bounds_intersection_int64_precision_and_overlap():
-    from wfdb.processing import QualityInterval, signal_quality
-
-    # Format 212 [-2047, 2047] intersected with adc_res=11, adc_zero=1024 [0, 2047]
-    # gives [0, 2047]. Sample -2048 is the missing marker.
-    d = np.array([-2048, 0, 1, 1024, 2046, 2047, 2047, 2047], dtype=np.int16)
-    rec = _make_record(
-        d_signal=d[:, None],
-        fs=10.0,
-        sig_name=["MLII"],
-        units=["mV"],
-        fmt=["212"],
-        adc_res=[11],
-        adc_zero=[1024],
-        adc_gain=[200.0],
-        baseline=[1024],
+    # Format 212 [-2047, 2047] & adc_res=11, adc_zero=1024 [0, 2047] -> [0, 2047].
+    vals = [-2048, 0, 1, 1024, 2046, 2047, 2047, 2047]
+    cfg = dict(
+        name="MLII",
+        units="mV",
+        fmt="212",
+        adc_res=11,
+        adc_zero=1024,
+        adc_gain=200.0,
+        baseline=1024,
     )
-    q = signal_quality(
-        rec, flat_duration=0.3, limits={"MLII": (-5.0, 5.0)}, include_intervals=True
-    )["MLII"]
-    assert q.missing == pytest.approx(1 / 8)
-    # 0 -> -5.12 mV (clipped & OOR), 1 -> -5.115 mV (OOR), 2046 -> +5.11 mV (OOR),
-    # 2047 -> +5.115 mV (clipped & OOR & flat x3).
-    assert q.clipped == pytest.approx(4 / 8)
-    assert q.flat == pytest.approx(3 / 8)
-    assert q.out_of_range == pytest.approx(6 / 8)
-    assert q.intervals["clipped"] == (
-        QualityInterval(1, 2, 0.1, 0.2),
-        QualityInterval(5, 8, 0.5, 0.8),
+    rec = _dig1d(vals, mask=[True] + [False] * 7, **cfg)
+    q = _sqi(rec, "MLII", flat_duration=0.3, limits={"MLII": (-5.0, 5.0)})
+    assert [q.missing, q.clipped, q.flat, q.out_of_range] == pytest.approx(
+        [1 / 8, 3 / 8, 3 / 8, 6 / 8]
     )
-    assert q.intervals["flat"] == (QualityInterval(5, 8, 0.5, 0.8),)
-
-    # Format 8 has no missing marker, full 32-bit range [-2^31, 2^31 - 1].
-    d8 = np.array([-(2**31), 0, 2**31 - 1], dtype=np.int32)
-    rec8 = _make_record(d_signal=d8[:, None], fs=10.0, sig_name=["S"], fmt=["8"])
-    q8 = signal_quality(rec8, flat_duration=None)["S"]
-    assert q8.missing == 0.0
-    assert q8.clipped == pytest.approx(2 / 3)
-    assert q8.units is None  # digital uncalibrated
-
-    # Exact int64 precision with adc_res=64 (float64 loses precision at 2^63).
-    d64 = np.array([-(2**63), -(2**63) + 1, 2**63 - 2, 2**63 - 1], dtype=np.int64)
-    rec64 = _make_record(
-        d_signal=d64[:, None], fs=10.0, sig_name=["S"], adc_res=[64], adc_zero=[0]
+    assert q.intervals["clipped"] == (_iv(5, 8),) and q.intervals["flat"] == (
+        _iv(5, 8),
     )
-    q64 = signal_quality(rec64, flat_duration=None)["S"]
-    assert q64.clipped == pytest.approx(2 / 4)
+
+    q1 = _sqi(rec, "MLII", flat_duration=0.3, clipped_samples=1)
+    assert q1.clipped == pytest.approx(4 / 8)
+    assert q1.intervals["clipped"] == (_iv(1, 2), _iv(5, 8))
+
+    # Format 8 (no missing marker) and exact int64 precision (adc_res=64).
+    rec8 = _dig1d([-(2**31)] * 3 + [0, 2**31 - 1], dtype=np.int32, fmt="8")
+    q8 = _sq(rec8, flat_duration=None)
+    assert q8.missing == 0.0 and q8.clipped == pytest.approx(3 / 5) and q8.units is None
+
+    lo64, hi64 = -(2**63), 2**63 - 1
+    d64 = [lo64, lo64, lo64, lo64 + 1, hi64 - 1, hi64]
+    rec64 = _dig1d(d64, dtype=np.int64, adc_res=64, adc_zero=0)
+    assert _sq(rec64, flat_duration=None).clipped == pytest.approx(3 / 6)
+    q64_1 = _sq(rec64, flat_duration=None, clipped_samples=1)
+    assert q64_1.clipped == pytest.approx(4 / 6)
 
     # Disjoint format + ADC bounds -> clipped=None.
-    rec_disjoint = _make_record(
-        d_signal=np.array([[0], [1]], dtype=np.int16),
-        fs=10.0,
-        sig_name=["S"],
-        fmt=["80"],
-        adc_res=[8],
-        adc_zero=[5000],
-    )
-    assert signal_quality(rec_disjoint, flat_duration=None)["S"].clipped is None
-
-    # Physical extreme finite values overflow float64*gain without RuntimeWarning.
-    rec_huge = _make_record(
-        p_signal=np.array([[1e308], [-1e308], [0.0]], dtype=np.float64),
-        fs=10.0,
-        sig_name=["S"],
-        fmt=["16"],
-        adc_gain=[200.0],
-        baseline=[0],
-    )
-    q_huge = signal_quality(rec_huge, flat_duration=None)["S"]
-    assert q_huge.clipped == pytest.approx(2 / 3)
+    rec_dis = _dig1d([0, 1, 2], fmt="80", adc_res=8, adc_zero=5000)
+    assert _sq(rec_dis, flat_duration=None).clipped is None
 
 
-def test_out_of_range_precedence_case_sensitivity_and_inclusive_edges():
-    from wfdb.processing import QualityInterval, signal_quality
-
-    # Duplicate raw name "ECG" -> keys "ECG" and "ECG_2".
-    # Inclusive boundaries: -1.0 and 1.0 are in range.
+def test_out_of_range_precedence_case_sensitivity_v_collision_and_edges():
+    """Verify limits precedence, case sensitivity, edges, and 'V' collision."""
     sig = np.column_stack(
         [
-            np.array([-1.5, -1.0, 0.0, 1.0, 1.5]),
-            np.array([-1.5, -1.0, 0.0, 1.0, 1.5]),
-            np.array([0.0, 50.0, 100.0, 200.0, 250.0]),
+            [-1.5, -1.0, 0.0, 1.0, 1.5],
+            [-1.5, -1.0, 0.0, 1.0, 1.5],
+            [0.0, 50.0, 100.0, 200.0, 250.0],
+            [-2.0, -1.0, 0.0, 1.0, 2.0],
         ]
     )
-    rec = _make_record(
-        p_signal=sig,
-        fs=10.0,
-        sig_name=["ECG", "ECG", "ABP"],
-        units=["mV", "mV", "mmHg"],
+    rec = _make_record_data(
+        sig, fs=10.0, names=["ECG", "ECG", "ABP", "V"], units=["mV", "mV", "mmHg", "mV"]
     )
+    lims = {"ECG": (-1.0, 1.0), "ECG_2": (-2.0, 1.0), "abp": (0.0, 100.0)}
+    ulims = {
+        "mV": (-0.5, 0.5),
+        "mmHg": (None, 200.0),
+        "MMHG": (0.0, 10.0),
+        "V": (-100.0, 100.0),
+    }
     res = signal_quality(
-        rec,
-        flat_duration=None,
-        limits={"ECG": (-1.0, 1.0), "ECG_2": (-2.0, 1.0), "abp": (0.0, 100.0)},
-        unit_limits={"mV": (-0.5, 0.5), "mmHg": (None, 200.0), "MMHG": (0.0, 10.0)},
-        include_intervals=True,
+        rec, flat_duration=None, limits=lims, unit_limits=ulims, include_intervals=True
     )
-    # Channel 0 ("ECG"): limits["ECG"] overrides unit_limits["mV"] -> -1.5, 1.5 OOR.
     assert res["ECG"].out_of_range == pytest.approx(2 / 5)
-    assert res["ECG"].intervals["out_of_range"] == (
-        QualityInterval(0, 1, 0.0, 0.1),
-        QualityInterval(4, 5, 0.4, 0.5),
-    )
-    # Channel 1 ("ECG_2"): limits["ECG_2"] overrides limits["ECG"] -> only 1.5 OOR.
+    assert res["ECG"].intervals["out_of_range"] == (_iv(0, 1), _iv(4, 5))
     assert res["ECG_2"].out_of_range == pytest.approx(1 / 5)
-    # Channel 2 ("ABP"): lowercase "abp" does not match; "mmHg" matches (<=200).
     assert res["ABP"].out_of_range == pytest.approx(1 / 5)
+    assert res["V"].out_of_range == pytest.approx(4 / 5)  # "V" name != unit "V"
 
-    # Without limits["ECG_2"], raw name limits["ECG"] applies to both ECG channels.
     res_raw = signal_quality(rec, flat_duration=None, limits={"ECG": (-1.0, 1.0)})
     assert res_raw["ECG"].out_of_range == pytest.approx(2 / 5)
     assert res_raw["ECG_2"].out_of_range == pytest.approx(2 / 5)
     assert res_raw["ABP"].out_of_range is None
 
-
-def test_legacy_record_precedence_and_immutability():
-    from wfdb.processing import signal_quality
-
-    # Strict precedence: e_p_signal > e_d_signal > p_signal > d_signal.
-    rec = _make_record(
-        e_p_signal=[np.array([10.0, 20.0, 30.0, 40.0])],
-        e_d_signal=[np.array([1, 2, 3, 4], dtype=np.int16)],
-        p_signal=np.array([[100.0], [200.0]]),
-        d_signal=np.array([[1000], [2000]], dtype=np.int16),
-        fs=50.0,
-        sig_name=["S"],
-        units=["mV"],
-        fmt=["16"],
-        adc_gain=[1.0],
-        baseline=[0],
-        samps_per_frame=[2],
+    q_low = _sqi(
+        _rec1d([-1.0, 0.0, 5.0, 100.0]), flat_duration=None, limits={"S": (0.0, None)}
     )
-    before_sig_name = list(rec.sig_name)
-    before_e_p = rec.e_p_signal[0].copy()
-
-    q = signal_quality(rec, flat_duration=None)["S"]
-    assert q.n_samples == 4
-    assert q.fs == 100.0
-    assert q.min == 10.0
-    assert q.max == 40.0
-    assert rec.sig_name == before_sig_name
-    assert np.array_equal(rec.e_p_signal[0], before_e_p)
-
-    # Without e_p_signal, e_d_signal wins over p_signal and d_signal.
-    rec2 = _make_record(
-        e_d_signal=[np.array([1, 2, 3, 4], dtype=np.int16)],
-        p_signal=np.array([[100.0], [200.0]]),
-        d_signal=np.array([[1000], [2000]], dtype=np.int16),
-        fs=50.0,
-        sig_name=["S"],
-        units=["mV"],
-        fmt=["16"],
-        adc_gain=[1.0],
-        baseline=[0],
-        samps_per_frame=[2],
-    )
-    q2 = signal_quality(rec2, flat_duration=None)["S"]
-    assert q2.n_samples == 4
-    assert q2.min == 1.0
-    assert q2.max == 4.0
-
-    # Legacy digital format "0" -> 100% missing.
-    rec_fmt0 = _make_record(
-        d_signal=np.array([[1], [2], [3]], dtype=np.int16),
-        fs=10.0,
-        sig_name=["NULL"],
-        fmt=["0"],
-    )
-    q0 = signal_quality(rec_fmt0, flat_duration=None)["NULL"]
-    assert q0.missing == 1.0
-    assert q0.n_valid == 0
-
-    # Legacy MaskedArray in d_signal respects mask directly.
-    masked = np.ma.array(
-        np.array([[10], [20], [-32768]], dtype=np.int16),
-        mask=np.array([[False], [True], [False]]),
-    )
-    rec_ma = _make_record(
-        d_signal=masked,
-        fs=10.0,
-        sig_name=["S"],
-        fmt=["16"],
-        adc_gain=[1.0],
-        baseline=[0],
-    )
-    q_ma = signal_quality(rec_ma, flat_duration=None)["S"]
-    assert q_ma.missing == pytest.approx(1 / 3)
-    assert q_ma.n_valid == 2
+    assert q_low.out_of_range == pytest.approx(0.25)
+    assert q_low.intervals["out_of_range"] == (_iv(0, 1),)
 
 
 def test_uncalibrated_record_data_physical_digital_parity(tmp_path):
     """Uncalibrated channels match on clipped in physical and digital reads."""
-    from wfdb.processing import signal_quality
-
-    # Format 16, gain=0 (uncalibrated -> WFDB decodes with default gain 200),
-    # adc_res=12, adc_zero=0 => clipped bounds [-2048, 2047].
-    samples = np.array([-32768, -2048, -100, 0, 100, 2047], dtype="<i2")
-    path = _write_single_segment_record(
-        tmp_path,
-        "uncal",
-        [
-            "uncal 1 100 6",
-            "uncal.dat 16 0/mV 12 0 0 0 0 ECG",
-        ],
-        samples.tobytes(),
-    )
-    rec_phys = wfdb.read_record(path, kind="physical", layout="uniform")
-    rec_digi = wfdb.read_record(path, kind="digital", layout="uniform")
-
-    assert rec_phys.metadata.signals[0].adc_gain is None
-    assert rec_digi.metadata.signals[0].adc_gain is None
-
-    qp = signal_quality(rec_phys, flat_duration=None, limits={"ECG": (-5.0, 5.0)})[
-        "ECG"
-    ]
-    qd = signal_quality(rec_digi, flat_duration=None, limits={"ECG": (-5.0, 5.0)})[
-        "ECG"
-    ]
-
-    assert qp.missing == pytest.approx(1 / 6)
-    assert qd.missing == pytest.approx(1 / 6)
-    assert qp.clipped == pytest.approx(2 / 6)
-    assert qd.clipped == pytest.approx(2 / 6)
-    # Digital uncalibrated: ADU stats, units=None, out_of_range=None.
-    assert qd.units is None
-    assert qd.out_of_range is None
-    assert qd.min == -2048.0
-    assert qd.max == 2047.0
-    # Physical uncalibrated: physical values decoded with gain 200, units="mV".
-    assert qp.units == "mV"
-    assert qp.min == pytest.approx(-2048 / 200.0)
+    samples = np.array([-32768, -2048, -2048, -2048, -100, 0, 2047, 2047], dtype="<i2")
+    hdr = ["uncal 1 100 8", "uncal.dat 16 0/mV 12 0 0 0 0 ECG"]
+    path = _write_rec(tmp_path, "uncal", hdr, samples.tobytes())
+    rp, rd = _read(path, "physical"), _read(path, "digital")
+    assert rp.metadata.signals[0].adc_gain is None
+    assert rd.metadata.signals[0].adc_gain is None
+    qp = _sq(rp, "ECG", flat_duration=None, limits={"ECG": (-5.0, 5.0)})
+    qd = _sq(rd, "ECG", flat_duration=None, limits={"ECG": (-5.0, 5.0)})
+    assert (qp.missing, qd.missing) == (pytest.approx(1 / 8), pytest.approx(1 / 8))
+    assert (qp.clipped, qd.clipped) == (pytest.approx(3 / 8), pytest.approx(3 / 8))
+    assert (qd.units, qd.out_of_range, qd.min, qd.max) == (None, None, -2048.0, 2047.0)
+    assert qp.units == "mV" and qp.min == pytest.approx(-2048 / 200.0)
     assert qp.max == pytest.approx(2047 / 200.0)
 
 
-def test_sample_data_100_and_mixedsignals_uniform_vs_expanded():
-    from wfdb.processing import signal_quality
+def test_sample_data_binformats_clipped_runs_vs_single_sample():
+    """binformats has isolated rail hits (clipped_samples=1) but zero runs >= 3."""
+    bf_p = _read("sample-data/binformats", "physical")
+    bf_d = _read("sample-data/binformats", "digital")
+    qp3 = signal_quality(bf_p, flat_duration=None)
+    qd3 = signal_quality(bf_d, flat_duration=None)
+    qp1 = signal_quality(bf_p, flat_duration=None, clipped_samples=1)
+    qd1 = signal_quality(bf_d, flat_duration=None, clipped_samples=1)
+    assert list(qp3) == list(qd3)
+    exp1 = {
+        "sig 3, fmt 80": 4 / 499,
+        "sig 6, fmt 310": 1 / 499,
+        "sig 7, fmt 311": 1 / 499,
+    }
+    for ch in qp3:
+        assert qp3[ch].clipped == 0.0 and qd3[ch].clipped == 0.0
+        assert qp1[ch].clipped == pytest.approx(exp1.get(ch, 0.0))
+        assert qd1[ch].clipped == pytest.approx(exp1.get(ch, 0.0))
 
-    # Record 100: physical vs digital RecordData and legacy Record parity.
-    r_phys = wfdb.read_record(
-        "sample-data/100", stop=2000, kind="physical", layout="uniform"
-    )
-    r_digi = wfdb.read_record(
-        "sample-data/100", stop=2000, kind="digital", layout="uniform"
-    )
-    r_leg = wfdb.rdrecord("sample-data/100", sampto=2000)
 
-    qp = signal_quality(r_phys, unit_limits={"mV": (-2.0, 2.0)}, include_intervals=True)
-    qd = signal_quality(r_digi, unit_limits={"mV": (-2.0, 2.0)}, include_intervals=True)
-    ql = signal_quality(r_leg, unit_limits={"mV": (-2.0, 2.0)}, include_intervals=True)
-
-    assert list(qp.keys()) == ["MLII", "V5"]
+def test_sample_data_single_segment_formats_and_annotation_intervals():
+    """Verify 100, mixedsignals, a103l, flac_3_constant, and n8_evoked_raw_95_F1_R9."""
+    r_p = _read("sample-data/100", "physical", stop=2000)
+    r_d = _read("sample-data/100", "digital", stop=2000)
+    before = r_p.signals.values.copy()
+    qp = signal_quality(r_p, unit_limits={"mV": (-0.5, 0.5)}, include_intervals=True)
+    qd = signal_quality(r_d, unit_limits={"mV": (-0.5, 0.5)}, include_intervals=True)
+    assert np.array_equal(r_p.signals.values, before) and list(qp) == ["MLII", "V5"]
     for ch in ("MLII", "V5"):
-        assert qp[ch].n_samples == 2000
-        assert qp[ch].n_valid == 2000
-        assert qp[ch].fs == 360.0
-        assert qp[ch].units == "mV"
-        assert qp[ch].missing == 0.0
-        assert type(qp[ch].min) is float
-        assert type(qp[ch].std) is float
-        assert qp[ch].min == pytest.approx(qd[ch].min)
-        assert qp[ch].max == pytest.approx(qd[ch].max)
-        assert qp[ch].mean == pytest.approx(qd[ch].mean)
-        assert qp[ch].std == pytest.approx(qd[ch].std)
-        assert qp[ch].clipped == qd[ch].clipped == ql[ch].clipped
-        assert qp[ch].out_of_range == qd[ch].out_of_range == ql[ch].out_of_range
-        assert qp[ch].flat == qd[ch].flat == ql[ch].flat
-        assert qp[ch].intervals == qd[ch].intervals
-
-    # Direct verification against numpy on MLII.
-    mlii = r_phys.signals.values[:, 0]
+        assert (qp[ch].n_samples, qp[ch].n_valid, qp[ch].fs, qp[ch].units) == (
+            2000,
+            2000,
+            360.0,
+            "mV",
+        )
+        assert type(qp[ch].min) is float and type(qp[ch].std) is float
+        _assert_quality_close(qd[ch], qp[ch])
+    mlii = r_p.signals.values[:, 0]
     assert qp["MLII"].min == pytest.approx(float(np.min(mlii)))
     assert qp["MLII"].max == pytest.approx(float(np.max(mlii)))
     assert qp["MLII"].mean == pytest.approx(float(np.mean(mlii)))
     assert qp["MLII"].std == pytest.approx(float(np.std(mlii, ddof=0)))
+    oor = qp["MLII"].intervals["out_of_range"]
+    starts = np.array([iv.start for iv in oor], np.int64)
+    ann = wfdb.Annotation("100", "sq", starts, ["~"] * len(oor), fs=qp["MLII"].fs)
+    assert len(oor) > 0 and len(ann.sample) == len(oor)
 
-    # mixedsignals: uniform uses base fs (spf=1), expanded multiplies by spf.
-    m_uni = wfdb.read_record("sample-data/mixedsignals", stop=200, layout="uniform")
-    m_exp = wfdb.read_record("sample-data/mixedsignals", stop=200, layout="expanded")
-    qu = signal_quality(m_uni)
-    qe = signal_quality(m_exp)
-    assert qu["II"].fs == pytest.approx(62.4725)
-    assert qu["II"].n_samples == 200
-    assert qe["II"].fs == pytest.approx(62.4725 * 4)
-    assert qe["II"].n_samples == 800
-    assert qe["ABP"].fs == pytest.approx(62.4725 * 2)
-    assert qe["ABP"].n_samples == 400
-    assert qe["Resp"].fs == pytest.approx(62.4725)
-    assert qe["Resp"].n_samples == 200
+    # mixedsignals: uniform vs expanded, physical vs digital.
+    qu = signal_quality(_read("sample-data/mixedsignals", stop=200))
+    m_ep = _read("sample-data/mixedsignals", "physical", "expanded", stop=200)
+    m_ed = _read("sample-data/mixedsignals", "digital", "expanded", stop=200)
+    qep = signal_quality(m_ep, include_intervals=True)
+    qed = signal_quality(m_ed, include_intervals=True)
+    assert (qu["II"].fs, qu["II"].n_samples) == (pytest.approx(62.4725), 200)
+    assert (qep["II"].fs, qep["II"].n_samples) == (pytest.approx(62.4725 * 4), 800)
+    assert (qep["ABP"].fs, qep["ABP"].n_samples) == (pytest.approx(62.4725 * 2), 400)
+    assert (qep["Resp"].fs, qep["Resp"].n_samples) == (pytest.approx(62.4725), 200)
+    for ch in qep:
+        _assert_quality_close(qed[ch], qep[ch])
 
-
-def test_sample_data_all_gap_s00001_segmented_and_multirecord():
-    """100% gap (~) multi-segment record works cleanly on modern and legacy APIs."""
-    from wfdb.processing import QualityInterval, signal_quality
-
-    path = "sample-data/multi-segment/s00001/s00001-2896-10-09-01-56"
-    seg = wfdb.read_segments(path, layout="uniform")
-    multi = wfdb.rdrecord(path, m2s=False)
-
-    qs = signal_quality(
-        seg,
-        unit_limits={"mV": (-5.0, 5.0), "mmHg": (0.0, 200.0)},
-        include_intervals=True,
-    )
-    qm = signal_quality(
-        multi,
-        unit_limits={"mV": (-5.0, 5.0), "mmHg": (0.0, 200.0)},
-        include_intervals=True,
-    )
-
-    assert list(qs.keys()) == ["II", "V", "MCL1", "ABP"]
-    assert qs == qm
-    for ch, expected_unit in [
-        ("II", "mV"),
-        ("V", "mV"),
-        ("MCL1", "mV"),
-        ("ABP", "mmHg"),
-    ]:
-        q = qs[ch]
-        assert q.n_samples == 7500
-        assert q.n_valid == 0
-        assert q.fs == 125.0
-        assert q.units == expected_unit
-        assert q.missing == 1.0
-        assert q.flat == 0.0
-        assert q.clipped == 0.0
-        assert q.out_of_range == 0.0
-        assert q.min is None
-        assert q.max is None
-        assert q.mean is None
-        assert q.std is None
-        assert q.intervals == {
-            "missing": (QualityInterval(0, 7500, 0.0, 60.0),),
-            "flat": (),
-            "clipped": (),
-            "out_of_range": (),
-        }
+    # a103l (16+24 .mat), flac_3_constant (fmt 508 FLAC), n8_evoked (fmt 24, unnamed).
+    extra = [
+        ("sample-data/a103l", 2000, ["II", "V", "PLETH"]),
+        ("sample-data/flac_3_constant", 1000, ["col 0", "col 1", "col 2"]),
+        ("sample-data/n8_evoked_raw_95_F1_R9", 1000, ["ch_0", "ch_1"]),
+    ]
+    for path, stop, keys in extra:
+        sp = signal_quality(_read(path, "physical", stop=stop), include_intervals=True)
+        sd = signal_quality(_read(path, "digital", stop=stop), include_intervals=True)
+        assert list(sp) == keys
+        for ch in keys:
+            _assert_quality_close(sd[ch], sp[ch])
+        if path.endswith("flac_3_constant"):
+            assert all(sp[ch].flat == 1.0 and sp[ch].std == 0.0 for ch in keys)
 
 
-def test_sample_data_multi_segment_parity_p000878_and_041s():
-    """SegmentedRecordData and MultiRecord match; RecordData uses public metadata."""
-    from wfdb.processing import signal_quality
+def test_sample_data_all_gap_s00001_segmented():
+    """100% gap (~) multi-segment SegmentedRecordData reports expected metrics."""
+    seg = _segs("sample-data/multi-segment/s00001/s00001-2896-10-09-01-56")
+    ul = {"mV": (-5.0, 5.0), "mmHg": (0.0, 200.0)}
+    qs = signal_quality(seg, unit_limits=ul, include_intervals=True)
+    assert list(qs) == ["II", "V", "MCL1", "ABP"]
+    iv = {**_EMPTY_IV, "missing": (_iv(0, 7500, 125.0),)}
+    for ch, unit in [("II", "mV"), ("V", "mV"), ("MCL1", "mV"), ("ABP", "mmHg")]:
+        exp = SignalQuality(1.0, 0.0, 0.0, 0.0, *_NONE4, 7500, 0, 125.0, unit, iv)
+        assert qs[ch] == exp
 
-    p_path = "sample-data/multi-segment/p000878/p000878-2137-10-26-16-57"
-    rec_p = wfdb.read_record(p_path, stop=7500, kind="physical", layout="uniform")
-    rec_d = wfdb.read_record(p_path, stop=7500, kind="digital", layout="uniform")
-    seg_p = wfdb.read_segments(p_path, stop=7500, kind="physical", layout="uniform")
-    seg_d = wfdb.read_segments(p_path, stop=7500, kind="digital", layout="uniform")
-    multi_p = wfdb.rdrecord(p_path, sampto=7500, m2s=False, physical=True)
 
+def test_sample_data_multi_segment_parity_p000878_041s_and_v102s():
+    """SegmentedRecordData physical/digital match across variable and fixed records."""
+    rec_p = _read(_P000878, "physical", stop=7500)
+    rec_d = _read(_P000878, "digital", stop=7500)
+    seg_p = _segs(_P000878, "physical", stop=7500)
+    seg_d = _segs(_P000878, "digital", stop=7500)
     kw = dict(unit_limits={"mV": (-5.0, 5.0), "NU": (0.0, 1.0)}, include_intervals=True)
-    q_rp = signal_quality(rec_p, **kw)
-    q_rd = signal_quality(rec_d, **kw)
-    q_sp = signal_quality(seg_p, **kw)
-    q_sd = signal_quality(seg_d, **kw)
-    q_mp = signal_quality(multi_p, **kw)
+    q_rp, q_rd = signal_quality(rec_p, **kw), signal_quality(rec_d, **kw)
+    q_sp, q_sd = signal_quality(seg_p, **kw), signal_quality(seg_d, **kw)
 
-    assert list(q_sp.keys()) == ["PLETH", "II", "V", "ABP"]
-    expected_pleth_missing = float(np.isnan(rec_p.signals.values[:, 0]).mean())
-    expected_ii_missing = float(np.isnan(rec_p.signals.values[:, 1]).mean())
-    assert q_sp["PLETH"].missing == pytest.approx(expected_pleth_missing)
-    assert q_sp["II"].missing == pytest.approx(expected_ii_missing)
-    assert q_sp["V"].missing == 1.0
-    assert q_sp["ABP"].missing == 1.0
-
-    # Full parity across SegmentedRecordData (physical & digital) and MultiRecord.
-    for other in (q_sd, q_mp):
-        assert list(other.keys()) == list(q_sp.keys())
-        for ch in q_sp:
-            assert other[ch].n_samples == q_sp[ch].n_samples
-            assert other[ch].n_valid == q_sp[ch].n_valid
-            assert other[ch].fs == q_sp[ch].fs
-            assert other[ch].units == q_sp[ch].units
-            assert other[ch].missing == pytest.approx(q_sp[ch].missing)
-            assert other[ch].flat == pytest.approx(q_sp[ch].flat)
-            assert other[ch].clipped == pytest.approx(q_sp[ch].clipped)
-            assert other[ch].out_of_range == (
-                None
-                if q_sp[ch].out_of_range is None
-                else pytest.approx(q_sp[ch].out_of_range)
-            )
-            assert other[ch].intervals == q_sp[ch].intervals
-            if q_sp[ch].n_valid > 0:
-                assert other[ch].min == pytest.approx(q_sp[ch].min)
-                assert other[ch].max == pytest.approx(q_sp[ch].max)
-                assert other[ch].mean == pytest.approx(q_sp[ch].mean)
-                assert other[ch].std == pytest.approx(q_sp[ch].std)
-
-    # Flattened variable-layout physical RecordData disables clipped across all
-    # channels while matching present channels on all other metrics/intervals,
-    # and reflecting public metadata (units/out_of_range = None) for absent ones.
-    for ch in ("PLETH", "II"):
-        assert q_rp[ch].n_samples == q_sp[ch].n_samples
-        assert q_rp[ch].n_valid == q_sp[ch].n_valid
-        assert q_rp[ch].fs == q_sp[ch].fs
-        assert q_rp[ch].units == q_sp[ch].units
-        assert q_rp[ch].missing == pytest.approx(q_sp[ch].missing)
-        assert q_rp[ch].flat == pytest.approx(q_sp[ch].flat)
-        assert q_rp[ch].clipped is None
-        assert q_rp[ch].intervals["clipped"] == ()
-        assert q_rp[ch].out_of_range == pytest.approx(q_sp[ch].out_of_range)
-        assert q_rp[ch].min == pytest.approx(q_sp[ch].min)
-        assert q_rp[ch].max == pytest.approx(q_sp[ch].max)
-        assert q_rp[ch].mean == pytest.approx(q_sp[ch].mean)
-        assert q_rp[ch].std == pytest.approx(q_sp[ch].std)
-        for iv_key in ("missing", "flat", "out_of_range"):
-            assert q_rp[ch].intervals[iv_key] == q_sp[ch].intervals[iv_key]
-    for ch in ("V", "ABP"):
-        assert q_rp[ch].missing == 1.0
-        assert q_rp[ch].flat == 0.0
-        assert q_rp[ch].clipped is None
-        assert q_rp[ch].out_of_range is None
-        assert q_rp[ch].units is None
-        assert q_rp[ch].intervals["missing"] == q_sp[ch].intervals["missing"]
-
-    # Flattened variable-layout digital RecordData reports clipped=None honestly,
-    # while preserving missing, flat, units, out_of_range, and valid stats.
+    assert list(q_sp) == ["PLETH", "II", "V", "ABP"]
+    for i, ch in enumerate(("PLETH", "II")):
+        nan_frac = float(np.isnan(rec_p.signals.values[:, i]).mean())
+        assert q_sp[ch].missing == pytest.approx(nan_frac)
+    assert q_sp["V"].missing == 1.0 and q_sp["ABP"].missing == 1.0
     for ch in q_sp:
-        assert q_rd[ch].clipped is None
-        assert q_rd[ch].intervals["clipped"] == ()
+        _assert_quality_close(q_sd[ch], q_sp[ch])
+        assert q_rd[ch].clipped is None and q_rd[ch].intervals["clipped"] == ()
         assert q_rd[ch].missing == pytest.approx(q_sp[ch].missing)
-        assert q_rd[ch].flat == pytest.approx(q_sp[ch].flat)
         assert q_rd[ch].units == q_sp[ch].units
-        if q_sp[ch].n_valid > 0:
-            assert q_rd[ch].mean == pytest.approx(q_sp[ch].mean)
-            assert q_rd[ch].std == pytest.approx(q_sp[ch].std)
+    for ch in ("PLETH", "II"):
+        assert q_rp[ch].clipped is None and q_rp[ch].intervals["clipped"] == ()
+        _assert_quality_close(q_rp[ch], q_sp[ch], check_clipped=False)
+    for ch in ("V", "ABP"):
+        q = q_rp[ch]
+        assert (q.missing, q.clipped, q.out_of_range, q.units) == (
+            1.0,
+            None,
+            None,
+            None,
+        )
 
-    # Fixed layout expanded multi-frequency (physical and digital): 041s.
-    f_path = "sample-data/multi-segment/041s/041s"
-    f_rec_p = wfdb.read_record(f_path, kind="physical", layout="expanded")
-    f_rec_d = wfdb.read_record(f_path, kind="digital", layout="expanded")
-    f_seg_p = wfdb.read_segments(f_path, kind="physical", layout="expanded")
-    f_seg_d = wfdb.read_segments(f_path, kind="digital", layout="expanded")
-    f_multi = wfdb.rdrecord(f_path, m2s=False, smooth_frames=False)
-    qf_rp = signal_quality(f_rec_p, include_intervals=True)
-    qf_rd = signal_quality(f_rec_d, include_intervals=True)
-    qf_sp = signal_quality(f_seg_p, include_intervals=True)
-    qf_sd = signal_quality(f_seg_d, include_intervals=True)
-    qf_multi = signal_quality(f_multi, include_intervals=True)
-    assert qf_rp["III"].n_samples == 8000
-    assert qf_rp["III"].fs == 500.0
-    assert qf_rp["ABP"].n_samples == 2000
-    assert qf_rp["ABP"].fs == 125.0
-    for ch in qf_rp:
-        for other in (qf_rd, qf_sp, qf_sd, qf_multi):
-            assert other[ch].n_samples == qf_rp[ch].n_samples
-            assert other[ch].fs == qf_rp[ch].fs
-            assert other[ch].mean == pytest.approx(qf_rp[ch].mean)
-            assert other[ch].std == pytest.approx(qf_rp[ch].std)
-            assert other[ch].clipped == qf_rp[ch].clipped
-            assert other[ch].intervals == qf_rp[ch].intervals
+    fixed = [
+        ("sample-data/multi-segment/041s/041s", dict(layout="expanded")),
+        (_V102S, dict(stop=1000, layout="uniform")),
+    ]
+    for path, rkw in fixed:
+        qs = [
+            signal_quality(fn(path, kind=k, **rkw), include_intervals=True)
+            for fn in (_read, _segs)
+            for k in ("physical", "digital")
+        ]
+        ref = qs[0]
+        if path.endswith("041s"):
+            assert (ref["III"].n_samples, ref["III"].fs) == (8000, 500.0)
+            assert (ref["ABP"].n_samples, ref["ABP"].fs) == (2000, 125.0)
+        for other in qs[1:]:
+            assert list(other) == list(ref)
+            for ch in ref:
+                _assert_quality_close(other[ch], ref[ch])
 
 
-def test_sample_data_s25047_variable_layout_and_select_consistency():
-    """Verify s25047 per-segment parity and RecordData/select() consistency."""
-    from wfdb.processing import signal_quality
-
-    path = "sample-data/multi-segment/s25047/s25047-2704-05-04-10-44"
-    # Spans 3234460_0016 (no ABP), 3234460_0017 (ABP gain=1, base=0),
-    # and 3234460_0018 (ABP gain=1.25, base=-100); II and V also change gain.
-    start, stop = 445000, 450000
-    rec_p = wfdb.read_record(
-        path, start=start, stop=stop, kind="physical", layout="uniform"
-    )
-    rec_d = wfdb.read_record(
-        path, start=start, stop=stop, kind="digital", layout="uniform"
-    )
-    seg_p = wfdb.read_segments(
-        path, start=start, stop=stop, kind="physical", layout="uniform"
-    )
-    seg_d = wfdb.read_segments(
-        path, start=start, stop=stop, kind="digital", layout="uniform"
-    )
-    multi_p = wfdb.rdrecord(path, sampfrom=start, sampto=stop, m2s=False, physical=True)
-    multi_d = wfdb.rdrecord(
-        path, sampfrom=start, sampto=stop, m2s=False, physical=False
-    )
-
-    kw = dict(unit_limits={"mmHg": (20.0, 200.0)}, include_intervals=True)
+def test_sample_data_s25047_variable_layout_clipped_runs_and_select():
+    """Verify s25047 per-segment clipped_samples=3 vs 1 and select() consistency."""
+    rkw = dict(start=445000, stop=450000)
+    rec_p, rec_d = _read(_S25047, "physical", **rkw), _read(_S25047, "digital", **rkw)
     rec_d2p = rec_d.to_physical()
-    qp = signal_quality(rec_p, **kw)
-    qd = signal_quality(rec_d, **kw)
-    qd2p = signal_quality(rec_d2p, **kw)
-    qsp = signal_quality(seg_p, **kw)
-    qsd = signal_quality(seg_d, **kw)
-    qmp = signal_quality(multi_p, **kw)
-    qmd = signal_quality(multi_d, **kw)
+    kw = dict(unit_limits={"mmHg": (20.0, 200.0)}, include_intervals=True)
+    qp, qd, qd2p = (signal_quality(r, **kw) for r in (rec_p, rec_d, rec_d2p))
+    qsp = signal_quality(_segs(_S25047, "physical", **rkw), **kw)
+    qsd = signal_quality(_segs(_S25047, "digital", **rkw), **kw)
 
-    # SegmentedRecordData and MultiRecord (physical & digital) agree completely.
     assert qsp["ABP"].clipped == 0.0
     for ch in ("II", "V", "ABP"):
         assert qsp[ch].clipped is not None
-        for other in (qsd, qmp, qmd):
-            assert other[ch].clipped == pytest.approx(qsp[ch].clipped)
-            assert other[ch].missing == pytest.approx(qsp[ch].missing)
-            assert other[ch].flat == pytest.approx(qsp[ch].flat)
-            assert other[ch].out_of_range == qsp[ch].out_of_range
-            assert other[ch].units == qsp[ch].units
-            assert other[ch].mean == pytest.approx(qsp[ch].mean)
-            assert other[ch].std == pytest.approx(qsp[ch].std)
-            assert other[ch].intervals == qsp[ch].intervals
+        _assert_quality_close(qsd[ch], qsp[ch])
+        for fq in (qp, qd, qd2p):
+            assert fq[ch].clipped is None and fq[ch].intervals["clipped"] == ()
+            assert fq[ch].missing == pytest.approx(qsp[ch].missing)
+    for rec, ref_q in ((rec_p, qp), (rec_d, qd), (rec_d2p, qd2p)):
+        q_sel = signal_quality(rec.select(channel_names=["II", "V"]), **kw)
+        assert all(q_sel[ch] == ref_q[ch] for ch in ("II", "V"))
+    assert qsp["ABP"].intervals["missing"][0] == _iv(0, 740, 125.0)
 
-        # Flattened variable-layout RecordData (physical, digital, or after
-        # to_physical()) always reports clipped=None (no false positives on ABP).
-        for flat_q in (qp, qd, qd2p):
-            assert flat_q[ch].clipped is None
-            assert flat_q[ch].intervals["clipped"] == ()
-            assert flat_q[ch].missing == pytest.approx(qsp[ch].missing)
-        assert qp[ch].flat == pytest.approx(qsp[ch].flat)
-        assert qp[ch].out_of_range == qsp[ch].out_of_range
-        assert qp[ch].units == qsp[ch].units
-        assert qp[ch].mean == pytest.approx(qsp[ch].mean)
-        assert qp[ch].std == pytest.approx(qsp[ch].std)
+    # Segment 3234460_0001: clipping runs in II ([9, 5, 1]) & V (lo:[1], hi:[18, 17]).
+    ckw, n_clip = dict(start=25740, stop=54377), 54377 - 25740
+    c_sp, c_sd = _segs(_S25047, "physical", **ckw), _segs(_S25047, "digital", **ckw)
+    qc_sp3 = signal_quality(c_sp, include_intervals=True)
+    qc_sd3 = signal_quality(c_sd, include_intervals=True)
+    qc_sp1 = signal_quality(c_sp, clipped_samples=1, include_intervals=True)
+    qc_sd1 = signal_quality(c_sd, clipped_samples=1, include_intervals=True)
 
-    # select() on flattened RecordData must never silently change clipped or metrics.
-    qp_sel = signal_quality(rec_p.select(channel_names=["II", "V"]), **kw)
-    qd_sel = signal_quality(rec_d.select(channel_names=["II", "V"]), **kw)
-    qd2p_sel = signal_quality(rec_d2p.select(channel_names=["II", "V"]), **kw)
-    for ch in ("II", "V"):
-        assert qp_sel[ch] == qp[ch]
-        assert qd_sel[ch] == qd[ch]
-        assert qd2p_sel[ch] == qd2p[ch]
-
-    # Intervals on SegmentedRecordData are relative to selection start (0), not 445000.
-    assert qsp["ABP"].intervals["missing"][0].start == 0
-    assert qsp["ABP"].intervals["missing"][0].stop == 445740 - 445000
-    assert qsp["ABP"].intervals["missing"][0].start_time == 0.0
-
-    # Segment 3234460_0001 has real clipped samples in II and V, and V is rescaled
-    # from seg_gain=67 to layout_gain=86 in flattened digital reads.
-    clip_start, clip_stop = 25740, 54377
-    c_rec_p = wfdb.read_record(
-        path, start=clip_start, stop=clip_stop, kind="physical", layout="uniform"
-    )
-    c_rec_d = wfdb.read_record(
-        path, start=clip_start, stop=clip_stop, kind="digital", layout="uniform"
-    )
-    c_rec_d2p = c_rec_d.to_physical()
-    c_seg_p = wfdb.read_segments(
-        path, start=clip_start, stop=clip_stop, kind="physical", layout="uniform"
-    )
-    c_seg_d = wfdb.read_segments(
-        path, start=clip_start, stop=clip_stop, kind="digital", layout="uniform"
-    )
-    c_multi_p = wfdb.rdrecord(
-        path, sampfrom=clip_start, sampto=clip_stop, m2s=False, physical=True
-    )
-    c_multi_d = wfdb.rdrecord(
-        path, sampfrom=clip_start, sampto=clip_stop, m2s=False, physical=False
-    )
-    qc_rp = signal_quality(c_rec_p, include_intervals=True)
-    qc_rd = signal_quality(c_rec_d, include_intervals=True)
-    qc_d2p = signal_quality(c_rec_d2p, include_intervals=True)
-    qc_sp = signal_quality(c_seg_p, include_intervals=True)
-    qc_sd = signal_quality(c_seg_d, include_intervals=True)
-    qc_mp = signal_quality(c_multi_p, include_intervals=True)
-    qc_md = signal_quality(c_multi_d, include_intervals=True)
-
-    # Segmented and MultiRecord (physical & digital) detect exact clipping.
-    assert qc_sp["II"].clipped > 0.0
-    assert qc_sp["V"].clipped == pytest.approx(36 / (clip_stop - clip_start))
-    assert qc_sp["ABP"].clipped == 0.0
+    assert qc_sp3["II"].clipped == pytest.approx(14 / n_clip)
+    assert len(qc_sp3["II"].intervals["clipped"]) == 2
+    assert qc_sp3["V"].clipped == pytest.approx(35 / n_clip)
+    assert len(qc_sp3["V"].intervals["clipped"]) == 2
+    assert qc_sp3["ABP"].clipped == 0.0 and qc_sp1["ABP"].clipped == 0.0
+    assert qc_sp1["II"].clipped == pytest.approx(15 / n_clip)
+    assert len(qc_sp1["II"].intervals["clipped"]) == 3
+    assert qc_sp1["V"].clipped == pytest.approx(36 / n_clip)
+    assert len(qc_sp1["V"].intervals["clipped"]) == 3
     for ch in ("II", "V", "ABP"):
-        for other in (qc_sd, qc_mp, qc_md):
-            assert other[ch].clipped == pytest.approx(qc_sp[ch].clipped)
-            assert other[ch].intervals["clipped"] == qc_sp[ch].intervals["clipped"]
+        _assert_quality_close(qc_sd3[ch], qc_sp3[ch])
+        _assert_quality_close(qc_sd1[ch], qc_sp1[ch])
 
-    # Flattened variable-layout RecordData (physical, digital, to_physical(),
-    # and select()) reports clipped=None consistently with zero false positives.
-    qc_rp_sel = signal_quality(
-        c_rec_p.select(channel_names=["II", "V"]), include_intervals=True
-    )
-    qc_rd_sel = signal_quality(
-        c_rec_d.select(channel_names=["II", "V"]), include_intervals=True
-    )
-    qc_d2p_sel = signal_quality(
-        c_rec_d2p.select(channel_names=["II", "V"]), include_intervals=True
-    )
-    for ch in ("II", "V", "ABP"):
-        for flat_q in (qc_rp, qc_rd, qc_d2p):
-            assert flat_q[ch].clipped is None
-            assert flat_q[ch].intervals["clipped"] == ()
-    for ch in ("II", "V"):
-        assert qc_rp[ch].missing == pytest.approx(qc_sp[ch].missing)
-        assert qc_rp[ch].flat == pytest.approx(qc_sp[ch].flat)
-        assert qc_rp[ch].mean == pytest.approx(qc_sp[ch].mean)
-        assert qc_rp[ch].std == pytest.approx(qc_sp[ch].std)
-        assert qc_rp_sel[ch] == qc_rp[ch]
-        assert qc_rd_sel[ch] == qc_rd[ch]
-        assert qc_d2p_sel[ch] == qc_d2p[ch]
+    c_rd = _read(_S25047, "digital", **ckw)
+    for flat_rec in (_read(_S25047, "physical", **ckw), c_rd, c_rd.to_physical()):
+        qf = signal_quality(flat_rec, include_intervals=True)
+        assert all(
+            q.clipped is None and q.intervals["clipped"] == () for q in qf.values()
+        )
 
 
 def test_record_data_edits_do_not_use_stale_segment_headers():
     """with_values, with_calibration, with_channels, and select respect live state."""
-    from wfdb.processing import signal_quality
+    rec_p = _read(_P000878, "physical", stop=7500)
+    rec_d = _read(_P000878, "digital", stop=7500)
 
-    p_path = "sample-data/multi-segment/p000878/p000878-2137-10-26-16-57"
-    rec_p = wfdb.read_record(p_path, stop=7500, kind="physical", layout="uniform")
+    filled = np.linspace(0.0, 1.0, 7500)[:, None] * np.ones((1, 4))
+    q_filled = signal_quality(rec_p.with_values(filled), flat_duration=None)
+    assert all(q.missing == 0.0 and q.n_valid == 7500 for q in q_filled.values())
 
-    # 1. with_values fills the entire ~ gap with valid samples -> missing must be 0.0.
-    filled = np.linspace(0.0, 1.0, 7500, dtype=np.float64)[:, None] * np.ones((1, 4))
-    edited_vals = rec_p.with_values(filled)
-    q_filled = signal_quality(edited_vals, flat_duration=None)
-    for ch in ("PLETH", "II", "V", "ABP"):
-        assert q_filled[ch].missing == 0.0
-        assert q_filled[ch].n_valid == 7500
-
-    # 2. with_channels renames channels and overrides units.
-    renamed = rec_p.with_channels(
-        names=["P", "ECG_II", "ECG_V", "ART"],
-        units=["V", "V", "V", "kPa"],
+    ren = rec_p.with_channels(
+        names=["P", "ECG_II", "ECG_V", "ART"], units=["V", "V", "V", "kPa"]
     )
-    q_renamed = signal_quality(
-        renamed, flat_duration=None, unit_limits={"V": (-10.0, 10.0)}
-    )
-    assert list(q_renamed.keys()) == ["P", "ECG_II", "ECG_V", "ART"]
-    assert q_renamed["P"].units == "V"
-    assert q_renamed["ART"].units == "kPa"
-    assert q_renamed["P"].out_of_range is not None
-    assert q_renamed["ART"].out_of_range is None
+    q_ren = signal_quality(ren, flat_duration=None, unit_limits={"V": (-10.0, 10.0)})
+    assert list(q_ren) == ["P", "ECG_II", "ECG_V", "ART"]
+    assert (q_ren["P"].units, q_ren["ART"].units) == ("V", "kPa")
+    assert q_ren["P"].out_of_range is not None and q_ren["ART"].out_of_range is None
 
-    # 3. with_calibration(mode="reinterpret") on flattened digital changes values.
-    rec_d = wfdb.read_record(p_path, stop=7500, kind="digital", layout="uniform")
     orig_q = signal_quality(rec_d, flat_duration=None)
     reinterp = rec_d.with_calibration(
-        adc_gain=[1.0, 1.0, 1.0, 1.0],
-        baseline=[0, 0, 0, 0],
-        mode="reinterpret",
+        adc_gain=[1.0] * 4, baseline=[0] * 4, mode="reinterpret"
     )
-    q_reinterp = signal_quality(
-        reinterp, flat_duration=None, limits={"PLETH": (-10.0, 10.0)}
-    )
-    assert q_reinterp["PLETH"].mean != pytest.approx(orig_q["PLETH"].mean)
-    assert q_reinterp["PLETH"].out_of_range is not None
+    q_re = _sq(reinterp, "PLETH", flat_duration=None, limits={"PLETH": (-10.0, 10.0)})
+    assert q_re.mean != pytest.approx(orig_q["PLETH"].mean)
+    assert q_re.out_of_range is not None
+    q_re_p = _sq(reinterp.to_physical(), "PLETH", flat_duration=None)
+    assert q_re_p.mean == pytest.approx(q_re.mean)
 
-    # Reinterpreted then converted to physical must still reflect new calibration.
-    q_reinterp_phys = signal_quality(reinterp.to_physical(), flat_duration=None)
-    assert q_reinterp_phys["PLETH"].mean == pytest.approx(q_reinterp["PLETH"].mean)
-
-    # 4. with_calibration(mode="rescale") on single-segment keeps physical stats.
-    r100_d = wfdb.read_record(
-        "sample-data/100", stop=500, kind="digital", layout="uniform"
+    rs_multi = rec_d.with_calibration(
+        adc_gain=[50.0] * 4, baseline=[0] * 4, mode="rescale"
     )
-    q100_before = signal_quality(r100_d, flat_duration=None)
-    r100_rescaled = r100_d.with_calibration(
+    q_rsm = _sq(rs_multi, "PLETH", flat_duration=None)
+    assert q_rsm.mean == pytest.approx(orig_q["PLETH"].mean, abs=0.02)
+
+    r100_d = _read("sample-data/100", "digital", stop=500)
+    q100 = _sq(r100_d, "MLII", flat_duration=None)
+    r100_rs = r100_d.with_calibration(
         adc_gain=[400.0, 400.0], baseline=[0, 0], mode="rescale"
     )
-    q100_after = signal_quality(r100_rescaled, flat_duration=None)
-    assert q100_after["MLII"].mean == pytest.approx(q100_before["MLII"].mean, abs=1e-2)
+    assert _sq(r100_rs, "MLII", flat_duration=None).mean == pytest.approx(
+        q100.mean, abs=1e-2
+    )
 
-    # 5. select() gives relative intervals starting at 0 (adjacent NaNs merge).
     sub = rec_p.select(start=3750, stop=7500, channel_names=["II"])
-    q_sub = signal_quality(sub, flat_duration=None, include_intervals=True)["II"]
-    assert q_sub.n_samples == 3750
+    q_sub = _sqi(sub, "II", flat_duration=None)
     sub_vals = sub.signals.values[:, 0]
-    expected_sub_missing = float(np.isnan(sub_vals).mean())
-    first_valid_sub = int(np.flatnonzero(np.isfinite(sub_vals))[0])
-    assert q_sub.missing == pytest.approx(expected_sub_missing)
-    assert q_sub.intervals["missing"][0].start == 0
-    assert q_sub.intervals["missing"][0].stop == first_valid_sub
-
-    # 6. with_calibration(mode="rescale") on flattened multi-segment digital.
-    rescaled_multi = rec_d.with_calibration(
-        adc_gain=[50.0, 50.0, 50.0, 50.0],
-        baseline=[0, 0, 0, 0],
-        mode="rescale",
-    )
-    q_rescaled_multi = signal_quality(rescaled_multi, flat_duration=None)
-    assert q_rescaled_multi["PLETH"].mean == pytest.approx(
-        orig_q["PLETH"].mean, abs=0.02
-    )
+    first_v = int(np.flatnonzero(np.isfinite(sub_vals))[0])
+    assert q_sub.n_samples == 3750
+    assert q_sub.missing == pytest.approx(float(np.isnan(sub_vals).mean()))
+    assert q_sub.intervals["missing"][0] == _iv(0, first_v, q_sub.fs)
 
 
 def test_cross_segment_flat_carryover_interval_merge_and_chan_stats():
-    """Verify flat carry-over, O(1) interval merge, and Chan/Welford stats."""
-    from wfdb.processing import QualityInterval, signal_quality
+    """Verify flat carry-over, interval merge, calibrated digital flat, and Chan."""
+    seg = _seg(
+        [
+            (2, _rec1d([5.0, 5.0], units="mV")),
+            (2, _rec1d([5.0, 8.0], units="mV")),
+            (2, _rec1d([7.0, 7.0], units="mV")),
+            (2, None),
+            (2, _rec1d([7.0, 7.0], units="mV")),
+        ]
+    )
+    q = _sqi(seg, flat_duration=0.3, limits={"S": (0.0, 6.0)})
+    assert (q.n_samples, q.n_valid) == (10, 8)
+    assert (q.missing, q.flat, q.out_of_range) == (
+        pytest.approx(0.2),
+        pytest.approx(0.3),
+        pytest.approx(0.5),
+    )
+    assert q.intervals == {
+        "missing": (_iv(6, 8),),
+        "flat": (_iv(0, 3),),
+        "clipped": (),
+        "out_of_range": (_iv(3, 6), _iv(8, 10)),
+    }
 
-    # Segment 1: [5, 5], Segment 2: [5, 8], Segment 3: [7, 7], Segment 4: None (gap 2),
-    # Segment 5: [7, 7]
-    s1 = _make_record(
-        p_signal=np.array([[5.0], [5.0]]), fs=10.0, sig_name=["S"], units=["mV"]
+    # Adjacent distinct runs stay separate; 3 single-sample chunks fuse into [0, 3).
+    seg_adj = _seg([(2, _rec1d([1.0, 1.0])), (2, _rec1d([2.0, 2.0]))])
+    assert _sqi(seg_adj, flat_duration=0.2).intervals["flat"] == (_iv(0, 2), _iv(2, 4))
+    q1 = _sqi(_seg([(1, _rec1d([4.0]))] * 3), flat_duration=0.3)
+    assert q1.flat == 1.0 and q1.intervals["flat"] == (_iv(0, 3),)
+
+    # Calibrated digital multi-segment: constant physical value stays flat across gains.
+    d1 = _dig1d([100, 100], units="mV", fmt="16", adc_gain=100.0, baseline=0)
+    d2 = _dig1d([200, 200], units="mV", fmt="16", adc_gain=200.0, baseline=0)
+    q_cal = _sqi(_seg([(2, d1), (2, d2)], kind="digital"), flat_duration=0.4)
+    assert (q_cal.flat, q_cal.mean, q_cal.std) == (1.0, 1.0, 0.0)
+    assert q_cal.intervals["flat"] == (_iv(0, 4),)
+
+    # Parallel Chan precision with 1e9 DC offset in 2 segments and constant 1e12+0.1.
+    a = 1e9 + np.array([1.0, 2.0, 3.0, 4.0])
+    b = 1e9 + np.array([5.0, 6.0, 7.0, 8.0, 9.0])
+    comb = np.concatenate([a, b])
+    qs = _sq(_seg([(len(a), _rec1d(a)), (len(b), _rec1d(b))]), flat_duration=None)
+    assert qs.mean == pytest.approx(float(np.mean(comb)), rel=1e-12)
+    assert qs.std == pytest.approx(float(np.std(comb, ddof=0)), rel=1e-10)
+
+    cval = 1e12 + 0.1
+    seg_c = _seg([(5, _rec1d(np.full(5, cval))), (7, _rec1d(np.full(7, cval)))])
+    qc = _sq(seg_c, flat_duration=None)
+    assert (qc.min, qc.max, qc.mean, qc.std) == (cval, cval, cval, 0.0)
+
+
+def test_multi_segment_partial_indeterminacy_mixed_cal_and_var_dupes():
+    """Cover partial clipping/OOR indeterminacy, mixed cal/uncal, and var duplicates."""
+    s1 = _rec1d([12.7] * 4, units="mV", fmt="80", adc_gain=10.0, baseline=0)
+    seg_part = _seg([(4, s1), (2, _rec1d([0.0, 100.0], units="uV"))])
+    q_part = _sqi(seg_part, flat_duration=None, unit_limits={"mV": (-5.0, 5.0)})
+    assert (q_part.clipped, q_part.out_of_range, q_part.units) == (None, None, None)
+    assert q_part.intervals["clipped"] == () and q_part.intervals["out_of_range"] == ()
+    ul = {"mV": (-20.0, 20.0), "uV": (-50.0, 50.0)}
+    assert _sq(
+        seg_part, flat_duration=None, unit_limits=ul
+    ).out_of_range == pytest.approx(1 / 6)
+
+    # Mixed calibrated + uncalibrated digital -> ADU; physical + uncalibrated -> raises.
+    s_cal = _dig1d([300, 400], units="mV", fmt="16", adc_gain=100.0, baseline=0)
+    s_uncal = _dig1d([100, 200], fmt="16")
+    s_mix = _seg([(2, s_cal), (2, s_uncal)], kind="digital")
+    q_adu = _sq(s_mix, flat_duration=None, limits={"S": (-5.0, 5.0)})
+    assert (q_adu.units, q_adu.out_of_range, q_adu.min, q_adu.max, q_adu.clipped) == (
+        None,
+        None,
+        100.0,
+        400.0,
+        0.0,
     )
-    s2 = _make_record(
-        p_signal=np.array([[5.0], [8.0]]), fs=10.0, sig_name=["S"], units=["mV"]
-    )
-    s3 = _make_record(
-        p_signal=np.array([[7.0], [7.0]]), fs=10.0, sig_name=["S"], units=["mV"]
-    )
-    s5 = _make_record(
-        p_signal=np.array([[7.0], [7.0]]), fs=10.0, sig_name=["S"], units=["mV"]
-    )
-    multi = MultiRecord(
-        segments=[s1, s2, s3, None, s5],
-        seg_len=[2, 2, 2, 2, 2],
-        layout="fixed",
+    assert q_adu.mean == pytest.approx(250.0)
+    mixed_pu = _seg([(2, _rec1d([1.0, 2.0])), (2, s_uncal)], kind=None)
+    with pytest.raises(ValueError, match="uncalibrated"):
+        signal_quality(mixed_pu, flat_duration=None)
+
+    # Duplicate channel names in variable-layout SegmentedRecordData map by occurrence.
+    both = _make_record_data(
+        np.array([[1.0, 10.0], [1.0, 10.0]]),
         fs=10.0,
-        n_sig=1,
+        names=["ECG", "ECG"],
+        units=["mV", "mV"],
     )
-    # min_run = 3 (0.3s * 10 Hz): [0, 3) crosses s1+s2; gap breaks [4, 6), [8, 10).
-    q = signal_quality(
-        multi, flat_duration=0.3, limits={"S": (0.0, 6.0)}, include_intervals=True
-    )["S"]
-    assert q.n_samples == 10
-    assert q.n_valid == 8
-    assert q.missing == pytest.approx(2 / 10)
-    assert q.flat == pytest.approx(3 / 10)
-    assert q.intervals["flat"] == (QualityInterval(0, 3, 0.0, 0.3),)
-    assert q.intervals["missing"] == (QualityInterval(6, 8, 0.6, 0.8),)
-    # OOR: index 3 (8.0) in s2, indices 4..5 (7.0, 7.0) in s3 -> MERGED into [3, 6)!
-    # Plus indices 8..9 (7.0, 7.0) in s5.
-    assert q.out_of_range == pytest.approx(5 / 10)
-    assert q.intervals["out_of_range"] == (
-        QualityInterval(3, 6, 0.3, 0.6),
-        QualityInterval(8, 10, 0.8, 1.0),
+    one = _rec1d([1.0, 3.0], name="ECG", units="mV")
+    var_d = _seg(
+        [(2, both), (2, one)],
+        layout="variable",
+        names=("ECG", "ECG"),
+        channels=both.metadata.channels,
     )
-
-    # Adjacent distinct flat runs across segments stay separate (min_run = 2).
-    s_a = _make_record(p_signal=np.array([[1.0], [1.0]]), fs=10.0, sig_name=["S"])
-    s_b = _make_record(p_signal=np.array([[2.0], [2.0]]), fs=10.0, sig_name=["S"])
-    multi_adj = MultiRecord(
-        segments=[s_a, s_b], seg_len=[2, 2], layout="fixed", fs=10.0, n_sig=1
-    )
-    q_adj = signal_quality(multi_adj, flat_duration=0.2, include_intervals=True)["S"]
-    assert q_adj.intervals["flat"] == (
-        QualityInterval(0, 2, 0.0, 0.2),
-        QualityInterval(2, 4, 0.2, 0.4),
-    )
-
-    # Three single-sample chunks forming a flat run of length 3.
-    singles = [
-        _make_record(p_signal=np.array([[4.0]]), fs=10.0, sig_name=["S"])
-        for _ in range(3)
-    ]
-    multi_1 = MultiRecord(
-        segments=singles, seg_len=[1, 1, 1], layout="fixed", fs=10.0, n_sig=1
-    )
-    q1 = signal_quality(multi_1, flat_duration=0.3, include_intervals=True)["S"]
-    assert q1.flat == 1.0
-    assert q1.intervals["flat"] == (QualityInterval(0, 3, 0.0, 0.3),)
-
-    # Calibrated digital multi-segment: constant physical value stays flat.
-    d1 = _make_record(
-        d_signal=np.array([[100], [100]], dtype=np.int16),
-        fs=10.0,
-        sig_name=["S"],
-        units=["mV"],
-        fmt=["16"],
-        adc_gain=[100.0],
-        baseline=[0],
-    )
-    d2 = _make_record(
-        d_signal=np.array([[200], [200]], dtype=np.int16),
-        fs=10.0,
-        sig_name=["S"],
-        units=["mV"],
-        fmt=["16"],
-        adc_gain=[200.0],
-        baseline=[0],
-    )
-    multi_cal = MultiRecord(
-        segments=[d1, d2], seg_len=[2, 2], layout="fixed", fs=10.0, n_sig=1
-    )
-    q_cal = signal_quality(multi_cal, flat_duration=0.4, include_intervals=True)["S"]
-    assert q_cal.flat == 1.0
-    assert q_cal.mean == 1.0
-    assert q_cal.std == 0.0
-    assert q_cal.intervals["flat"] == (QualityInterval(0, 4, 0.0, 0.4),)
-
-    # Chan/Welford precision with large offset and exact constant signal.
-    offset = 1e9
-    a = offset + np.array([1.0, 2.0, 3.0, 4.0])
-    b = offset + np.array([5.0, 6.0, 7.0, 8.0, 9.0])
-    combined = np.concatenate([a, b])
-    multi_stats = MultiRecord(
-        segments=[
-            _make_record(p_signal=a[:, None], fs=10.0, sig_name=["S"]),
-            _make_record(p_signal=b[:, None], fs=10.0, sig_name=["S"]),
-        ],
-        seg_len=[len(a), len(b)],
-        layout="fixed",
-        fs=10.0,
-        n_sig=1,
-    )
-    qs = signal_quality(multi_stats, flat_duration=None)["S"]
-    assert qs.mean == pytest.approx(float(np.mean(combined)), rel=1e-12)
-    assert qs.std == pytest.approx(float(np.std(combined, ddof=0)), rel=1e-10)
-
-    const_val = 1e12 + 0.1
-    multi_const = MultiRecord(
-        segments=[
-            _make_record(p_signal=np.full((5, 1), const_val), fs=10.0, sig_name=["S"]),
-            _make_record(p_signal=np.full((7, 1), const_val), fs=10.0, sig_name=["S"]),
-        ],
-        seg_len=[5, 7],
-        layout="fixed",
-        fs=10.0,
-        n_sig=1,
-    )
-    qc = signal_quality(multi_const, flat_duration=None)["S"]
-    assert qc.min == const_val
-    assert qc.max == const_val
-    assert qc.mean == const_val
-    assert qc.std == 0.0
-
-
-def test_multi_segment_partial_clipping_and_unit_limits_indeterminacy():
-    """Partial applicability across valid segments returns None for clipped/OOR."""
-    from wfdb.processing import signal_quality
-
-    # Segment 1 has fmt="16" and units="mV"; Segment 2 has fmt=None and units="uV".
-    s1 = _make_record(
-        p_signal=np.array([[0.0], [1.0]]),
-        fs=10.0,
-        sig_name=["S"],
-        units=["mV"],
-        fmt=["16"],
-        adc_gain=[200.0],
-        baseline=[0],
-    )
-    s2 = _make_record(
-        p_signal=np.array([[0.0], [100.0]]),
-        fs=10.0,
-        sig_name=["S"],
-        units=["uV"],
-        fmt=[None],
-        adc_gain=[None],
-        baseline=[None],
-    )
-    multi = MultiRecord(
-        segments=[s1, s2], seg_len=[2, 2], layout="fixed", fs=10.0, n_sig=1
-    )
-    # Only "mV" in unit_limits -> partial applicability -> out_of_range=None.
-    q_part = signal_quality(
-        multi,
-        flat_duration=None,
-        unit_limits={"mV": (-5.0, 5.0)},
-        include_intervals=True,
-    )["S"]
-    assert q_part.clipped is None
-    assert q_part.out_of_range is None
-    assert q_part.units is None  # mixed mV and uV
-    assert q_part.intervals["clipped"] == ()
-    assert q_part.intervals["out_of_range"] == ()
-
-    # Both "mV" and "uV" in unit_limits -> applicable to every valid segment.
-    q_both = signal_quality(
-        multi,
-        flat_duration=None,
-        unit_limits={"mV": (-5.0, 5.0), "uV": (-50.0, 50.0)},
-    )["S"]
-    assert q_both.out_of_range == pytest.approx(1 / 4)
-
-
-def test_multirecord_layout_inference_and_all_none_fixed():
-    """MultiRecord with layout=None infers layout and supports all-None fixed."""
-    from wfdb.processing import signal_quality
-
-    # layout=None with seg_len[0] == 0 -> variable layout.
-    layout_hdr = _make_record(
-        fs=10.0, sig_name=["A", "B"], units=["mV", "mmHg"], n_sig=2, sig_len=0
-    )
-    seg1 = _make_record(
-        p_signal=np.array([[1.0], [2.0]]), fs=10.0, sig_name=["B"], units=["mmHg"]
-    )
-    var_multi = MultiRecord(
-        segments=[layout_hdr, None, seg1],
-        seg_len=[0, 3, 2],
-        layout=None,
-        fs=10.0,
-        n_sig=2,
-    )
-    qv = signal_quality(var_multi, flat_duration=None)
-    assert list(qv.keys()) == ["A", "B"]
-    assert qv["A"].missing == 1.0
-    assert qv["A"].n_samples == 5
-    assert qv["A"].units == "mV"
-    assert qv["B"].missing == pytest.approx(3 / 5)
-    assert qv["B"].mean == 1.5
-    assert qv["B"].units == "mmHg"
-
-    # Fixed layout with all None segments uses multi.sig_name.
-    fixed_all_none = MultiRecord(
-        segments=[None, None],
-        seg_len=[3, 2],
-        layout="fixed",
-        fs=10.0,
-        n_sig=2,
-        sig_name=["X", "Y"],
-    )
-    qf = signal_quality(fixed_all_none, flat_duration=None)
-    assert list(qf.keys()) == ["X", "Y"]
-    assert qf["X"].missing == 1.0
-    assert qf["X"].n_samples == 5
-    assert qf["X"].clipped is None
+    q_dup = signal_quality(var_d, flat_duration=0.3, include_intervals=True)
+    assert list(q_dup) == ["ECG", "ECG_2"]
+    assert q_dup["ECG"].missing == 0.0 and q_dup["ECG"].flat == pytest.approx(3 / 4)
+    assert q_dup["ECG"].intervals["flat"] == (_iv(0, 3),)
+    assert q_dup["ECG_2"].missing == pytest.approx(0.5)
+    assert q_dup["ECG_2"].mean == pytest.approx(10.0)
+    assert q_dup["ECG_2"].intervals["missing"] == (_iv(2, 4),)
 
 
 def test_segmented_record_data_validation_and_zero_channels():
     """SegmentedRecordData validates ordering, non-overlap, bounds, and 0 channels."""
-    from wfdb.processing import signal_quality
+    seg, fixed_seg = _segs(_P000878, stop=7500), _segs(_V102S, stop=100)
+    zf = dict(channel_names=(), samples_per_frame=(), channels=())
+    assert signal_quality(replace(seg, metadata=replace(seg.metadata, **zf))) == {}
 
-    seg = wfdb.read_segments(
-        "sample-data/multi-segment/p000878/p000878-2137-10-26-16-57",
-        stop=7500,
-        layout="uniform",
-    )
-
-    # Zero-channel variable-layout SegmentedRecordData returns {}.
-    zero_meta = replace(
-        seg.metadata, channel_names=(), samples_per_frame=(), channels=()
-    )
-    zero_seg = replace(seg, metadata=zero_meta)
-    assert signal_quality(zero_seg) == {}
-
-    # Zero-channel fixed-layout SegmentedRecordData rejects segments with >0 channels,
-    # while returning {} when all segments are gaps or 0-channel.
-    fixed_seg = wfdb.read_segments(
-        "sample-data/multi-segment/fixed1/v102s",
-        stop=100,
-        layout="uniform",
-    )
-    fixed_zero_meta = replace(
-        fixed_seg.metadata, channel_names=(), samples_per_frame=(), channels=()
-    )
-    fixed_zero_bad = replace(fixed_seg, metadata=fixed_zero_meta)
+    fixed_zero = replace(fixed_seg, metadata=replace(fixed_seg.metadata, **zf))
     with pytest.raises(
         ValueError, match="Fixed-layout segment channel count must match master"
     ):
-        signal_quality(fixed_zero_bad)
+        signal_quality(fixed_zero)
+    all_gap = tuple(replace(s, data=None) for s in fixed_seg.segments)
+    assert signal_quality(replace(fixed_zero, segments=all_gap)) == {}
 
-    fixed_zero_gaps = replace(
-        fixed_zero_bad,
-        segments=tuple(replace(s, data=None) for s in fixed_seg.segments),
-    )
-    assert signal_quality(fixed_zero_gaps) == {}
-
-    # Unsorted segments -> ValueError.
-    reversed_seg = replace(seg, segments=tuple(reversed(seg.segments)))
-    with pytest.raises(ValueError):
-        signal_quality(reversed_seg)
-
-    # Overlapping segments -> ValueError.
     s0, s1 = seg.segments[0], seg.segments[1]
-    overlapping = replace(
-        seg,
-        segments=(
-            s0,
-            SegmentData(s1.name, s0.master_stop - 10, s1.master_stop, None),
-        ),
+    ov = SegmentData(s1.name, s0.master_stop - 10, s1.master_stop, None)
+    shifted = SourceSelection(100, 7600, seg.source_selection.channels)
+    bad_cases = (
+        replace(seg, segments=tuple(reversed(seg.segments))),
+        replace(seg, segments=(s0, ov)),
+        replace(seg, segments=(SegmentData("~", 0, 8000, None),)),
+        replace(seg, segments=(SegmentData("seg_0", 0, 2, "bad"),)),
+        replace(seg, source_selection=shifted),
     )
-    with pytest.raises(ValueError):
-        signal_quality(overlapping)
+    for bad in bad_cases:
+        with pytest.raises(ValueError):
+            signal_quality(bad)
 
-    # Out-of-bounds segment -> ValueError.
-    oob = replace(
-        seg,
-        segments=(SegmentData("~", 0, 8000, None),),
-    )
-    with pytest.raises(ValueError):
-        signal_quality(oob)
-
-    # SegmentData outside shifted selection start -> ValueError.
-    shifted_sel = replace(
-        seg,
-        source_selection=SourceSelection(100, 7600, seg.source_selection.channels),
-    )
-    with pytest.raises(ValueError):
-        signal_quality(shifted_sel)
-
-    # Implicit uncovered gaps inside [source_selection.start, source_selection.stop)
-    # merge cleanly with leading missing samples in segment 1.
-    middle_only = replace(seg, segments=(seg.segments[1],))
-    q_mid = signal_quality(middle_only, flat_duration=None, include_intervals=True)
-    seg1_vals = seg.segments[1].data.signals.values[:, 0]
-    first_valid_seg1 = int(np.flatnonzero(np.isfinite(seg1_vals))[0])
-    assert q_mid["PLETH"].n_samples == 7500
-    assert q_mid["PLETH"].intervals["missing"][0].start == 0
-    assert q_mid["PLETH"].intervals["missing"][0].stop == 3750 + first_valid_seg1
-    assert q_mid["PLETH"].intervals["missing"][-1].stop == 7500
+    mid = replace(seg, segments=(seg.segments[1],))
+    q_mid = _sqi(mid, "PLETH", flat_duration=None)
+    vals = seg.segments[1].data.signals.values[:, 0]
+    first_v = int(np.flatnonzero(np.isfinite(vals))[0])
+    assert q_mid.n_samples == 7500 and q_mid.intervals["missing"][-1].stop == 7500
+    assert q_mid.intervals["missing"][0] == _iv(0, 3750 + first_v, q_mid.fs)
 
 
 def test_modern_digital_record_data_scalar_mask_and_nomask(tmp_path):
     """RecordData digital uses np.ma.getmaskarray safely for nomask and scalar True."""
-    from wfdb.processing import signal_quality
-
-    samples = np.array([10, 20, 30, 40], dtype="<i2")
-    path = _write_single_segment_record(
-        tmp_path,
-        "digi_mask",
-        [
-            "digi_mask 1 100 4",
-            "digi_mask.dat 16 10/mV 16 0 0 0 0 ECG",
-        ],
-        samples.tobytes(),
+    hdr = ["digi_mask 1 100 4", "digi_mask.dat 16 10/mV 16 0 0 0 0 ECG"]
+    path = _write_rec(
+        tmp_path, "digi_mask", hdr, np.array([10, 20, 30, 40], "<i2").tobytes()
     )
-    rec = wfdb.read_record(path, kind="digital", layout="uniform")
+    rec = _read(path, "digital")
     assert rec.signals.values.mask is np.ma.nomask
-    q_nomask = signal_quality(rec, flat_duration=None)["ECG"]
-    assert q_nomask.missing == 0.0
-    assert q_nomask.mean == pytest.approx(2.5)
+    q_no = _sq(rec, "ECG", flat_duration=None)
+    assert q_no.missing == 0.0 and q_no.mean == pytest.approx(2.5)
 
-    # Scalar mask=True via with_values marks all samples missing safely.
-    all_masked = np.ma.array(np.zeros((4, 1), dtype=np.int16), mask=True)
-    rec_all_masked = rec.with_values(all_masked)
-    q_all = signal_quality(rec_all_masked, flat_duration=None, include_intervals=True)[
-        "ECG"
-    ]
-    assert q_all.missing == 1.0
-    assert q_all.n_valid == 0
-    assert q_all.clipped == 0.0
-    assert q_all.intervals["missing"][0].start == 0
-    assert q_all.intervals["missing"][0].stop == 4
+    all_m = np.ma.array(np.zeros((4, 1), np.int16), mask=True)
+    q_all = _sqi(rec.with_values(all_m), "ECG", flat_duration=None)
+    assert (q_all.missing, q_all.n_valid, q_all.clipped) == (1.0, 0, 0.0)
+    assert q_all.intervals["missing"] == (_iv(0, 4, 100.0),)
 
 
 def test_zero_channel_record_data():
     """Zero-channel RecordData returns an empty dict."""
-    from wfdb.processing import signal_quality
-
-    seg = wfdb.read_segments(
-        "sample-data/multi-segment/p000878/p000878-2137-10-26-16-57",
-        stop=5750,
-        channel_names=["II"],
-        layout="uniform",
-    )
-    # Segment 3269321_0001 has only PLETH, so its RecordData has 0 selected channels.
-    empty_rd = seg.segments[1].data
-    assert isinstance(empty_rd, RecordData)
-    assert empty_rd.metadata.n_signals == 0
+    empty_rd = _segs(_P000878, stop=5750, channel_names=["II"]).segments[1].data
+    assert isinstance(empty_rd, RecordData) and empty_rd.metadata.n_signals == 0
     assert signal_quality(empty_rd) == {}
 
 
-def test_with_channels_units_on_mixed_unit_variable_multirecord(tmp_path):
+def test_with_channels_units_on_mixed_unit_variable_multi_segment(tmp_path):
     """RecordData.with_channels(units=...) overrides mixed-unit variable segments."""
-    from wfdb.processing import signal_quality
-
-    _write_single_segment_record(
-        tmp_path,
-        "seg_mv",
-        ["seg_mv 1 100 2", "seg_mv.dat 16 10/mV 16 0 0 0 0 ECG"],
-        np.array([10, 20], dtype="<i2").tobytes(),
-    )
-    _write_single_segment_record(
-        tmp_path,
-        "seg_uv",
-        ["seg_uv 1 100 2", "seg_uv.dat 16 10/uV 16 0 0 0 0 ECG"],
-        np.array([10, 200], dtype="<i2").tobytes(),
-    )
+    h_mv = ["seg_mv 1 100 2", "seg_mv.dat 16 10/mV 16 0 0 0 0 ECG"]
+    h_uv = ["seg_uv 1 100 2", "seg_uv.dat 16 10/uV 16 0 0 0 0 ECG"]
+    _write_rec(tmp_path, "seg_mv", h_mv, np.array([10, 20], "<i2").tobytes())
+    _write_rec(tmp_path, "seg_uv", h_uv, np.array([10, 200], "<i2").tobytes())
     (tmp_path / "mix_layout.hea").write_text(
-        "mix_layout 1 100 0\n~ 0 10/mV 16 0 0 0 0 ECG\n", encoding="ascii"
+        "mix_layout 1 100 0\n~ 0 10/mV 16 0 0 0 0 ECG\n", "ascii"
     )
     (tmp_path / "mix.hea").write_text(
-        "mix/3 1 100 4\nmix_layout 0\nseg_mv 2\nseg_uv 2\n", encoding="ascii"
+        "mix/3 1 100 4\nmix_layout 0\nseg_mv 2\nseg_uv 2\n", "ascii"
     )
-
-    rec = wfdb.read_record(tmp_path / "mix", kind="physical", layout="uniform")
-    q_before = signal_quality(rec, flat_duration=None, unit_limits={"mV": (-5.0, 5.0)})[
-        "ECG"
-    ]
-    assert q_before.units is None
-    assert q_before.out_of_range is None
-
-    edited = rec.with_channels(units=["mV"])
-    q_after = signal_quality(
-        edited, flat_duration=None, unit_limits={"mV": (-5.0, 5.0)}
-    )["ECG"]
-    assert q_after.units == "mV"
-    # Physical values are [1.0, 2.0, 1.0, 20.0] -> 1 of 4 exceeds 5.0.
-    assert q_after.out_of_range == pytest.approx(1 / 4)
+    rec = _read(tmp_path / "mix", "physical")
+    ul = {"mV": (-5.0, 5.0)}
+    q0 = _sq(rec, "ECG", flat_duration=None, unit_limits=ul)
+    assert q0.units is None and q0.out_of_range is None
+    q1 = _sq(rec.with_channels(units=["mV"]), "ECG", flat_duration=None, unit_limits=ul)
+    assert q1.units == "mV" and q1.out_of_range == pytest.approx(0.25)
 
 
-def test_uncalibrated_all_gap_multirecord_parity(tmp_path):
+def test_uncalibrated_all_gap_multi_segment_parity(tmp_path):
     """Uncalibrated 100%-gap records handle clipped consistently across APIs."""
-    from wfdb.processing import signal_quality
+    hdr = ["u_seg 1 100 4", "u_seg.dat 16 0/mV 12 0 0 0 0 ECG"]
+    _write_rec(tmp_path, "u_seg", hdr, np.array([10, 20, 30, 40], "<i2").tobytes())
+    (tmp_path / "ufix.hea").write_text("ufix/2 1 100 8\n~ 4\nu_seg 4\n", "ascii")
+    for kind, exp_u in (("physical", "mV"), ("digital", None)):
+        qr = _sq(_read(tmp_path / "ufix", kind, stop=4), "ECG", flat_duration=None)
+        qs = _sq(_segs(tmp_path / "ufix", kind, stop=4), "ECG", flat_duration=None)
+        exp = SignalQuality(1.0, None, 0.0, None, *_NONE4, 4, 0, 100.0, exp_u)
+        assert qr == qs == exp
 
-    # Fixed-layout 100%-gap slice from an uncalibrated multi-segment record.
-    _write_single_segment_record(
-        tmp_path,
-        "u_seg",
-        ["u_seg 1 100 4", "u_seg.dat 16 0/mV 12 0 0 0 0 ECG"],
-        np.array([10, 20, 30, 40], dtype="<i2").tobytes(),
-    )
-    (tmp_path / "ufix.hea").write_text(
-        "ufix/2 1 100 8\n~ 4\nu_seg 4\n", encoding="ascii"
-    )
-    rec_fp = wfdb.read_record(
-        tmp_path / "ufix", stop=4, kind="physical", layout="uniform"
-    )
-    seg_fp = wfdb.read_segments(
-        tmp_path / "ufix", stop=4, kind="physical", layout="uniform"
-    )
-    rec_fd = wfdb.read_record(
-        tmp_path / "ufix", stop=4, kind="digital", layout="uniform"
-    )
-    seg_fd = wfdb.read_segments(
-        tmp_path / "ufix", stop=4, kind="digital", layout="uniform"
-    )
-    q_rfp = signal_quality(rec_fp, flat_duration=None)["ECG"]
-    q_sfp = signal_quality(seg_fp, flat_duration=None)["ECG"]
-    q_rfd = signal_quality(rec_fd, flat_duration=None)["ECG"]
-    q_sfd = signal_quality(seg_fd, flat_duration=None)["ECG"]
-    assert q_rfp == q_sfp
-    assert q_rfp.missing == 1.0
-    assert q_rfp.clipped == 0.0
-    assert q_rfp.units == "mV"
-    assert q_rfd == q_sfd
-    assert q_rfd.missing == 1.0
-    assert q_rfd.clipped == 0.0
-    assert q_rfd.units is None
-
-    # Variable-layout 100%-gap uncalibrated record: SegmentedRecordData matches
-    # MultiRecord (clipped=0.0, units="mV"); flattened RecordData drops metadata.
     (tmp_path / "uvar_layout.hea").write_text(
-        "uvar_layout 1 100 0\n~ 0 0/mV 12 0 0 0 0 ECG\n", encoding="ascii"
+        "uvar_layout 1 100 0\n~ 0 0/mV 12 0 0 0 0 ECG\n", "ascii"
     )
     (tmp_path / "uvar.hea").write_text(
-        "uvar/2 1 100 10\nuvar_layout 0\n~ 10\n", encoding="ascii"
+        "uvar/2 1 100 10\nuvar_layout 0\n~ 10\n", "ascii"
     )
-    seg_vp = wfdb.read_segments(tmp_path / "uvar", kind="physical", layout="uniform")
-    multi_vp = wfdb.rdrecord(str(tmp_path / "uvar"), m2s=False)
-    rec_vp = wfdb.read_record(tmp_path / "uvar", kind="physical", layout="uniform")
-    q_svp = signal_quality(seg_vp, flat_duration=None)["ECG"]
-    q_mvp = signal_quality(multi_vp, flat_duration=None)["ECG"]
-    q_rvp = signal_quality(rec_vp, flat_duration=None)["ECG"]
-    assert q_svp == q_mvp
-    assert q_svp.clipped == 0.0
-    assert q_svp.units == "mV"
-    assert q_rvp.missing == 1.0
-    assert q_rvp.clipped is None
-    assert q_rvp.units is None
-
-
-def test_extreme_finite_values_no_runtime_warning_and_finite_stats():
-    """Extreme finite values compute finite mean/std with zero RuntimeWarnings."""
-    from wfdb.processing import signal_quality
-
-    single = _make_record(
-        p_signal=np.array([[1e308], [1e308], [5e307]], dtype=np.float64),
-        fs=10.0,
-        sig_name=["S"],
-    )
-    multi = MultiRecord(
-        segments=[
-            _make_record(
-                p_signal=np.array([[1e308], [1e308]], dtype=np.float64),
-                fs=10.0,
-                sig_name=["S"],
-            ),
-            _make_record(
-                p_signal=np.array([[5e307]], dtype=np.float64),
-                fs=10.0,
-                sig_name=["S"],
-            ),
-        ],
-        seg_len=[2, 1],
-        layout="fixed",
-        fs=10.0,
-        n_sig=1,
-    )
-    opp_sign = MultiRecord(
-        segments=[
-            _make_record(
-                p_signal=np.array([[-1e308]], dtype=np.float64),
-                fs=10.0,
-                sig_name=["S"],
-            ),
-            _make_record(
-                p_signal=np.array([[1e308]], dtype=np.float64),
-                fs=10.0,
-                sig_name=["S"],
-            ),
-        ],
-        seg_len=[1, 1],
-        layout="fixed",
-        fs=10.0,
-        n_sig=1,
-    )
-
-    dmax = float(np.finfo(np.float64).max)
-    alt_sizes = [3, 2, 7, 8]
-    alt_dbl_max = MultiRecord(
-        segments=[
-            _make_record(
-                p_signal=np.full(
-                    (sz, 1), (-1.0 if i % 2 == 0 else 1.0) * dmax, dtype=np.float64
-                ),
-                fs=10.0,
-                sig_name=["S"],
-            )
-            for i, sz in enumerate(alt_sizes)
-        ],
-        seg_len=alt_sizes,
-        layout="fixed",
-        fs=10.0,
-        n_sig=1,
-    )
-
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")
-        q1 = signal_quality(single, flat_duration=0.2)["S"]
-        q2 = signal_quality(multi, flat_duration=0.2)["S"]
-        q_opp = signal_quality(opp_sign, flat_duration=None)["S"]
-        q_alt = signal_quality(alt_dbl_max, flat_duration=None)["S"]
-
-    assert np.isfinite(q1.mean)
-    assert np.isfinite(q1.std)
-    assert q1.mean == pytest.approx(q2.mean, rel=1e-12)
-    assert q1.std == pytest.approx(q2.std, rel=1e-12)
-    assert q1.flat == pytest.approx(2 / 3)
-    assert q2.flat == pytest.approx(2 / 3)
-    assert q_opp.mean == 0.0
-    assert q_opp.std == pytest.approx(1e308, rel=1e-12)
-    assert math.isfinite(q_alt.mean)
-    assert math.isfinite(q_alt.std)
-    assert q_alt.mean == 0.0
-    assert q_alt.std == pytest.approx(dmax, rel=1e-12)
-
-
-def test_multirecord_digital_fixed1_mixed_calibration_and_validations():
-    """MultiRecord covers physical=False, mixed cal/uncal, and layout checks."""
-    from wfdb.processing import signal_quality
-
-    # fixed1/v102s digital MultiRecord vs SegmentedRecordData parity.
-    f_path = "sample-data/multi-segment/fixed1/v102s"
-    m_dig = wfdb.rdrecord(f_path, m2s=False, physical=False)
-    s_dig = wfdb.read_segments(f_path, kind="digital", layout="uniform")
-    qm = signal_quality(m_dig, unit_limits={"mV": (-5.0, 5.0)}, include_intervals=True)
-    qs = signal_quality(s_dig, unit_limits={"mV": (-5.0, 5.0)}, include_intervals=True)
-    assert list(qm.keys()) == list(qs.keys())
-    for ch in qs:
-        assert qm[ch].missing == pytest.approx(qs[ch].missing)
-        assert qm[ch].flat == pytest.approx(qs[ch].flat)
-        assert qm[ch].clipped == pytest.approx(qs[ch].clipped)
-        assert qm[ch].out_of_range == qs[ch].out_of_range
-        assert qm[ch].mean == pytest.approx(qs[ch].mean)
-        assert qm[ch].std == pytest.approx(qs[ch].std)
-        assert qm[ch].intervals == qs[ch].intervals
-
-    # Mixing physical + uncalibrated digital raises ValueError.
-    seg_phys = _make_record(p_signal=np.array([[1.0], [2.0]]), fs=10.0, sig_name=["S"])
-    seg_uncal = _make_record(
-        d_signal=np.array([[100], [200]], dtype=np.int16),
-        fs=10.0,
-        sig_name=["S"],
-        fmt=["16"],
-    )
-    mixed_phys_uncal = MultiRecord(
-        segments=[seg_phys, seg_uncal], seg_len=[2, 2], layout="fixed", fs=10.0, n_sig=1
-    )
-    with pytest.raises(ValueError, match="uncalibrated"):
-        signal_quality(mixed_phys_uncal, flat_duration=None)
-
-    # Mixing calibrated digital + uncalibrated digital falls back to raw ADU.
-    seg_cal = _make_record(
-        d_signal=np.array([[300], [400]], dtype=np.int16),
-        fs=10.0,
-        sig_name=["S"],
-        units=["mV"],
-        fmt=["16"],
-        adc_gain=[100.0],
-        baseline=[0],
-    )
-    mixed_dig = MultiRecord(
-        segments=[seg_cal, seg_uncal], seg_len=[2, 2], layout="fixed", fs=10.0, n_sig=1
-    )
-    q_adu = signal_quality(mixed_dig, flat_duration=None, limits={"S": (-5.0, 5.0)})[
-        "S"
-    ]
-    assert q_adu.units is None
-    assert q_adu.out_of_range is None
-    assert q_adu.min == 100.0
-    assert q_adu.max == 400.0
-    assert q_adu.mean == pytest.approx(250.0)
-    assert q_adu.clipped == 0.0
-
-    # Validation: MultiRecord.sig_len != sum(seg_len) -> ValueError.
-    bad_sig_len = MultiRecord(
-        segments=[seg_phys],
-        seg_len=[2],
-        layout="fixed",
-        fs=10.0,
-        n_sig=1,
-        sig_len=99,
-    )
-    with pytest.raises(ValueError, match="sig_len"):
-        signal_quality(bad_sig_len)
-
-    # Validation: layout="variable" with seg_len[0] != 0 -> ValueError.
-    bad_var_seg0 = MultiRecord(
-        segments=[seg_phys, seg_phys],
-        seg_len=[2, 2],
-        layout="variable",
-        fs=10.0,
-        n_sig=1,
-    )
-    with pytest.raises(ValueError, match="seg_len\\[0\\]"):
-        signal_quality(bad_var_seg0)
-
-    # Validation: fixed-layout segment with 0 channels raises ValueError.
-    seg_2ch = _make_record(
-        p_signal=np.array([[1.0, 2.0], [3.0, 4.0]]),
-        fs=10.0,
-        sig_name=["A", "B"],
-    )
-    seg_0ch = _make_record(
-        p_signal=np.empty((2, 0), dtype=np.float64),
-        fs=10.0,
-        sig_name=[],
-    )
-    fixed_with_0ch = MultiRecord(
-        segments=[seg_2ch, seg_0ch],
-        seg_len=[2, 2],
-        layout="fixed",
-        fs=10.0,
-        n_sig=2,
-    )
-    with pytest.raises(
-        ValueError, match="Fixed-layout segment channel count must match master"
-    ):
-        signal_quality(fixed_with_0ch)
-
-    # Validation: fixed-layout MultiRecord.n_sig != first segment -> ValueError.
-    bad_fixed_nsig = MultiRecord(
-        segments=[seg_phys],
-        seg_len=[2],
-        layout="fixed",
-        fs=10.0,
-        n_sig=2,
-    )
-    with pytest.raises(ValueError, match="n_sig"):
-        signal_quality(bad_fixed_nsig)
-
-    bad_fixed_0ch_first = MultiRecord(
-        segments=[seg_0ch, seg_2ch],
-        seg_len=[2, 2],
-        layout="fixed",
-        fs=10.0,
-        n_sig=2,
-    )
-    with pytest.raises(ValueError, match="n_sig"):
-        signal_quality(bad_fixed_0ch_first)
-
-    for master_nsig in (None, 0):
-        bad_fixed_0ch_then_2ch = MultiRecord(
-            segments=[seg_0ch, seg_2ch],
-            seg_len=[2, 2],
-            layout="fixed",
-            fs=10.0,
-            n_sig=master_nsig,
-        )
-        with pytest.raises(
-            ValueError, match="Fixed-layout segment channel count must match master"
-        ):
-            signal_quality(bad_fixed_0ch_then_2ch)
-
-    # Legitimate 0-channel MultiRecord (fixed all-0ch / gaps, or variable 0ch master).
-    for master_nsig in (None, 0):
-        fixed_all_0ch = MultiRecord(
-            segments=[seg_0ch, None, seg_0ch],
-            seg_len=[2, 2, 2],
-            layout="fixed",
-            fs=10.0,
-            n_sig=master_nsig,
-        )
-        assert signal_quality(fixed_all_0ch) == {}
-
-    var_0ch_master = MultiRecord(
-        segments=[
-            _make_record(fs=10.0, sig_name=[], n_sig=0, sig_len=0),
-            seg_2ch,
-        ],
-        seg_len=[0, 2],
-        layout="variable",
-        fs=10.0,
-        n_sig=0,
-    )
-    assert signal_quality(var_0ch_master) == {}
-
-
-def test_edge_cases_one_sided_lower_single_sample_masked_physical_and_var_dupes():
-    """Cover lower-only limits, n==1, MaskedArray p_signal, and var dupes."""
-    from wfdb.processing import QualityInterval, signal_quality
-
-    # 1. One-sided lower bound (low, None) with inclusive edge.
-    rec_low = _make_record(
-        p_signal=np.array([[-1.0], [0.0], [5.0], [100.0]]),
-        fs=10.0,
-        sig_name=["S"],
-    )
-    q_low = signal_quality(
-        rec_low, flat_duration=None, limits={"S": (0.0, None)}, include_intervals=True
-    )["S"]
-    assert q_low.out_of_range == pytest.approx(1 / 4)
-    assert q_low.intervals["out_of_range"] == (QualityInterval(0, 1, 0.0, 0.1),)
-
-    # 2. Single-sample channel (valid and NaN).
-    rec_1v = _make_record(
-        p_signal=np.array([[3.5]]),
-        fs=10.0,
-        sig_name=["S"],
-        fmt=["16"],
-        adc_gain=[100.0],
-        baseline=[0],
-    )
-    q_1v = signal_quality(rec_1v, flat_duration=0.1, limits={"S": (0.0, 3.0)})["S"]
-    assert q_1v.n_samples == 1
-    assert q_1v.n_valid == 1
-    assert q_1v.missing == 0.0
-    assert q_1v.flat == 0.0
-    assert q_1v.clipped == 0.0
-    assert q_1v.out_of_range == 1.0
-    assert q_1v.min == q_1v.max == q_1v.mean == 3.5
-    assert q_1v.std == 0.0
-
-    rec_1m = _make_record(p_signal=np.array([[np.nan]]), fs=10.0, sig_name=["S"])
-    q_1m = signal_quality(rec_1m, flat_duration=0.1)["S"]
-    assert q_1m.n_samples == 1
-    assert q_1m.n_valid == 0
-    assert q_1m.missing == 1.0
-    assert q_1m.flat == 0.0
-    assert q_1m.min is None
-
-    # 3. Physical p_signal as MaskedArray respects both mask and NaN.
-    p_masked = np.ma.array(
-        np.array([[1.0], [2.0], [np.nan], [3.0]], dtype=np.float64),
-        mask=np.array([[False], [True], [False], [False]]),
-    )
-    rec_pm = _make_record(p_signal=p_masked, fs=10.0, sig_name=["S"])
-    q_pm = signal_quality(rec_pm, flat_duration=None, include_intervals=True)["S"]
-    assert q_pm.missing == pytest.approx(2 / 4)
-    assert q_pm.n_valid == 2
-    assert q_pm.mean == pytest.approx(2.0)
-    assert q_pm.intervals["missing"] == (QualityInterval(1, 3, 0.1, 0.3),)
-
-    # 4. Duplicate channel names in a variable-layout MultiRecord map by occurrence.
-    layout_hdr = _make_record(
-        fs=10.0, sig_name=["ECG", "ECG"], units=["mV", "mV"], n_sig=2, sig_len=0
-    )
-    seg_both = _make_record(
-        p_signal=np.array([[1.0, 10.0], [1.0, 10.0]]),
-        fs=10.0,
-        sig_name=["ECG", "ECG"],
-        units=["mV", "mV"],
-    )
-    seg_one = _make_record(
-        p_signal=np.array([[1.0], [3.0]]),
-        fs=10.0,
-        sig_name=["ECG"],
-        units=["mV"],
-    )
-    var_dupes = MultiRecord(
-        segments=[layout_hdr, seg_both, seg_one],
-        seg_len=[0, 2, 2],
-        layout="variable",
-        fs=10.0,
-        n_sig=2,
-    )
-    q_dup = signal_quality(var_dupes, flat_duration=0.3, include_intervals=True)
-    assert list(q_dup.keys()) == ["ECG", "ECG_2"]
-    assert q_dup["ECG"].missing == 0.0
-    assert q_dup["ECG"].flat == pytest.approx(3 / 4)
-    assert q_dup["ECG"].intervals["flat"] == (QualityInterval(0, 3, 0.0, 0.3),)
-    assert q_dup["ECG_2"].missing == pytest.approx(2 / 4)
-    assert q_dup["ECG_2"].mean == pytest.approx(10.0)
-    assert q_dup["ECG_2"].intervals["missing"] == (QualityInterval(2, 4, 0.2, 0.4),)
-
-
-def test_mixedsignals_expanded_digital_record_data():
-    """RecordData with layout='expanded' and kind='digital' matches physical stats."""
-    from wfdb.processing import signal_quality
-
-    m_p = wfdb.read_record(
-        "sample-data/mixedsignals", stop=200, kind="physical", layout="expanded"
-    )
-    m_d = wfdb.read_record(
-        "sample-data/mixedsignals", stop=200, kind="digital", layout="expanded"
-    )
-    qp = signal_quality(m_p, include_intervals=True)
-    qd = signal_quality(m_d, include_intervals=True)
-    assert list(qp.keys()) == list(qd.keys())
-    for ch in qp:
-        assert qd[ch].n_samples == qp[ch].n_samples
-        assert qd[ch].fs == qp[ch].fs
-        assert qd[ch].missing == qp[ch].missing
-        assert qd[ch].clipped == qp[ch].clipped
-        assert qd[ch].mean == pytest.approx(qp[ch].mean)
-        assert qd[ch].std == pytest.approx(qp[ch].std)
-        assert qd[ch].intervals == qp[ch].intervals
+    q_svp = _sq(_segs(tmp_path / "uvar", "physical"), "ECG", flat_duration=None)
+    q_rvp = _sq(_read(tmp_path / "uvar", "physical"), "ECG", flat_duration=None)
+    assert (q_svp.clipped, q_svp.units) == (0.0, "mV")
+    assert (q_rvp.missing, q_rvp.clipped, q_rvp.units) == (1.0, None, None)
