@@ -1,16 +1,17 @@
 WFDB Specification
 ------------------
 
-WFDB Python follows the `WFDB specification`_, an open description of the
-WFDB format: its records, header files, signal files and annotation files.
-The specification is based on the WFDB Applications Guide and on the
-behaviour of the WFDB Software Package up to version 10.7, and lists the few
-places where it differs from them in `Differences from the WFDB Application
-Guide`_.
+WFDB Python follows version 1.0.0 of the `WFDB specification`_
+(`doi:10.5281/zenodo.25547460`_), an open description of the WFDB format: its
+records, header files, signal files and annotation files. The specification
+is based on the WFDB Applications Guide and on the behaviour of the WFDB
+Software Package up to version 10.7, and lists the few places where it
+differs from them in `Differences from the WFDB Application Guide`_.
 
 **Reading.** The specification comes with test records: small records, each
 paired with the values that a reader should produce from it. WFDB Python's
-tests read every test record, and check that it gives those values. The
+tests read every test record of version 1.0.0, and check that it gives those
+values. The
 `implementation report`_ compares the features that WFDB Python and the
 WFDB Software Package support.
 
@@ -30,8 +31,9 @@ which the specification replaces:
 * `WFDB Signal Specifications`_
 * `WFDB Annotation Specifications`_
 
-.. _WFDB specification: https://github.com/wfdb/wfdb-spec
-.. _Differences from the WFDB Application Guide: https://github.com/wfdb/wfdb-spec/blob/main/spec/appendices/differences.md
+.. _WFDB specification: https://github.com/wfdb/wfdb-spec/tree/v1.0.0
+.. _doi\:10.5281/zenodo.25547460: https://doi.org/10.5281/zenodo.25547460
+.. _Differences from the WFDB Application Guide: https://github.com/wfdb/wfdb-spec/blob/v1.0.0/spec/appendices/differences.md
 .. _implementation report: https://github.com/wfdb/wfdb-spec/blob/main/IMPLEMENTATIONS.md
 .. _WFDB Software Package: https://physionet.org/content/wfdb/
 .. _WFDB Applications Guide: https://physionet.org/physiotools/wag/
