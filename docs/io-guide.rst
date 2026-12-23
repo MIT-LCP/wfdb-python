@@ -840,20 +840,40 @@ precision.
 
 Data exported from monitoring systems often come as samples with timestamps.
 ``split_segments(times, fs=..., max_gap=..., max_duration=...)`` finds where
-each segment of a multi-segment record should start and end. A gap up to
-``max_gap`` is kept in its segment, and ``TimedSegment.fill`` puts missing
-samples in it. A longer gap, a segment longer than ``max_duration``, or a change
-in ``channels_present`` starts a new segment. Frames are counted from the
-interval between each sample and the next, so a clock that runs slightly fast
-or slow does not build up an error within a segment. Times that go backwards
-or repeat are errors::
+each segment of a multi-segment record should start and end. A gap in the
+samples, a segment longer than ``max_duration``, or a change in
+``channels_present`` starts a new segment. A gap up to ``max_gap`` can
+instead be kept in its segment, and ``TimedSegment.fill`` puts missing
+samples in it::
 
     segments = wfdb.split_segments(
-        times, fs=125, max_gap=datetime.timedelta(seconds=20),
-        max_duration=datetime.timedelta(hours=8),
+        times, fs=125, max_duration=datetime.timedelta(hours=8),
     )
     for segment in segments:
-        values = segment.fill(samples)  # one row per frame, NaN in the gaps
+        values = segment.fill(samples)  # one row per frame, NaN in any gaps
+
+Finding gaps from timestamps alone is a heuristic. A jump in the timestamps
+does not always mean that samples are missing: the clock may have been
+adjusted, or the timestamps may not match when the samples were acquired.
+And samples can be missing without a jump that is large enough to see. Frames
+are counted from the interval between each sample and the next, so a clock
+that runs slightly fast or slow does not build up an error, but a clock that
+is adjusted looks like a gap, or like samples that go backwards, which is an
+error.
+
+Many sources also give a sequence number for each sample, such as a count of
+ticks of the clock that acquired it. These are a more reliable measure of
+when each sample occurred, and ``split_segments`` uses them when given as
+``sequence``, with ``sequence_fs`` ticks per second. Frames are then counted
+from the sequence numbers, a jump in the sequence numbers is a gap, and the
+timestamps only give the record's start time::
+
+    segments = wfdb.split_segments(
+        times, fs=125, sequence=sequence_numbers, sequence_fs=1000,
+    )
+
+Where the source says which samples are missing or invalid, check the
+segments against it too.
 
 ``MultiRecord.segment_views`` is a read-only snapshot derived from the current
 ``seg_name`` and ``seg_len`` lists. Each descriptor also has an ``index``,

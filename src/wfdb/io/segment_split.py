@@ -24,8 +24,9 @@ class TimedSegment:
     start_time : datetime.datetime or float
         Time of the segment's first frame: the time of the first sample plus
         ``frame / fs``, in the form of the input times. Because frames are
-        counted from the intervals between samples, this can differ slightly
-        from the time of the segment's first sample. Passing it to
+        counted from the intervals between samples, or from the sequence
+        numbers, this can differ from the time given for the segment's first
+        sample, ``times[start]``. Passing it to
         :meth:`wfdb.SegmentedRecordWriter.add` puts the segment at ``frame``.
     n_frames : int
         Number of frames in the segment, including filled gaps.
@@ -71,6 +72,8 @@ def split_segments(
     max_gap=None,
     max_duration=None,
     channels_present=None,
+    sequence=None,
+    sequence_fs=None,
 ):
     """Split timestamped samples into segments.
 
@@ -79,24 +82,44 @@ def split_segments(
     finds where each segment of a multi-segment record should start and end,
     so that each can be written with :class:`wfdb.SegmentedRecordWriter`.
 
-    Frames are counted from the interval between each sample and the next.
-    An interval of about one frame (from half a frame to one and a half
-    frames) is the next frame, so clock drift does not build up within a
-    segment. A longer interval leaves a gap in the segment, filled with
-    missing samples, of the number of frames it rounds to. An interval longer
-    than ``max_gap`` starts a new segment.
-
-    Segments split at ``max_duration``, or where the channels change without
-    a gap, follow each other without a gap. After a gap longer than
-    ``max_gap``, the count starts again from the time of the next sample, so
-    clock drift does not build up across a long record. Each segment's
-    ``start_time`` is the time of its first frame on this count, so the
+    Each sample is placed in a frame of the record, and a sample more than
+    one frame after the previous one leaves a gap. By default, every gap
+    starts a new segment. A gap of up to ``max_gap`` can instead be kept in
+    its segment, as missing samples. Segments split at ``max_duration``, or
+    where the channels change without a gap, follow each other without a
+    gap. Each segment's ``start_time`` is the time of its first frame, so the
     segments can be given to :class:`wfdb.SegmentedRecordWriter` in order.
+
+    **With sequence numbers.** If the source gives a sequence number for each
+    sample, such as a count of clock ticks kept by the device that acquired
+    it, pass them as ``sequence``. Frames are then counted from the sequence
+    numbers, and a jump in the sequence numbers is a gap. The times are only
+    used to give the record's start time, from the time of its first sample,
+    so they may jump or go backwards, as they do when a clock is adjusted,
+    without creating a gap.
+
+    **With times only.** Frames are counted from the interval between each
+    sample and the next. An interval of about one frame (from half a frame to
+    one and a half frames) is the next frame, so clock drift does not build
+    up within a segment. A longer interval is a gap of the number of frames
+    it rounds to. After a gap that starts a new segment, the count starts
+    again from the time of the next sample, so clock drift does not build up
+    across a long record.
+
+    Finding gaps from times alone is a heuristic. A jump in the times does
+    not always mean that samples are missing: the clock may have been
+    adjusted, or the times may not match when the samples were acquired.
+    And samples can be missing without a jump that is large enough to see.
+    Where the source gives sequence numbers, or says which samples are
+    missing or invalid, use that information instead, or check the segments
+    against it. Filling gaps with ``max_gap`` relies most on the times being
+    right, so it is off by default.
 
     Parameters
     ----------
     times : sequence of datetime.datetime, ndarray of datetime64, or ndarray
-        Time of each sample, in increasing order. Numbers are in seconds.
+        Time of each sample, in increasing order unless ``sequence`` is
+        given. Numbers are in seconds.
         Datetimes can have a time zone, but must all have one or all have
         none. Times with a time zone are compared in UTC, and segment start
         times are given in the time zone of the first.
@@ -112,6 +135,11 @@ def split_segments(
         Which channels have a value for each sample, with one row per sample
         and one column per channel. A new segment starts wherever the set of
         channels changes. Samples without any channel are left out, as gaps.
+    sequence : ndarray of int, optional
+        Sequence number of each sample, in increasing order, counting ticks
+        of the clock that acquired the samples.
+    sequence_fs : int or float, optional
+        Ticks of ``sequence`` per second. Required with ``sequence``.
 
     Returns
     -------
@@ -121,8 +149,8 @@ def split_segments(
     Raises
     ------
     ValueError
-        If the times are not increasing, or two samples are less than half a
-        frame apart.
+        If the times, or the sequence numbers if given, are not increasing,
+        or two samples are in the same frame.
 
     Examples
     --------
@@ -136,6 +164,17 @@ def split_segments(
     [(0.0, 20), (7.0, 10)]
     >>> segments[0].fill(np.ones(len(times)))[8:14]
     array([ 1.,  1., nan, nan, nan,  1.])
+
+    The same samples with sequence numbers in milliseconds, from a clock that
+    was set back by 2 seconds after the first gap:
+
+    >>> sequence = np.round(times * 1000).astype(int)
+    >>> times[10:] -= 2
+    >>> segments = wfdb.split_segments(
+    ...     times, fs=10, max_gap=1, sequence=sequence, sequence_fs=1000
+    ... )
+    >>> [(segment.start_time, segment.n_frames) for segment in segments]
+    [(0.0, 20), (7.0, 10)]
     """
     if (
         isinstance(fs, bool)
@@ -165,49 +204,29 @@ def split_segments(
             )
         keep = present.any(axis=1)
 
-    intervals = np.diff(seconds) * fs
-    backwards = np.flatnonzero(intervals <= 0)
-    if backwards.size:
-        index = int(backwards[0]) + 1
-        raise ValueError(
-            f"The times must be increasing, but sample {index} is not after "
-            f"sample {index - 1}"
-        )
-    close = np.flatnonzero(intervals < 0.5)
-    if close.size:
-        index = int(close[0]) + 1
-        raise ValueError(
-            f"Samples {index - 1} and {index} are less than half a frame apart"
-        )
+    if sequence is None:
+        if sequence_fs is not None:
+            raise ValueError("sequence_fs is only used with sequence")
+        _check_increasing(np.diff(seconds) * fs, "times")
+    else:
+        all_frames = _sequence_frames(sequence, sequence_fs, fs, n_samples)
 
     kept = np.flatnonzero(keep)
     if kept.size == 0:
         return []
-    elapsed = seconds[kept] - seconds[kept[0]]
-    # Frames from one kept sample to the next, and where a segment must end.
-    intervals = np.diff(elapsed) * fs
-    steps = np.where(intervals > 1.5, np.floor(intervals + 0.5), 1).astype(np.int64)
-    gap_breaks = intervals > 1.5
-    if max_gap is not None:
-        gap_breaks &= np.diff(elapsed) - 1 / fs > max_gap + 1e-9
+    if sequence is None:
+        record_frames, gap_breaks = _frames_from_times(
+            seconds[kept] - seconds[kept[0]], fs, max_gap
+        )
+    else:
+        record_frames = all_frames[kept] - all_frames[kept[0]]
+        steps = np.diff(record_frames)
+        gap_breaks = steps > 1
+        if max_gap is not None:
+            gap_breaks &= (steps - 1) / fs > max_gap + 1e-9
     breaks = gap_breaks.copy()
     if present is not None:
         breaks |= np.any(present[kept[1:]] != present[kept[:-1]], axis=1)
-
-    # The frame of each sample in the record. Within a run of samples between
-    # gaps, frames are counted from the intervals. After a gap, the count
-    # starts again from the sample's time, so that clock drift doesn't build
-    # up over a long record, but never before the end of the previous run.
-    record_frames = np.empty(kept.size, dtype=np.int64)
-    block_starts = np.r_[0, np.flatnonzero(gap_breaks) + 1]
-    block_stops = np.r_[block_starts[1:], kept.size]
-    end = 0
-    for block_start, block_stop in zip(block_starts.tolist(), block_stops.tolist()):
-        first = max(int(np.floor(elapsed[block_start] * fs + 0.5)), end)
-        record_frames[block_start:block_stop] = (
-            first + np.r_[0, np.cumsum(steps[block_start : block_stop - 1])]
-        )
-        end = int(record_frames[block_stop - 1]) + 1
 
     run_starts = np.r_[0, np.flatnonzero(breaks) + 1]
     run_stops = np.r_[run_starts[1:], kept.size]
@@ -233,6 +252,71 @@ def split_segments(
             )
             first = last
     return segments
+
+
+def _check_increasing(intervals, name):
+    """Check intervals between samples, in frames, from times or sequence."""
+    backwards = np.flatnonzero(intervals <= 0)
+    if backwards.size:
+        index = int(backwards[0]) + 1
+        raise ValueError(
+            f"The {name} must be increasing, but sample {index} is not after "
+            f"sample {index - 1}"
+        )
+    close = np.flatnonzero(intervals < 0.5)
+    if close.size:
+        index = int(close[0]) + 1
+        raise ValueError(
+            f"Samples {index - 1} and {index} are less than half a frame apart"
+        )
+
+
+def _frames_from_times(elapsed, fs, max_gap):
+    """Return the frame of each sample, and where gaps end segments."""
+    # Frames from one sample to the next, and where a segment must end.
+    intervals = np.diff(elapsed) * fs
+    steps = np.where(intervals > 1.5, np.floor(intervals + 0.5), 1).astype(np.int64)
+    gap_breaks = intervals > 1.5
+    if max_gap is not None:
+        gap_breaks &= np.diff(elapsed) - 1 / fs > max_gap + 1e-9
+
+    # Within a run of samples between gaps, frames are counted from the
+    # intervals. After a gap, the count starts again from the sample's time,
+    # so that clock drift doesn't build up over a long record, but never
+    # before the end of the previous run.
+    record_frames = np.empty(elapsed.size, dtype=np.int64)
+    block_starts = np.r_[0, np.flatnonzero(gap_breaks) + 1]
+    block_stops = np.r_[block_starts[1:], elapsed.size]
+    end = 0
+    for block_start, block_stop in zip(block_starts.tolist(), block_stops.tolist()):
+        first = max(int(np.floor(elapsed[block_start] * fs + 0.5)), end)
+        record_frames[block_start:block_stop] = (
+            first + np.r_[0, np.cumsum(steps[block_start : block_stop - 1])]
+        )
+        end = int(record_frames[block_stop - 1]) + 1
+    return record_frames, gap_breaks
+
+
+def _sequence_frames(sequence, sequence_fs, fs, n_samples):
+    """Return the frame of each sample from its sequence number."""
+    if (
+        isinstance(sequence_fs, bool)
+        or not isinstance(sequence_fs, (int, float, np.integer, np.floating))
+        or not np.isfinite(sequence_fs)
+        or sequence_fs <= 0
+    ):
+        raise ValueError("sequence_fs must be a positive finite number")
+    sequence = np.asarray(sequence)
+    if sequence.shape != (n_samples,) or not np.issubdtype(sequence.dtype, np.integer):
+        raise ValueError("sequence must have one integer for each sample")
+    ticks = sequence.astype(np.int64) - np.int64(sequence[0])
+    _check_increasing(np.diff(ticks) * (fs / sequence_fs), "sequence numbers")
+    frames = np.floor(ticks * (fs / sequence_fs) + 0.5).astype(np.int64)
+    same = np.flatnonzero(np.diff(frames) < 1)
+    if same.size:
+        index = int(same[0]) + 1
+        raise ValueError(f"Samples {index - 1} and {index} are in the same frame")
+    return frames
 
 
 def _segment(samples, record_frames, fs, origin, first_time, as_datetime):
