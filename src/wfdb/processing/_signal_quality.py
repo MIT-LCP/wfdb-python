@@ -118,8 +118,9 @@ def signal_quality(
         Minimum positive finite duration (seconds or ``timedelta``) of equal
         valid samples counted as flat, or ``None`` to disable. Default ``2.0``.
     clipped_samples : int or None, optional
-        Minimum consecutive valid samples (``>= 1``) at or beyond either rail
-        bound counted as clipped, or ``None`` to disable. Default ``3``.
+        Minimum number of consecutive samples at the lowest or highest value
+        the signal can store that count as clipped, or ``None`` to disable.
+        Default ``3``.
     limits, unit_limits : mapping of str to tuple, optional
         Case-sensitive inclusive ``(low, high)`` physical bounds (one endpoint
         may be ``None``) by channel key/name or unit. ``limits`` wins.
@@ -140,17 +141,31 @@ def signal_quality(
 
     Notes
     -----
-    Does not modify ``record``. Calibrated digital channels use physical units;
-    uncalibrated or mixed digital channels use ADU (``units=None``,
-    ``out_of_range=None``). Missing covers ``NaN``/``±inf``, masks, ``~`` gaps,
-    and absent channels. Flat runs need ``max(2, ceil(flat_duration * fs))``
-    samples (snapping near-exact products); clipped runs need
-    ``clipped_samples`` samples on one rail (``<= low`` or ``>= high``),
-    intersecting format and ADC bounds; both span gap-free segments and break
-    on missing samples or gaps. Limits resolve ``limits[key]`` >
-    ``limits[raw_name]`` > ``unit_limits[unit]``. Flattened variable-layout
-    ``RecordData`` views report ``clipped=None``; use
-    :func:`wfdb.read_segments` for per-segment clipping.
+    The record is not modified.
+
+    Samples are missing if they are ``NaN`` or infinite, masked, in a gap
+    between segments, or in a segment that does not have the channel.
+
+    A run of equal samples is flat if it lasts at least ``flat_duration``,
+    and has at least 2 samples. A run of samples is clipped if every sample
+    in it is at the lowest value, or every sample at the highest value, that
+    the signal can store, and it has at least ``clipped_samples`` samples.
+    That range is the range of the signal's format, narrowed by its ADC
+    resolution if given. A missing sample ends a run. Runs continue from one
+    segment to the next if there is no gap between them.
+
+    Statistics are in physical units, including for digital records whose
+    signals have an ADC gain. Digital signals without an ADC gain are
+    summarized in ADC units, with ``units`` and ``out_of_range`` set to
+    ``None``.
+
+    The limits for ``out_of_range`` are taken from ``limits`` by the
+    channel's key in the result, then by its name, and otherwise from
+    ``unit_limits`` by its units.
+
+    A record from :func:`wfdb.read_record` with a variable layout has no
+    single range for each signal, so ``clipped`` is ``None``. Read it with
+    :func:`wfdb.read_segments` to check for clipping.
 
     Examples
     --------
