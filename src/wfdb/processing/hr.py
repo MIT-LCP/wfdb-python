@@ -109,25 +109,26 @@ def calc_rr(
         Array of R-R intervals.
 
     """
+    # Validate arguments first, so the result does not depend on the input length
+    valid_units = ("samples", "seconds")
+    if qrs_units not in valid_units:
+        raise ValueError(f"qrs_units must be one of {valid_units}, got {qrs_units!r}")
+    if rr_units not in valid_units:
+        raise ValueError(f"rr_units must be one of {valid_units}, got {rr_units!r}")
+    if qrs_units != rr_units and (fs is None or not np.isfinite(fs) or fs <= 0):
+        raise ValueError(
+            "A positive sampling frequency fs is required when converting "
+            "between 'samples' and 'seconds'."
+        )
+
     rr = np.diff(qrs_locs)
 
     # Empty input qrs_locs
     if not len(rr):
         return rr
 
-    valid_units = ("samples", "seconds")
-    if qrs_units not in valid_units:
-        raise ValueError(f"qrs_units must be one of {valid_units}, got {qrs_units!r}")
-    if rr_units not in valid_units:
-        raise ValueError(f"rr_units must be one of {valid_units}, got {rr_units!r}")
-
     # Convert to desired output rr units if needed
     if qrs_units != rr_units:
-        if fs is None or fs <= 0:
-            raise ValueError(
-                "A positive sampling frequency fs is required when converting "
-                "between 'samples' and 'seconds'."
-            )
         if qrs_units == "samples" and rr_units == "seconds":
             rr = rr / fs
         else:
@@ -172,6 +173,15 @@ def calc_mean_hr(rr, fs=None, min_rr=None, max_rr=None, rr_units="samples"):
         The mean heart rate in beats per minute.
 
     """
+    # Validate arguments first, so the result does not depend on the input length
+    valid_units = ("samples", "seconds")
+    if rr_units not in valid_units:
+        raise ValueError(f"rr_units must be one of {valid_units}, got {rr_units!r}")
+    if rr_units == "samples" and (fs is None or not np.isfinite(fs) or fs <= 0):
+        raise ValueError(
+            "A positive sampling frequency fs is required when rr_units='samples'."
+        )
+
     rr = np.asarray(rr)
 
     if min_rr is not None:
@@ -188,16 +198,8 @@ def calc_mean_hr(rr, fs=None, min_rr=None, max_rr=None, rr_units="samples"):
 
     mean_hr = 60 / mean_rr
 
-    valid_units = ("samples", "seconds")
-    if rr_units not in valid_units:
-        raise ValueError(f"rr_units must be one of {valid_units}, got {rr_units!r}")
-
     # Convert to bpm
     if rr_units == "samples":
-        if fs is None or fs <= 0:
-            raise ValueError(
-                "A positive sampling frequency fs is required when rr_units='samples'."
-            )
         mean_hr = mean_hr * fs
 
     return mean_hr
