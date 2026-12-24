@@ -115,11 +115,23 @@ def calc_rr(
     if not len(rr):
         return rr
 
+    valid_units = ("samples", "seconds")
+    if qrs_units not in valid_units:
+        raise ValueError(f"qrs_units must be one of {valid_units}, got {qrs_units!r}")
+    if rr_units not in valid_units:
+        raise ValueError(f"rr_units must be one of {valid_units}, got {rr_units!r}")
+
     # Convert to desired output rr units if needed
-    if qrs_units == "samples" and rr_units == "seconds":
-        rr = rr / fs
-    elif qrs_units == "seconds" and rr_units == "samples":
-        rr = rr * fs
+    if qrs_units != rr_units:
+        if fs is None or fs <= 0:
+            raise ValueError(
+                "A positive sampling frequency fs is required when converting "
+                "between 'samples' and 'seconds'."
+            )
+        if qrs_units == "samples" and rr_units == "seconds":
+            rr = rr / fs
+        else:
+            rr = rr * fs
 
     # Apply R-R interval filters
     if min_rr is not None:
@@ -176,8 +188,16 @@ def calc_mean_hr(rr, fs=None, min_rr=None, max_rr=None, rr_units="samples"):
 
     mean_hr = 60 / mean_rr
 
+    valid_units = ("samples", "seconds")
+    if rr_units not in valid_units:
+        raise ValueError(f"rr_units must be one of {valid_units}, got {rr_units!r}")
+
     # Convert to bpm
     if rr_units == "samples":
+        if fs is None or fs <= 0:
+            raise ValueError(
+                "A positive sampling frequency fs is required when rr_units='samples'."
+            )
         mean_hr = mean_hr * fs
 
     return mean_hr
