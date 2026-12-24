@@ -147,3 +147,43 @@ def test_sigavg_flat_zero_physical_signal_stays_zero_at_boundaries(tmp_path, sam
         stop_time=1,
     )
     assert_allclose(result["ECG"], 0)
+
+
+def test_sigavg_averages_each_channel_separately(tmp_path):
+    rng = np.random.default_rng(0)
+    digital = rng.integers(-1000, 1000, size=(500, 3))
+    baseline = np.array([10, 0, -20])
+    gain = np.array([200, 100, 50])
+    wfdb.wrsamp(
+        "channels",
+        fs=100,
+        units=["mV"] * 3,
+        sig_name=["I", "II", "III"],
+        d_signal=digital,
+        fmt=["16"] * 3,
+        adc_gain=gain.tolist(),
+        baseline=baseline.tolist(),
+        write_dir=str(tmp_path),
+    )
+    # The first and last windows cross the ends of the record. Two beats share
+    # a sample, and both count.
+    samples = np.array([1, 120, 120, 250, 498])
+    wfdb.wrann(
+        "channels",
+        "atr",
+        sample=samples,
+        symbol=["N"] * len(samples),
+        fs=100,
+        write_dir=str(tmp_path),
+    )
+    result = processing.sigavg(
+        str(tmp_path / "channels"),
+        "atr",
+        return_df=True,
+        start_range=-0.04,
+        stop_range=0.04,
+    )
+    physical = np.pad((digital - baseline) / gain, ((10, 10), (0, 0)))
+    offsets = np.rint(result["Time"].to_numpy() * 100).astype(int)
+    expected = [physical[samples + offset + 10].mean(axis=0) for offset in offsets]
+    assert_allclose(result[["I", "II", "III"]], np.round(expected, 5), atol=1e-8)
