@@ -200,6 +200,7 @@ def write_signals(
     base_time=None,
     comments=None,
     annotations: "Mapping[str, Annotation] | None" = None,
+    header_encoding: str = "classic",
 ) -> None:
     """Write a single-segment WFDB record from physical or digital arrays.
 
@@ -249,6 +250,8 @@ def write_signals(
     annotations : mapping of str to Annotation, optional
         Annotation files to write with the record, by annotator name, as for
         :func:`wfdb.write_record`.
+    header_encoding : {"classic", "json"}, optional
+        The encoding of the header file, as for :func:`wfdb.write_record`.
 
     Returns
     -------
@@ -362,5 +365,11 @@ def write_signals(
     check_cloud_write(write_dir, archive_path)
 
     _write_model_and_annotations(
-        model, name, write_dir, stem, archive_path, annotations
+        model,
+        name,
+        write_dir,
+        stem,
+        archive_path,
+        annotations,
+        header_encoding=header_encoding,
     )

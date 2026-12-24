@@ -456,12 +456,26 @@ def _segment_header_names(header_content):
     This includes the layout header of a multi-segment header. A single-segment header
     lists no segments.
     """
+    if header._is_json_header(header_content):
+        return _json_segment_header_names(header_content)
     header_lines, _ = header.parse_header_content(header_content)
     if not header_lines or "/" not in header_lines[0].split()[0]:
         return set()
     names = {line.split()[0] for line in header_lines[1:]}
     names.discard("~")
     return {name + ".hea" for name in names}
+
+
+def _json_segment_header_names(header_content):
+    """Return the header file names of the segments listed in a JSON header."""
+    from wfdb.io import _header
+
+    try:
+        parsed = _header._parse_header_fields(header_content)
+    except header.HeaderSyntaxError:
+        return set()
+    segments = getattr(parsed, "segments", ())
+    return {segment.seg_name + ".hea" for segment in segments} - {"~.hea"}
 
 
 def _main_header(headers):
