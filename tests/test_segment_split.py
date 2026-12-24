@@ -259,3 +259,131 @@ def test_invalid_times(times):
     """Times must be nonempty datetimes or numbers."""
     with pytest.raises(ValueError, match="times must"):
         wfdb.split_segments(times, fs=10)
+
+
+# --- Sequence numbers ---------------------------------------------------
+
+
+def test_sequence_matches_times():
+    """Sequence numbers that agree with the times give the same segments."""
+    times = np.r_[np.arange(10), np.arange(13, 23), np.arange(80, 90)] / 10
+    sequence = np.round(times * 1000).astype(int)
+    for max_gap in (None, 1):
+        expected = wfdb.split_segments(times, fs=10, max_gap=max_gap)
+        got = wfdb.split_segments(
+            times, fs=10, max_gap=max_gap, sequence=sequence, sequence_fs=1000
+        )
+        assert _summary(got) == _summary(expected)
+        assert [s.start_time for s in got] == [s.start_time for s in expected]
+        for a, b in zip(got, expected, strict=True):
+            np.testing.assert_array_equal(a.frames, b.frames)
+
+
+@pytest.mark.parametrize("jump", [-2.0, 0.35, 5.0])
+def test_sequence_ignores_clock_adjustments(jump):
+    """With sequence numbers, a jump in the times is not a gap."""
+    sequence = np.arange(100) * 100
+    times = np.arange(100) / 10
+    times[50:] += jump
+    (segment,) = wfdb.split_segments(times, fs=10, sequence=sequence, sequence_fs=1000)
+    assert _summary([segment]) == [(0, 100, 100)]
+    np.testing.assert_array_equal(segment.frames, np.arange(100))
+
+
+def test_sequence_gaps():
+    """A jump in the sequence numbers is a gap, even if the times have none."""
+    sequence = np.r_[np.arange(10), np.arange(13, 23)] * 4
+    times = np.arange(20) / 10
+    split = wfdb.split_segments(times, fs=10, sequence=sequence, sequence_fs=40)
+    assert _summary(split) == [(0, 10, 10), (10, 20, 10)]
+    assert [s.frame for s in split] == [0, 13]
+    assert split[1].start_time == pytest.approx(1.3)
+
+    (filled,) = wfdb.split_segments(
+        times, fs=10, max_gap=1, sequence=sequence, sequence_fs=40
+    )
+    assert _summary([filled]) == [(0, 20, 23)]
+    assert np.isnan(filled.fill(np.ones(20))[10:13]).all()
+
+
+def test_sequence_with_uneven_ticks():
+    """Frames that are not a whole number of ticks are rounded."""
+    sequence = np.round(np.arange(300) * 1000 / 300).astype(int)
+    (segment,) = wfdb.split_segments(
+        np.zeros(300), fs=300, sequence=sequence, sequence_fs=1000
+    )
+    np.testing.assert_array_equal(segment.frames, np.arange(300))
+
+
+def test_sequence_with_channels_and_duration():
+    """Channel changes and max_duration split segments as with times."""
+    present = np.array([[True]] * 6 + [[False]] * 2 + [[True]] * 6)
+    segments = wfdb.split_segments(
+        np.zeros(14),
+        fs=10,
+        max_duration=0.4,
+        channels_present=present,
+        sequence=np.arange(14) * 100,
+        sequence_fs=1000,
+    )
+    assert _summary(segments) == [(0, 4, 4), (4, 6, 2), (8, 12, 4), (12, 14, 2)]
+    assert [s.frame for s in segments] == [0, 4, 8, 12]
+
+
+def test_sequence_segments_can_be_written_in_order(tmp_path):
+    """Segments found from sequence numbers go where the writer expects."""
+    sequence = np.r_[np.arange(500), np.arange(530, 1000)] * 8
+    times = [START + datetime.timedelta(seconds=i / 125) for i in range(970)]
+    # The clock is set back 3 seconds part way through.
+    times[700:] = [time - datetime.timedelta(seconds=3) for time in times[700:]]
+    values = np.arange(len(times), dtype=float)[:, None]
+    segments = wfdb.split_segments(
+        times, fs=125, sequence=sequence, sequence_fs=1000, max_duration=2
+    )
+
+    with wfdb.SegmentedRecordWriter(tmp_path / "rec", fs=125, formats="16") as writer:
+        for segment in segments:
+            writer.add(
+                segment.fill(values),
+                start=segment.start_time,
+                channel_names=["x"],
+                units=["mV"],
+            )
+
+    record = wfdb.read_record(tmp_path / "rec", layout="uniform").signals.values
+    assert len(record) == 1000
+    assert np.isnan(record[500:530, 0]).all()
+    for segment in segments:
+        frames = segment.frame + segment.frames
+        np.testing.assert_allclose(
+            record[frames, 0], values[segment.samples, 0], atol=0.05
+        )
+
+
+@pytest.mark.parametrize(
+    ("sequence", "message"),
+    [
+        ([0, 100, 100, 200], "sequence numbers must be increasing"),
+        ([0, 100, 120, 200], "less than half a frame apart"),
+        ([0, 100, 200], "one integer for each sample"),
+        ([0.0, 100.0, 200.0, 300.0], "one integer for each sample"),
+    ],
+)
+def test_invalid_sequence(sequence, message):
+    """Sequence numbers must increase by at least half a frame."""
+    with pytest.raises(ValueError, match=message):
+        wfdb.split_segments(np.zeros(4), fs=10, sequence=sequence, sequence_fs=1000)
+
+
+@pytest.mark.parametrize(
+    ("options", "message"),
+    [
+        ({"sequence_fs": 1000}, "only used with sequence"),
+        ({"sequence": np.arange(4)}, "sequence_fs must be"),
+        ({"sequence": np.arange(4), "sequence_fs": 0}, "sequence_fs must be"),
+    ],
+)
+def test_invalid_sequence_options(options, message):
+    """sequence and sequence_fs go together."""
+    with pytest.raises(ValueError, match=message):
+        wfdb.split_segments(np.arange(4) / 10, fs=10, **options)
