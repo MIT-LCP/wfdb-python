@@ -15,7 +15,7 @@ from wfdb.io._coreio import (
     _split_path,
     warn_deprecated_pn_dir,
 )
-from wfdb.io._signal import _checksum
+from wfdb.io._signal import BIT_RES, _checksum
 from wfdb.io.annotation import Annotation, format_ann_from_df, wrann
 from wfdb.io.record import SIG_UNITS, Record, rdrecord
 
@@ -821,26 +821,13 @@ def wfdb_to_edf(
     physical_max = []
     # Calculate the physical and digital extrema
     for i in range(record.n_sig):
-        # Invalid ADC resolution in input .hea file
-        if record.adc_res[i] < 1:
-            # Guess the ADC resolution based on format
-            if record.fmt[i] == "24":
-                temp_adc_res = 24
-            elif record.fmt[i] == "32":
-                temp_adc_res = 32
-            elif record.fmt[i] == "80":
-                temp_adc_res = 8
-            elif record.fmt[i] == "212":
-                temp_adc_res = 12
-            elif (record.fmt[i] == "310") or (record.fmt[i] == "311"):
-                temp_adc_res = 10
-            else:
-                temp_adc_res = 16
-        else:
-            temp_adc_res = record.adc_res[i]
+        # An ADC resolution that is omitted or 0 is unknown, so use the resolution
+        # of the signal format. EDF stores up to 16 bits.
+        adc_res = min(record.adc_res[i] or BIT_RES[record.fmt[i]], 16)
         # Determine the physical and digital extrema
-        digital_max.append(int(record.adc_zero[i] + (1 << (temp_adc_res - 1)) - 1))
-        digital_min.append(int(record.adc_zero[i] - (1 << (temp_adc_res - 1))))
+        adc_zero = record.adc_zero[i] or 0
+        digital_max.append(int(adc_zero + (1 << (adc_res - 1)) - 1))
+        digital_min.append(int(adc_zero - (1 << (adc_res - 1))))
         physical_max.append((digital_max[i] - record.baseline[i]) / record.adc_gain[i])
         physical_min.append((digital_min[i] - record.baseline[i]) / record.adc_gain[i])
 
@@ -853,6 +840,8 @@ def wfdb_to_edf(
     # The maximum signal name length to write is 16 bytes
     sig_name_write = len(record.sig_name) * []
     for s in record.sig_name:
+        # The label is left blank if the header has no signal description
+        s = s or ""
         if len(s) > 16:
             sig_name_write.append(s[:15] + "\0")
         else:

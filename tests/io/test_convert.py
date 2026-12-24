@@ -884,6 +884,36 @@ class TestEdfToWfdb:
             wfdb_to_edf(str(tmp_path / "wide"), output_filename=str(output))
         assert not output.exists()
 
+    @pytest.mark.parametrize(
+        ("signal_line", "dtype"),
+        [
+            ("16", "<i2"),
+            ("16 200", "<i2"),
+            ("16 200 0", "<i2"),
+            ("16 200 12", "<i2"),
+            ("16 200 0 0", "<i2"),
+            ("32 200", "<i4"),
+            ("24 200 24", "<i4"),
+            ("32 200 32", "<i4"),
+        ],
+    )
+    def test_wfdb_to_edf_optional_fields_omitted(self, tmp_path, signal_line, dtype):
+        """Records without an ADC resolution, ADC zero or description convert."""
+        sig = np.arange(-50, 50) * 3
+        (tmp_path / "short.hea").write_text(
+            f"short 1 100 100\nshort.dat {signal_line}\n"
+        )
+        samples = sig.astype(dtype)
+        if signal_line.startswith("24"):
+            # Format 24 packs the three low bytes of each sample
+            samples = samples.view(np.uint8).reshape(-1, 4)[:, :3]
+        (tmp_path / "short.dat").write_bytes(samples.tobytes())
+        output = str(tmp_path / "short.edf")
+        wfdb_to_edf(str(tmp_path / "short"), output_filename=output)
+
+        record = read_edf(output)
+        np.testing.assert_allclose(record.p_signal[:100, 0], sig / 200, atol=1e-3)
+
     def test_wfdb_to_edf_writes_start_datetime(self, tmp_path, capsys):
         """The start date and time of the record go into the EDF header."""
         output = tmp_path / "03700181.edf"
@@ -1238,6 +1268,8 @@ class TestWfdbToWav:
         expected = rdrecord(record_path)
         assert record.samps_per_frame == [1] * expected.n_sig
         np.testing.assert_array_equal(record.p_signal, expected.p_signal)
+        digital = rdrecord(record_name, physical=False)
+        assert digital.checksum == digital.calc_checksum()
 
     @staticmethod
     def read_wav(wav_file, n_sig):
@@ -1301,6 +1333,40 @@ class TestWfdbToWav:
         (tmp_path / "slow.dat").write_bytes(struct.pack("<hh", 1, 2))
         with pytest.raises(ValueError, match="rounds to 0 Hz"):
             wfdb_to_wav("slow")
+
+    @pytest.mark.parametrize(
+        ("signal_line", "dtype", "shift"),
+        [
+            ("16", "<i2", 0),
+            ("16 200", "<i2", 0),
+            ("16 200 0", "<i2", 0),
+            ("16 200 0 0", "<i2", 0),
+            ("16 200 12", "<i2", 4),
+            ("32 200", "<i4", 0),
+            ("32 200 24 0", "<i4", 0),
+        ],
+    )
+    def test_adc_fields_omitted(self, tmp_path, monkeypatch, signal_line, dtype, shift):
+        """An unknown ADC resolution is taken from the signal format."""
+        monkeypatch.chdir(tmp_path)
+        sig = np.arange(-50, 50).reshape(-1, 1) * 3
+        (tmp_path / "short.hea").write_text(
+            f"short 1 100 100\nshort.dat {signal_line}\n"
+        )
+        (tmp_path / "short.dat").write_bytes(sig.astype(dtype).tobytes())
+        wfdb_to_wav("short", write_header=True)
+
+        np.testing.assert_array_equal(self.read_wav("short.wav", 1), sig << shift)
+        np.testing.assert_allclose(rdrecord("short").p_signal, sig / 200)
+
+    def test_rejects_samples_beyond_16_bits(self, tmp_path, monkeypatch):
+        """Values that do not fit raise an error instead of wrapping."""
+        monkeypatch.chdir(tmp_path)
+        (tmp_path / "wide.hea").write_text("wide 1 100 2\nwide.dat 32 200\n")
+        (tmp_path / "wide.dat").write_bytes(struct.pack("<ii", 0, 50000))
+        with pytest.raises(ValueError, match="do not fit in the 16 bits"):
+            wfdb_to_wav("wide")
+        assert not (tmp_path / "wide.wav").exists()
 
     def test_channels(self, tmp_path):
         """Only the selected channels are written."""
