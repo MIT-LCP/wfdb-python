@@ -248,6 +248,14 @@ class TestProcessing:
         assert np.array_equal(hp, [1, 8])
         assert np.array_equal(sp, [6, 10])
 
+    def test_find_peaks_flat_sections(self):
+        # A flat top and a flat bottom are peaks. Flat steps on the way up or
+        # down, and a flat end, are not.
+        x = [0, 1, 1, 2, 5, 5, 5, 5, 3, 3, 1, 1, 1, 4, 4]
+        hp, sp = processing.find_peaks(x)
+        assert hp.size == 0
+        np.testing.assert_array_equal(sp, [5, 11])
+
     @pytest.mark.parametrize("dtype", [np.int8, np.int16, np.int32, np.int64])
     def test_find_peaks_signed_integer_limits(self, dtype):
         limits = np.iinfo(dtype)

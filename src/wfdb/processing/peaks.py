@@ -44,19 +44,13 @@ def find_peaks(sig):
     tmp = tmp - tmp2
 
     hard_peaks = np.where(np.logical_or(tmp == -2, tmp == +2))[0] + 1
-    soft_peaks = []
 
-    for iv in np.where(np.logical_or(tmp == -1, tmp == +1))[0]:
-        t = tmp[iv]
-        i = iv + 1
-        while True:
-            if i == len(tmp) or tmp[i] == -t or tmp[i] == -2 or tmp[i] == 2:
-                break
-            if tmp[i] == t:
-                soft_peaks.append(int(iv + (i - iv) / 2))
-                break
-            i += 1
-    soft_peaks = np.array(soft_peaks, dtype="int") + 1
+    # A flat top or bottom is entered and left by two changes of slope with the
+    # same sign, with no other change between them. The peak is the midpoint.
+    changes = np.flatnonzero(np.abs(tmp) >= 1)
+    values = tmp[changes]
+    flat = np.flatnonzero((np.abs(values[:-1]) == 1) & (values[:-1] == values[1:]))
+    soft_peaks = (changes[flat] + changes[flat + 1]) // 2 + 1
 
     return hard_peaks, soft_peaks
 
