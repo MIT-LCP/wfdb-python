@@ -822,8 +822,8 @@ def wfdb_to_edf(
     # Calculate the physical and digital extrema
     for i in range(record.n_sig):
         # An ADC resolution that is omitted or 0 is unknown, so use the resolution
-        # of the signal format, up to the 16 bits that EDF stores
-        adc_res = record.adc_res[i] or min(BIT_RES[record.fmt[i]], 16)
+        # of the signal format. EDF stores up to 16 bits.
+        adc_res = min(record.adc_res[i] or BIT_RES[record.fmt[i]], 16)
         # Determine the physical and digital extrema
         adc_zero = record.adc_zero[i] or 0
         digital_max.append(int(adc_zero + (1 << (adc_res - 1)) - 1))

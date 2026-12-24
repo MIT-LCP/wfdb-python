@@ -893,6 +893,8 @@ class TestEdfToWfdb:
             ("16 200 12", "<i2"),
             ("16 200 0 0", "<i2"),
             ("32 200", "<i4"),
+            ("24 200 24", "<i4"),
+            ("32 200 32", "<i4"),
         ],
     )
     def test_wfdb_to_edf_optional_fields_omitted(self, tmp_path, signal_line, dtype):
@@ -901,7 +903,11 @@ class TestEdfToWfdb:
         (tmp_path / "short.hea").write_text(
             f"short 1 100 100\nshort.dat {signal_line}\n"
         )
-        (tmp_path / "short.dat").write_bytes(sig.astype(dtype).tobytes())
+        samples = sig.astype(dtype)
+        if signal_line.startswith("24"):
+            # Format 24 packs the three low bytes of each sample
+            samples = samples.view(np.uint8).reshape(-1, 4)[:, :3]
+        (tmp_path / "short.dat").write_bytes(samples.tobytes())
         output = str(tmp_path / "short.edf")
         wfdb_to_edf(str(tmp_path / "short"), output_filename=output)
 
