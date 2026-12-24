@@ -914,6 +914,30 @@ class TestEdfToWfdb:
         record = read_edf(output)
         np.testing.assert_allclose(record.p_signal[:100, 0], sig / 200, atol=1e-3)
 
+    @pytest.mark.parametrize("adc_gain", [0.003, 0.01, 200, 1e6, 1e9, 32768 / 1.23e-5])
+    def test_wfdb_to_edf_physical_range(self, tmp_path, adc_gain):
+        """The physical range fits its header fields for any gain."""
+        sig = np.arange(-1000, 1000, 10).reshape(-1, 1)
+        wrsamp(
+            "gain",
+            fs=100,
+            units=["V"],
+            sig_name=["sig"],
+            d_signal=sig,
+            fmt=["16"],
+            adc_gain=[adc_gain],
+            baseline=[0],
+            write_dir=str(tmp_path),
+        )
+        output = str(tmp_path / "gain.edf")
+        wfdb_to_edf(str(tmp_path / "gain"), output_filename=output)
+
+        # Four digits are the fewest that fit next to a sign and an exponent
+        record = read_edf(output)
+        np.testing.assert_allclose(
+            record.p_signal[: len(sig)], sig / adc_gain, rtol=1e-3, atol=1 / adc_gain
+        )
+
     def test_wfdb_to_edf_writes_start_datetime(self, tmp_path, capsys):
         """The start date and time of the record go into the EDF header."""
         output = tmp_path / "03700181.edf"
