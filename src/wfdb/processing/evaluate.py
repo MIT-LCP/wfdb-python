@@ -537,7 +537,7 @@ def benchmark_mitdb(detector, verbose=False, print_results=False):
 
     # Run detector and compare against reference annotations for all
     # records
-    with Pool(cpu_count() - 1) as p:
+    with Pool(max(cpu_count() - 1, 1)) as p:
         comparators = p.starmap(benchmark_mitdb_record, args)
 
     # Calculate aggregate stats

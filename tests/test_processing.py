@@ -818,6 +818,20 @@ class TestCompareAnnotations:
 class TestQrs:
     """Testing QRS detectors"""
 
+    @pytest.mark.parametrize("cpus, processes", [(1, 1), (2, 1), (8, 7)])
+    def test_benchmark_mitdb_processes(self, monkeypatch, cpus, processes):
+        evaluate = processing.evaluate
+        pool = mock.MagicMock()
+        pool.return_value.__enter__.return_value.starmap.return_value = [
+            processing.compare_annotations(np.array([10]), np.array([10]), 5)
+        ]
+        monkeypatch.setattr(evaluate, "Pool", pool)
+        monkeypatch.setattr(evaluate, "cpu_count", lambda: cpus)
+        monkeypatch.setattr(evaluate, "get_record_list", lambda _: ["100"])
+        _, sensitivity, _ = evaluate.benchmark_mitdb(None)
+        pool.assert_called_once_with(processes)
+        assert sensitivity == 1
+
     @pytest.mark.parametrize(
         "symbols, beats, counts",
         [
