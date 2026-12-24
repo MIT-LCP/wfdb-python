@@ -120,7 +120,7 @@ def _rdheader(fp):
                 # Unused channel
                 if data == 0:
                     n_sig -= 1
-                    break
+                    continue
                 for item in channel_map:
                     if item[0] <= data <= item[1]:
                         base_name = item[2]
