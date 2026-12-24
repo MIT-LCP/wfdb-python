@@ -70,6 +70,43 @@ def _block_duration_field(block_frames, fs):
     return field
 
 
+def _physical_range_fields(physical_min, physical_max):
+    """Return a physical range as text for the EDF header.
+
+    Both ends are rounded to the same decimal place, so that rounding a range
+    around 0 does not shift the signal.
+
+    Parameters
+    ----------
+    physical_min : float
+        The physical value of the digital minimum.
+    physical_max : float
+        The physical value of the digital maximum.
+
+    Returns
+    -------
+    list of str
+        The two ends, as precise as the 8 characters of their header fields
+        allow.
+
+    """
+    values = [physical_min, physical_max]
+    decimals = 7 - math.floor(math.log10(max(abs(v) for v in values)))
+    while True:
+        fields = []
+        for value in values:
+            field = f"{value:.{max(decimals, 0)}f}"
+            if "." in field:
+                field = field.rstrip("0").rstrip(".")
+            if len(field) > 8:
+                # An exponent is shorter for very large and very small values
+                field = f"{value * 10.0**decimals:.0f}e{-decimals}"
+            fields.append(field)
+        if all(len(field) <= 8 for field in fields):
+            return fields
+        decimals -= 1
+
+
 @warn_deprecated_pn_dir
 def read_edf(
     record_name,
@@ -830,6 +867,10 @@ def wfdb_to_edf(
         digital_min.append(int(adc_zero - (1 << (adc_res - 1))))
         physical_max.append((digital_max[i] - record.baseline[i]) / record.adc_gain[i])
         physical_min.append((digital_min[i] - record.baseline[i]) / record.adc_gain[i])
+    physical_fields = [
+        _physical_range_fields(pmin, pmax)
+        for pmin, pmax in zip(physical_min, physical_max)
+    ]
 
     # The maximum record name length to write is 80 bytes
     if len(record_name_out) > 80:
@@ -1037,20 +1078,12 @@ def wfdb_to_edf(
             )
 
         # Physical minimum (e.g., -500 or 34) (8 bytes each)
-        for pmin in physical_min:
-            f.write(
-                struct.pack("<8s", f"{pmin:g}".encode("ascii")).replace(
-                    b"\x00", b"\x20"
-                )
-            )
+        for pmin, _ in physical_fields:
+            f.write(struct.pack("<8s", pmin.encode("ascii")).replace(b"\x00", b"\x20"))
 
         # Physical maximum (e.g., 500 or 40) (8 bytes each)
-        for pmax in physical_max:
-            f.write(
-                struct.pack("<8s", f"{pmax:g}".encode("ascii")).replace(
-                    b"\x00", b"\x20"
-                )
-            )
+        for _, pmax in physical_fields:
+            f.write(struct.pack("<8s", pmax.encode("ascii")).replace(b"\x00", b"\x20"))
 
         # Digital minimum (e.g., -2048) (8 bytes each)
         for dmin in digital_min:
