@@ -2507,33 +2507,30 @@ def wr_dat_file(
         # the remaining 8 bits of the second sample). The process is
         # repeated for each successive pair of samples.
 
-        # convert to 12 bit two's complement (as a copy, to keep the input)
-        d_signal = np.where(d_signal < 0, d_signal + 4096, d_signal)
-
-        # Concatenate into 1D
-        d_signal = d_signal.reshape(-1)
-
-        n_samp = len(d_signal)
-        # use this for byte processing
-        processn_samp = n_samp
+        # Little-endian 16 bit two's complement, whose low 12 bits are the
+        # 12 bit two's complement
+        samples = d_signal.astype("<i2", order="C").reshape(-1)
+        n_samp = len(samples)
 
         # Odd numbered number of samples. Fill in extra blank for
         # following byte calculation.
-        if processn_samp % 2:
-            d_signal = np.concatenate([d_signal, np.array([0])])
-            processn_samp += 1
+        if n_samp % 2:
+            samples = np.append(samples, np.zeros(1, dtype="<i2"))
+
+        # The low and high byte of sample 1, then of sample 2
+        sample_bytes = samples.view("u1").reshape(-1, 4)
 
         # The individual bytes to write
-        b_write = np.zeros([int(1.5 * processn_samp)], dtype="uint8")
+        b_write = np.empty(len(sample_bytes) * 3, dtype="uint8")
 
         # Fill in the byte triplets
 
         # Triplet 1 from lowest 8 bits of sample 1
-        b_write[0::3] = d_signal[0::2] & 255
+        b_write[0::3] = sample_bytes[:, 0]
         # Triplet 2 from highest 4 bits of samples 1 (lower) and 2 (upper)
-        b_write[1::3] = ((d_signal[0::2] & 3840) >> 8) + ((d_signal[1::2] & 3840) >> 4)
+        b_write[1::3] = (sample_bytes[:, 1] & 15) | (sample_bytes[:, 3] << 4)
         # Triplet 3 from lowest 8 bits of sample 2
-        b_write[2::3] = d_signal[1::2] & 255
+        b_write[2::3] = sample_bytes[:, 2]
 
         # If we added an extra sample for byte calculation, remove the last byte (don't
         # write)
