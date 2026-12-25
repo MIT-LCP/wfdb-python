@@ -329,7 +329,9 @@ def _with_6_0_header_changes(name, content):
     """Apply the intended header changes since 5.17.0 to a fixture.
 
     Checksums are now written as signed 16-bit integers, and comments
-    directly after the "#", as the WFDB specification gives them.
+    directly after the "#", as the WFDB specification gives them. A comment
+    read from a header keeps its space, so only one given to the writer
+    changes.
     """
     if not name.endswith(".hea"):
         return content
@@ -338,7 +340,7 @@ def _with_6_0_header_changes(name, content):
     n_sig = 0 if "/" in record[0] else int(record[1]) if len(record) > 1 else 0
     signal = 0
     for i, line in enumerate(lines[1:], start=1):
-        if line.startswith("# "):
+        if line == "# record comment":
             lines[i] = "#" + line[2:]
         elif line and signal < n_sig:
             fields = line.split(" ")

@@ -1721,9 +1721,8 @@ def _parse_header_fields(
     """Parse a header into its single- or multi-segment field structure."""
     header_lines, comment_lines = parse_header_content(header_content)
     record_fields = _ParsedRecordLine(**_parse_record_line(header_lines[0]))
-    comments = tuple(
-        line[2:] if line.startswith("# ") else line[1:] for line in comment_lines
-    )
+    # The comment is the text right after the "#", spaces included
+    comments = tuple(line[1:] for line in comment_lines)
 
     if record_fields.n_seg is None:
         signals = None

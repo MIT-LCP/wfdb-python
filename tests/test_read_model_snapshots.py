@@ -179,11 +179,31 @@ def _plain(value):
 
 def _digest(value, *, unsigned_checksums=False):
     """Hash normalized samples independently from their missing mask."""
-    value = _plain(value)
+    value = _released_comments(_plain(value))
     if unsigned_checksums:
         value = _unsigned_checksums(value)
     payload = json.dumps(value, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(payload.encode()).hexdigest()
+
+
+def _released_comments(value):
+    """Give comments as the released readers did.
+
+    Readers now keep the space after "#", which the releases dropped. Removing
+    it keeps the comparison of everything else with the releases.
+    """
+    if isinstance(value, dict):
+        return {
+            key: (
+                [comment.removeprefix(" ") for comment in item]
+                if key == "comments" and isinstance(item, list)
+                else _released_comments(item)
+            )
+            for key, item in value.items()
+        }
+    if isinstance(value, list):
+        return [_released_comments(item) for item in value]
+    return value
 
 
 def _unsigned_checksums(value):
