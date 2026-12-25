@@ -875,6 +875,9 @@ timestamps only give the record's start time::
 Where the source says which samples are missing or invalid, check the
 segments against it too.
 
+``split_segments`` and ``TimedSegment`` are provisional, so their details may
+change in a minor release.
+
 ``MultiRecord.segment_views`` is a read-only snapshot derived from the current
 ``seg_name`` and ``seg_len`` lists. Each descriptor also has an ``index``,
 ``kind``, and ``n_frames``. The property returns ``None`` if the segment lists

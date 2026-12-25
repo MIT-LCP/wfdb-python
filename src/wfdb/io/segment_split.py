@@ -12,6 +12,11 @@ import numpy as np
 class TimedSegment:
     """A run of samples that can be written as one segment.
 
+    .. note::
+
+        Like :func:`wfdb.split_segments`, this class is provisional, and its
+        attributes may change in a minor release.
+
     Attributes
     ----------
     start, stop : int
@@ -81,6 +86,13 @@ def split_segments(
     timestamps, with gaps and changes in the signals that are recorded. This
     finds where each segment of a multi-segment record should start and end,
     so that each can be written with :class:`wfdb.SegmentedRecordWriter`.
+
+    .. note::
+
+        This function is provisional. How it finds gaps, its arguments and
+        the attributes of :class:`TimedSegment` may change in a minor
+        release, as it gains ways to use more of what a source says about
+        its samples.
 
     Each sample is placed in a frame of the record, and a sample more than
     one frame after the previous one leaves a gap. By default, every gap
