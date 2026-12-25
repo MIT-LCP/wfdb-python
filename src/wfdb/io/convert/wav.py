@@ -100,7 +100,9 @@ def wfdb_to_wav(
     adc_res = [
         min(res or BIT_RES[fmt], 16) for res, fmt in zip(record.adc_res, record.fmt)
     ]
-    bits_per_sample = max(adc_res)
+    # Each sample is written as 16 bits, but readers expect one byte per sample
+    # if the header declares 8 bits or fewer
+    bits_per_sample = max(adc_res) if max(adc_res) > 8 else 16
     offset = [zero or 0 for zero in record.adc_zero]
     shift = [(16 - v) for v in adc_res]
 
@@ -239,8 +241,9 @@ def read_wav(record_name, pn_dir=None, delete_file=True, record_only=False):
         Bytes 34 - 35: bits per sample (ADC resolution in bits)
                        Note that the actual ADC resolution (e.g., 12) is written in
                        this field, although each output sample is right-padded to fill
-                       a full (16-bit) word. (.wav format allows for 8, 16, 24, and
-                       32 bits per sample)
+                       a full (16-bit) word. A resolution of 8 bits or fewer is
+                       written as 16. (.wav format allows for 8, 16, 24, and 32 bits
+                       per sample)
 
         [Data chunk]
         Bytes 36 - 39: "data" [4 ASCII characters]

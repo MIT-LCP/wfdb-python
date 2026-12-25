@@ -1259,8 +1259,8 @@ class TestCsv2Ann:
 class TestWfdbToWav:
     """Tests for wfdb_to_wav."""
 
-    # 11-bit samples, and a signal with two samples per frame
-    @pytest.mark.parametrize("record_name", ["100", "test01_00s_frame"])
+    # 11-bit samples, a signal with two samples per frame, and 8-bit samples
+    @pytest.mark.parametrize("record_name", ["100", "test01_00s_frame", "3000003_0003"])
     def test_samples(self, tmp_path, record_name):
         """One 16-bit sample per frame is written for each signal (#410)."""
         wav_file = str(tmp_path / "out.wav")
