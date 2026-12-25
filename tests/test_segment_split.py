@@ -387,3 +387,145 @@ def test_invalid_sequence_options(options, message):
     """sequence and sequence_fs go together."""
     with pytest.raises(ValueError, match=message):
         wfdb.split_segments(np.arange(4) / 10, fs=10, **options)
+
+
+# --- Caller-supplied breaks ---------------------------------------------
+
+
+def test_breaks_split_samples():
+    """breaks accepts a list or bool array and splits where entries are True."""
+    times = np.arange(10) / 10
+    mask = [False] * 10
+    mask[3] = True
+    mask[7] = True
+
+    from_list = wfdb.split_segments(times, fs=10, breaks=mask)
+    from_array = wfdb.split_segments(times, fs=10, breaks=np.array(mask, dtype=bool))
+
+    assert _summary(from_list) == [(0, 3, 3), (3, 7, 4), (7, 10, 3)]
+    assert [s.frame for s in from_list] == [0, 3, 7]
+    assert [s.start_time for s in from_list] == [0.0, 0.3, 0.7]
+    assert _summary(from_array) == _summary(from_list)
+
+
+def test_breaks_at_start_and_all_false():
+    """All-False breaks and a break at sample 0 match breaks=None."""
+    times = np.arange(10) / 10
+    expected = wfdb.split_segments(times, fs=10)
+    all_false = wfdb.split_segments(times, fs=10, breaks=np.zeros(10, dtype=bool))
+    at_start = np.zeros(10, dtype=bool)
+    at_start[0] = True
+    got_start = wfdb.split_segments(times, fs=10, breaks=at_start)
+
+    assert _summary(all_false) == _summary(expected)
+    assert _summary(got_start) == _summary(expected)
+
+
+def test_breaks_override_max_gap():
+    """A break forces a new segment even when the gap is within max_gap."""
+    times = np.r_[np.arange(5), np.arange(7, 12)] / 10
+    breaks = np.zeros(10, dtype=bool)
+    breaks[5] = True
+
+    (filled,) = wfdb.split_segments(times, fs=10, max_gap=1)
+    assert _summary([filled]) == [(0, 10, 12)]
+
+    first, second = wfdb.split_segments(times, fs=10, max_gap=1, breaks=breaks)
+    assert _summary([first, second]) == [(0, 5, 5), (5, 10, 5)]
+    assert second.frame == 7
+    assert second.start_time == pytest.approx(0.7)
+
+
+def test_breaks_restart_frame_count_under_clock_drift():
+    """A break restarts frame counting from time, without going backwards."""
+    breaks = np.zeros(1000, dtype=bool)
+    breaks[500] = True
+
+    # Slow clock: after the break, frame count jumps forward to sample 500's time.
+    slow_times = np.arange(1000) / 9.99
+    first_slow, second_slow = wfdb.split_segments(slow_times, fs=10, breaks=breaks)
+    assert first_slow.n_frames == 500
+    assert second_slow.frame == int(np.floor(slow_times[500] * 10 + 0.5))
+    assert second_slow.frame >= first_slow.n_frames
+
+    # Fast clock: clamped so the second segment never starts before the first ends.
+    fast_times = np.arange(1000) / 10.01
+    first_fast, second_fast = wfdb.split_segments(fast_times, fs=10, breaks=breaks)
+    assert first_fast.n_frames == 500
+    assert second_fast.frame == first_fast.n_frames
+
+
+def test_breaks_with_sequence_numbers():
+    """With sequence numbers, breaks start segments at their sequence frame."""
+    sequence = np.r_[np.arange(10), np.arange(12, 22)] * 4
+    times = np.arange(20) / 10
+    times[10:] += 5.0
+    breaks = np.zeros(20, dtype=bool)
+    breaks[10] = True
+
+    first, second = wfdb.split_segments(
+        times, fs=10, max_gap=1, sequence=sequence, sequence_fs=40, breaks=breaks
+    )
+    assert _summary([first, second]) == [(0, 10, 10), (10, 20, 10)]
+    assert [first.frame, second.frame] == [0, 12]
+    assert second.start_time == pytest.approx(1.2)
+
+
+def test_breaks_with_dropped_channels_and_max_duration():
+    """Breaks on dropped samples split kept samples; leading breaks are no-ops."""
+    present = np.ones((10, 1), dtype=bool)
+    present[:2] = False
+    present[4:6] = False
+    breaks = np.zeros(10, dtype=bool)
+    breaks[1] = True  # before first kept sample
+    breaks[2] = True  # at first kept sample
+    breaks[4] = True  # on dropped sample between kept samples
+
+    segments = wfdb.split_segments(
+        np.arange(10) / 10,
+        fs=10,
+        max_gap=1,
+        max_duration=0.3,
+        channels_present=present,
+        breaks=breaks,
+    )
+    assert _summary(segments) == [(2, 4, 2), (6, 9, 3), (9, 10, 1)]
+    assert [s.frame for s in segments] == [0, 4, 7]
+
+
+def test_breaks_segments_can_be_written_in_order(tmp_path):
+    """Segments split by caller breaks round-trip cleanly through the writer."""
+    times = [START + datetime.timedelta(seconds=i / 10) for i in range(40)]
+    values = np.arange(40, dtype=float)[:, None]
+    breaks = np.zeros(40, dtype=bool)
+    breaks[[12, 27]] = True
+    segments = wfdb.split_segments(times, fs=10, breaks=breaks)
+
+    with wfdb.SegmentedRecordWriter(tmp_path / "rec", fs=10, formats="16") as writer:
+        for segment in segments:
+            writer.add(
+                segment.fill(values),
+                start=segment.start_time,
+                channel_names=["x"],
+                units=["mV"],
+            )
+
+    record = wfdb.read_record(tmp_path / "rec", layout="uniform").signals.values
+    assert len(record) == 40
+    np.testing.assert_allclose(record[:, 0], values[:, 0], atol=0.05)
+    assert wfdb.check_record(str(tmp_path / "rec")) == []
+
+
+@pytest.mark.parametrize(
+    "breaks",
+    [
+        [False, True, False],
+        np.zeros((4, 1), dtype=bool),
+        [0, 1, 0, 0],
+        [0.0, 1.0, 0.0, 0.0],
+    ],
+)
+def test_invalid_breaks(breaks):
+    """breaks must be a 1D boolean sequence with one value per sample."""
+    with pytest.raises(ValueError, match="one bool for each sample"):
+        wfdb.split_segments(np.arange(4) / 10, fs=10, breaks=breaks)

@@ -872,6 +872,12 @@ timestamps only give the record's start time::
         times, fs=125, sequence=sequence_numbers, sequence_fs=1000,
     )
 
+Callers that know from their source where a recording was interrupted can
+also pass ``breaks``, one boolean per sample, with ``True`` where a new
+segment must start. Breaks are applied alongside gaps, channel changes and
+``max_duration``, and segments after a break start from the time, or
+sequence number, of their first sample.
+
 Where the source says which samples are missing or invalid, check the
 segments against it too.
 

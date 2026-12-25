@@ -79,6 +79,7 @@ def split_segments(
     channels_present=None,
     sequence=None,
     sequence_fs=None,
+    breaks=None,
 ):
     """Split timestamped samples into segments.
 
@@ -152,6 +153,12 @@ def split_segments(
         of the clock that acquired the samples.
     sequence_fs : int or float, optional
         Ticks of ``sequence`` per second. Required with ``sequence``.
+    breaks : ndarray of bool, optional
+        One boolean per sample, with ``True`` where a new segment must start.
+        Applied alongside gaps, channel changes and ``max_duration``. A break
+        at the first kept sample (or before it) has no effect. Segments after
+        a break start from the time, or sequence number, of their first
+        sample.
 
     Returns
     -------
@@ -216,6 +223,14 @@ def split_segments(
             )
         keep = present.any(axis=1)
 
+    user_breaks_all = None
+    if breaks is not None:
+        user_breaks_all = np.asarray(breaks)
+        if user_breaks_all.shape != (n_samples,) or not np.issubdtype(
+            user_breaks_all.dtype, np.bool_
+        ):
+            raise ValueError("breaks must have one bool for each sample")
+
     if sequence is None:
         if sequence_fs is not None:
             raise ValueError("sequence_fs is only used with sequence")
@@ -226,9 +241,15 @@ def split_segments(
     kept = np.flatnonzero(keep)
     if kept.size == 0:
         return []
+    if user_breaks_all is None:
+        user_breaks = np.zeros(max(kept.size - 1, 0), dtype=bool)
+    else:
+        cum_breaks = np.r_[0, np.cumsum(user_breaks_all, dtype=np.int64)]
+        user_breaks = cum_breaks[kept[1:] + 1] > cum_breaks[kept[:-1] + 1]
+
     if sequence is None:
         record_frames, gap_breaks = _frames_from_times(
-            seconds[kept] - seconds[kept[0]], fs, max_gap
+            seconds[kept] - seconds[kept[0]], fs, max_gap, user_breaks
         )
     else:
         record_frames = all_frames[kept] - all_frames[kept[0]]
@@ -236,11 +257,11 @@ def split_segments(
         gap_breaks = steps > 1
         if max_gap is not None:
             gap_breaks &= (steps - 1) / fs > max_gap + 1e-9
-    breaks = gap_breaks.copy()
+    segment_breaks = gap_breaks | user_breaks
     if present is not None:
-        breaks |= np.any(present[kept[1:]] != present[kept[:-1]], axis=1)
+        segment_breaks |= np.any(present[kept[1:]] != present[kept[:-1]], axis=1)
 
-    run_starts = np.r_[0, np.flatnonzero(breaks) + 1]
+    run_starts = np.r_[0, np.flatnonzero(segment_breaks) + 1]
     run_stops = np.r_[run_starts[1:], kept.size]
     segments = []
     for run_start, run_stop in zip(run_starts.tolist(), run_stops.tolist()):
@@ -283,7 +304,7 @@ def _check_increasing(intervals, name):
         )
 
 
-def _frames_from_times(elapsed, fs, max_gap):
+def _frames_from_times(elapsed, fs, max_gap, user_breaks=None):
     """Return the frame of each sample, and where gaps end segments."""
     # Frames from one sample to the next, and where a segment must end.
     intervals = np.diff(elapsed) * fs
@@ -292,12 +313,13 @@ def _frames_from_times(elapsed, fs, max_gap):
     if max_gap is not None:
         gap_breaks &= np.diff(elapsed) - 1 / fs > max_gap + 1e-9
 
-    # Within a run of samples between gaps, frames are counted from the
-    # intervals. After a gap, the count starts again from the sample's time,
-    # so that clock drift doesn't build up over a long record, but never
-    # before the end of the previous run.
+    # Within a run of samples between gaps or caller breaks, frames are counted
+    # from the intervals. After a gap or break, the count starts again from the
+    # sample's time, so that clock drift doesn't build up over a long record,
+    # but never before the end of the previous run.
     record_frames = np.empty(elapsed.size, dtype=np.int64)
-    block_starts = np.r_[0, np.flatnonzero(gap_breaks) + 1]
+    restart = gap_breaks if user_breaks is None else gap_breaks | user_breaks
+    block_starts = np.r_[0, np.flatnonzero(restart) + 1]
     block_stops = np.r_[block_starts[1:], elapsed.size]
     end = 0
     for block_start, block_stop in zip(block_starts.tolist(), block_stops.tolist()):
