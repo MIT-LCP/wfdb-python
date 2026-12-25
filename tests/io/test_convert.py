@@ -884,6 +884,40 @@ class TestEdfToWfdb:
             wfdb_to_edf(str(tmp_path / "wide"), output_filename=str(output))
         assert not output.exists()
 
+    @pytest.mark.parametrize("fmt", ["80", "212", "16", "24", "32"])
+    @pytest.mark.parametrize("samples_per_frame", [None, [2, 1]])
+    def test_wfdb_to_edf_missing_samples(self, tmp_path, fmt, samples_per_frame):
+        """Missing samples are written as -32768, as mit2edf does."""
+        a = np.array([0.1, np.nan, -0.2, 0.3])
+        b = np.array([0.2, 0.4, np.nan, 0.5])
+        values = np.column_stack([a, b]) if samples_per_frame is None else [a, b[1:3]]
+        path = tmp_path / "missing"
+        wfdb.write_signals(
+            path,
+            values,
+            fs=100,
+            kind="physical",
+            formats=fmt,
+            channel_names=["a", "b"],
+            units=["mV", "mV"],
+            samples_per_frame=samples_per_frame,
+            adc_gain=[100.0, 100.0],
+            baseline=[0, 0],
+        )
+        output = tmp_path / "missing.edf"
+        wfdb_to_edf(str(path), output_filename=str(output))
+
+        # The only data block holds every sample of a, then every sample of b
+        samples = np.fromfile(output, dtype="<i2", offset=256 * 3)
+        if samples_per_frame is None:
+            out_a, out_b = samples.reshape(2, -1)
+            expected_b = [20, 40, -32768, 50]
+        else:
+            out_a, out_b = np.split(samples, [len(samples) // 3 * 2])
+            expected_b = [40, -32768]
+        np.testing.assert_array_equal(out_a[:4], [10, -32768, -20, 30])
+        np.testing.assert_array_equal(out_b[: len(expected_b)], expected_b)
+
     @pytest.mark.parametrize(
         ("signal_line", "dtype"),
         [

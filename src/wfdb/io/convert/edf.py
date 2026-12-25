@@ -15,7 +15,7 @@ from wfdb.io._coreio import (
     _split_path,
     warn_deprecated_pn_dir,
 )
-from wfdb.io._signal import BIT_RES, _checksum
+from wfdb.io._signal import BIT_RES, _checksum, _digi_nan
 from wfdb.io.annotation import Annotation, format_ann_from_df, wrann
 from wfdb.io.record import SIG_UNITS, Record, rdrecord
 
@@ -679,6 +679,9 @@ def wfdb_to_edf(
     standard signal and unit names specified for EDF is permitted but not
     enforced by `wfdb_to_edf`.
 
+    EDF has no value for missing samples. They are written as the digital value
+    -32768, whatever the format of the WFDB record, as WFDB's ``mit2edf`` does.
+
     Parameters
     ----------
     record_name : str
@@ -938,6 +941,13 @@ def wfdb_to_edf(
     else:
         temp_data = record.adc()
         temp_data = [v for v in np.transpose(temp_data)]
+
+    # Each WFDB format has its own value for missing samples. Write -32768 for all
+    # of them, as mit2edf does.
+    for sig, fmt in zip(temp_data, record.fmt):
+        invalid = _digi_nan(fmt)
+        if invalid is not None:
+            sig[sig == invalid] = -32768
 
     # EDF stores 16-bit samples, and casting would wrap larger values silently
     for sig, name in zip(temp_data, record.sig_name):
