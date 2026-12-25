@@ -3777,7 +3777,10 @@ def format_ann_from_df(df_in):
     # then remove them from the original
     df_start = df_in[df_in["duration"] > 0]
     df_end = df_in[df_in["duration"] > 0]
-    df_trunc = df_in[df_in["duration"] == 0]
+    # Events without a duration are single annotations too. Blank rows have
+    # neither a duration nor an onset, and are dropped
+    no_duration = df_in["duration"].isna() & df_in["onset"].notna()
+    df_trunc = df_in[(df_in["duration"] == 0) | no_duration]
     # Append parentheses at the start for annotation start and end for
     # annotation end
     df_start["description"] = "(" + df_start["description"].astype(str)
