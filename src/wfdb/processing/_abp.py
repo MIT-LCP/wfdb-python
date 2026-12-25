@@ -43,10 +43,8 @@ def wabp_detect(
     signal: ArrayLike,
     fs: float,
     adc_gain: float | None = None,
-    baseline: int = 0,
 ) -> NDArray[np.int_]:
-    """
-    Detect pulse onsets in an arterial blood pressure signal.
+    """Detect pulse onsets in an arterial blood pressure signal.
 
     A port of WFDB's ``wabp``, which was designed for the blood pressure of
     adults and works best at 125 Hz.
@@ -61,13 +59,8 @@ def wabp_detect(
         Sampling frequency in Hz.
     adc_gain : float, optional
         ADC units per mmHg of the recording, such as the signal's ``adc_gain``.
-        ``wabp`` works on ADC samples, so give this to get the same onsets
-        as ``wabp``. The default is 100.
-    baseline : int, optional
-        ADC baseline of the recording. ``wabp`` adds it to its minimum
-        detection threshold of 5 mmHg, so give the signal's ``baseline`` to
-        reproduce ``wabp`` on a record whose baseline is not 0. The default,
-        0, leaves the threshold at 5 mmHg.
+        ``wabp`` works on ADC samples, so give this to get the onsets it
+        finds, apart from the differences in the Notes. The default is 100.
 
     Returns
     -------
@@ -79,10 +72,18 @@ def wabp_detect(
     As in ``wabp``, the detector first learns its threshold from the start of
     the signal, and finds no onsets in a signal shorter than 8 seconds.
 
-    Unlike ``wabp -R``, this function does not resample the signal.
+    Unlike ``wabp -R``, this function does not resample the signal. ``wabp``
+    works best at 125 Hz, so for another rate, resample the signal first with
+    :func:`resample_sig` and map the onsets back through the locations it
+    returns::
+
+        resampled, locations = processing.resample_sig(signal, fs, 125)
+        onsets = locations[processing.wabp_detect(resampled, 125)].astype(int)
 
     The onsets are those of ``wabp`` (WFDB 10.7.0), except that:
 
+    - the minimum detection threshold is always 5 mmHg, where ``wabp`` adds
+      the record's ADC baseline to it;
     - missing samples at the start of a signal do not look like a pulse;
     - sampling frequencies above 512 Hz, where ``wabp`` stops with "slpsamp
       buffer too short", work;
@@ -101,7 +102,6 @@ def wabp_detect(
     ...     record.signals.values[:, 0],
     ...     record.metadata.fs,
     ...     adc_gain=abp.adc_gain,
-    ...     baseline=abp.baseline,
     ... )
 
     """
@@ -124,7 +124,8 @@ def wabp_detect(
 
     x = _digitize(signal, adc_gain)
     n = x.size
-    if n == 0:
+    # Below 1/16 Hz the initial average covers no samples
+    if n == 0 or learning_end == 0:
         return np.zeros(0, dtype=int)
 
     # Slope sum: the rises between successive samples over the last window.
@@ -150,7 +151,7 @@ def wabp_detect(
             ended = t - 1 >= n
         return slope[t] if 0 <= t < len(slope) else 0
 
-    threshold_floor = int(_MIN_THRESHOLD_MMHG * adc_gain + 0.5) + int(baseline)
+    threshold_floor = int(_MIN_THRESHOLD_MMHG * adc_gain + 0.5)
     initial = 0
     t = 0
     while t < learning_end and not ended:

@@ -9,7 +9,7 @@ import wfdb
 from wfdb.processing import wabp_detect
 
 # Onsets that WFDB 10.7.0's ``wabp`` finds in the first 30000 samples of the
-# ABP signal of record 12726
+# ABP signal of record 12726, with the record's baseline set to 0
 WABP_ONSETS = Path("tests/target-output/12726-wabp")
 
 
@@ -32,13 +32,11 @@ def expected():
 
 @pytest.fixture(scope="module")
 def detect(record):
-    """Run the detector with the gain and baseline of the record."""
+    """Run the detector with the gain of the record."""
     calibration = record.metadata.signals[0]
 
     def run(signal, fs=record.metadata.fs):
-        return wabp_detect(
-            signal, fs, adc_gain=calibration.adc_gain, baseline=calibration.baseline
-        )
+        return wabp_detect(signal, fs, adc_gain=calibration.adc_gain)
 
     return run
 
@@ -47,7 +45,7 @@ def test_matches_wabp(detect, abp, expected):
     np.testing.assert_array_equal(detect(abp), expected)
 
 
-def test_without_gain_and_baseline(record, abp, expected):
+def test_without_gain(record, abp, expected):
     onsets = wabp_detect(abp, record.metadata.fs)
 
     assert onsets.size == expected.size
@@ -73,6 +71,14 @@ def test_leading_missing_samples_are_not_a_pulse(detect, abp):
 
     np.testing.assert_array_equal(onsets, detect(held))
     assert 100 not in onsets
+
+
+@pytest.mark.parametrize("fs", [0.01, 0.05, 1 / 16.1])
+def test_too_slow_to_learn(abp, fs):
+    onsets = wabp_detect(abp, fs)
+
+    assert onsets.size == 0
+    assert onsets.dtype.kind == "i"
 
 
 def test_above_512_hz(detect, abp):
