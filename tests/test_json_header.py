@@ -57,11 +57,9 @@ def test_sample_header_reads_the_same_from_json(path):
             classic = _header._parse_header_fields(text)
     except HeaderSyntaxError:
         pytest.skip("not a valid classic header")
-    lines, comments = parse_header_content(text)
-    # The reader drops the space that conventionally follows '#'
-    lines += [
-        "#" + (line[2:] if line.startswith("# ") else line[1:]) for line in comments
-    ]
+    lines, _ = parse_header_content(text)
+    # The comments as the reader gives them, so both encodings hold the same
+    lines += ["#" + comment for comment in classic.comments]
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         converted = _json_header_text(lines)
