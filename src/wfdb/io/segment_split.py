@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime
 from dataclasses import dataclass
+from typing import Literal
 
 import numpy as np
 
@@ -38,6 +39,20 @@ class TimedSegment:
     frames : ndarray
         Frame of each of the segment's samples, counted from the start of the
         segment.
+    reason : {"start", "gap", "channels", "max_duration"}
+        Why the segment starts: at the start of the data (``"start"``), after
+        a gap (``"gap"``), after a change in the channels that are present
+        (``"channels"``), or because the previous segment reached
+        ``max_duration`` (``"max_duration"``). If a gap and a channel change
+        occur together, ``reason`` is ``"gap"``.
+    gap_frames : int or None
+        For a segment with ``reason == "gap"``, the size of the preceding gap
+        in frames, measured from the sequence numbers if given or from the
+        times otherwise. ``None`` for other reasons.
+    gap_seconds : float or None
+        For a segment with ``reason == "gap"``, the size of the preceding gap
+        in seconds, measured from the sequence numbers if given or from the
+        times otherwise. ``None`` for other reasons.
     """
 
     start: int
@@ -47,6 +62,9 @@ class TimedSegment:
     start_time: datetime.datetime | float
     n_frames: int
     frames: np.ndarray
+    reason: Literal["start", "gap", "channels", "max_duration"] = "start"
+    gap_frames: int | None = None
+    gap_seconds: float | None = None
 
     def fill(self, values):
         """Return the segment's values, with missing samples in its gaps.
@@ -227,15 +245,17 @@ def split_segments(
     if kept.size == 0:
         return []
     if sequence is None:
-        record_frames, gap_breaks = _frames_from_times(
+        record_frames, gap_breaks, gap_frames, gap_seconds = _frames_from_times(
             seconds[kept] - seconds[kept[0]], fs, max_gap
         )
     else:
         record_frames = all_frames[kept] - all_frames[kept[0]]
         steps = np.diff(record_frames)
+        gap_frames = steps - 1
+        gap_seconds = gap_frames / fs
         gap_breaks = steps > 1
         if max_gap is not None:
-            gap_breaks &= (steps - 1) / fs > max_gap + 1e-9
+            gap_breaks &= gap_seconds > max_gap + 1e-9
     breaks = gap_breaks.copy()
     if present is not None:
         breaks |= np.any(present[kept[1:]] != present[kept[:-1]], axis=1)
@@ -252,6 +272,18 @@ def split_segments(
                 last = int(
                     np.searchsorted(frames, frames[first] + max_frames, side="left")
                 )
+            seg_gap_frames = None
+            seg_gap_seconds = None
+            if first > 0:
+                reason = "max_duration"
+            elif run_start == 0:
+                reason = "start"
+            elif gap_breaks[run_start - 1]:
+                reason = "gap"
+                seg_gap_frames = int(gap_frames[run_start - 1])
+                seg_gap_seconds = float(gap_seconds[run_start - 1])
+            else:
+                reason = "channels"
             segments.append(
                 _segment(
                     kept[run_start + first : run_start + last],
@@ -260,6 +292,9 @@ def split_segments(
                     origin,
                     seconds[kept[0]],
                     as_datetime,
+                    reason,
+                    seg_gap_frames,
+                    seg_gap_seconds,
                 )
             )
             first = last
@@ -286,11 +321,14 @@ def _check_increasing(intervals, name):
 def _frames_from_times(elapsed, fs, max_gap):
     """Return the frame of each sample, and where gaps end segments."""
     # Frames from one sample to the next, and where a segment must end.
-    intervals = np.diff(elapsed) * fs
+    diffs = np.diff(elapsed)
+    intervals = diffs * fs
     steps = np.where(intervals > 1.5, np.floor(intervals + 0.5), 1).astype(np.int64)
+    gap_frames = steps - 1
+    gap_seconds = diffs - 1 / fs
     gap_breaks = intervals > 1.5
     if max_gap is not None:
-        gap_breaks &= np.diff(elapsed) - 1 / fs > max_gap + 1e-9
+        gap_breaks &= gap_seconds > max_gap + 1e-9
 
     # Within a run of samples between gaps, frames are counted from the
     # intervals. After a gap, the count starts again from the sample's time,
@@ -306,7 +344,7 @@ def _frames_from_times(elapsed, fs, max_gap):
             first + np.r_[0, np.cumsum(steps[block_start : block_stop - 1])]
         )
         end = int(record_frames[block_stop - 1]) + 1
-    return record_frames, gap_breaks
+    return record_frames, gap_breaks, gap_frames, gap_seconds
 
 
 def _sequence_frames(sequence, sequence_fs, fs, n_samples):
@@ -331,7 +369,17 @@ def _sequence_frames(sequence, sequence_fs, fs, n_samples):
     return frames
 
 
-def _segment(samples, record_frames, fs, origin, first_time, as_datetime):
+def _segment(
+    samples,
+    record_frames,
+    fs,
+    origin,
+    first_time,
+    as_datetime,
+    reason,
+    gap_frames=None,
+    gap_seconds=None,
+):
     samples = np.asarray(samples, dtype=np.int64)
     frame = int(record_frames[0])
     frames = np.asarray(record_frames, dtype=np.int64) - frame
@@ -354,6 +402,9 @@ def _segment(samples, record_frames, fs, origin, first_time, as_datetime):
         start_time=start_time,
         n_frames=int(frames[-1]) + 1,
         frames=frames,
+        reason=reason,
+        gap_frames=gap_frames,
+        gap_seconds=gap_seconds,
     )
 
 

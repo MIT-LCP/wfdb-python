@@ -872,6 +872,12 @@ timestamps only give the record's start time::
         times, fs=125, sequence=sequence_numbers, sequence_fs=1000,
     )
 
+Each ``TimedSegment`` records why it starts in ``reason`` (``"start"``,
+``"gap"``, ``"channels"``, or ``"max_duration"``). For a segment with
+``reason == "gap"``, ``gap_frames`` and ``gap_seconds`` give the size of the
+preceding gap, measured from the sequence numbers if given or from the times
+otherwise, so breaks can be checked against what the source reports.
+
 Where the source says which samples are missing or invalid, check the
 segments against it too.
 

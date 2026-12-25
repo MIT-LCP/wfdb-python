@@ -387,3 +387,105 @@ def test_invalid_sequence_options(options, message):
     """sequence and sequence_fs go together."""
     with pytest.raises(ValueError, match=message):
         wfdb.split_segments(np.arange(4) / 10, fs=10, **options)
+
+
+# --- Segment start reasons and gap sizes --------------------------------
+
+
+def test_segment_reasons_and_gap_metadata():
+    """Each segment records why it starts, with gap size only after a gap."""
+    times = np.r_[np.arange(6), np.arange(9, 15)] / 10
+    present = np.array([[True, False]] * 3 + [[True, True]] * 9)
+    segments = wfdb.split_segments(
+        times, fs=10, max_duration=0.4, channels_present=present
+    )
+
+    assert [s.reason for s in segments] == [
+        "start",
+        "channels",
+        "gap",
+        "max_duration",
+    ]
+    assert [s.gap_frames for s in segments] == [None, None, 3, None]
+    assert segments[0].gap_seconds is None
+    assert segments[1].gap_seconds is None
+    assert segments[2].gap_seconds == pytest.approx(0.3)
+    assert segments[3].gap_seconds is None
+
+
+def test_gap_size_with_datetime_hour_jump():
+    """A one-hour jump in datetimes reports a 3600 s gap."""
+    times = [START + datetime.timedelta(seconds=i / 4) for i in range(4)]
+    times += [START + datetime.timedelta(seconds=3601 + i / 4) for i in range(4)]
+    first, second = wfdb.split_segments(times, fs=4)
+
+    assert first.reason == "start"
+    assert (first.gap_frames, first.gap_seconds) == (None, None)
+    assert second.reason == "gap"
+    assert second.gap_frames == 14400
+    assert second.gap_seconds == pytest.approx(3600.0)
+
+
+def test_gap_size_under_clock_drift():
+    """gap_frames and gap_seconds reflect the measured gap despite prior drift."""
+    times = np.r_[np.arange(10_000) / 10.5, 10_000 / 10.5 + 3 + np.arange(10) / 10]
+    first, second = wfdb.split_segments(times, fs=10, max_gap=1)
+
+    assert second.frame == first.n_frames == 10_000
+    assert second.reason == "gap"
+    assert second.gap_frames == 30
+    assert second.gap_seconds == pytest.approx(1 / 10.5 + 3 - 1 / 10)
+
+
+def test_gap_size_from_sequence_ignores_time_jumps():
+    """With sequence numbers, gap size comes from sequence numbers, not times."""
+    sequence = np.r_[np.arange(10), np.arange(13, 23)] * 4
+    times = np.arange(20) / 10
+    times[10:] += 3600.0
+    first, second = wfdb.split_segments(times, fs=10, sequence=sequence, sequence_fs=40)
+
+    assert first.reason == "start"
+    assert (first.gap_frames, first.gap_seconds) == (None, None)
+    assert second.reason == "gap"
+    assert second.gap_frames == 3
+    assert second.gap_seconds == pytest.approx(0.3)
+
+
+def test_gap_takes_precedence_over_channel_change():
+    """When a gap and channel change coincide, reason is gap with gap size."""
+    times = np.r_[np.arange(5), np.arange(8, 13)] / 10
+    present = np.array([[True, False]] * 5 + [[True, True]] * 5)
+    first, second = wfdb.split_segments(times, fs=10, channels_present=present)
+
+    assert first.reason == "start"
+    assert second.reason == "gap"
+    assert second.gap_frames == 3
+    assert second.gap_seconds == pytest.approx(0.3)
+
+
+def test_dropped_channels_gap_reason():
+    """Dropped all-False samples produce a gap reason when split, none when filled."""
+    present = np.ones((8, 1), dtype=bool)
+    present[3:5] = False
+    times = np.arange(8) / 10
+
+    first, second = wfdb.split_segments(times, fs=10, channels_present=present)
+    assert first.reason == "start"
+    assert second.reason == "gap"
+    assert second.gap_frames == 2
+    assert second.gap_seconds == pytest.approx(0.2)
+
+    (filled,) = wfdb.split_segments(times, fs=10, max_gap=1, channels_present=present)
+    assert filled.reason == "start"
+    assert (filled.gap_frames, filled.gap_seconds) == (None, None)
+
+
+def test_filled_gap_followed_by_max_duration_split():
+    """A max_duration split after a filled gap reports max_duration with no gap."""
+    times = np.r_[np.arange(5), np.arange(8, 15)] / 10
+    first, second = wfdb.split_segments(times, fs=10, max_gap=1, max_duration=1)
+
+    assert first.reason == "start"
+    assert (first.gap_frames, first.gap_seconds) == (None, None)
+    assert second.reason == "max_duration"
+    assert (second.gap_frames, second.gap_seconds) == (None, None)
