@@ -1266,14 +1266,19 @@ def _get_wfdb_plot_items(record, annotation, plot_sym, plot_aux=False):
     # Get annotation attributes
     if annotation:
         # Get channels
-        ann_chans = set(annotation.chan)
-        n_ann_chans = max(ann_chans) + 1
+        chan = annotation.chan
+        if chan is None:
+            # write_annotations also puts annotations without channels on channel 0
+            chan = np.zeros(len(annotation.sample), dtype="int")
+        ann_chans = set(chan)
+        # There are no annotation channels if the annotation is empty
+        n_ann_chans = max(ann_chans, default=-1) + 1
 
         # Indices for each channel
         chan_inds = n_ann_chans * [np.empty(0, dtype="int")]
 
-        for chan in ann_chans:
-            chan_inds[chan] = np.where(annotation.chan == chan)[0]
+        for ch in ann_chans:
+            chan_inds[ch] = np.where(chan == ch)[0]
 
         ann_samp = [annotation.sample[ci] for ci in chan_inds]
 

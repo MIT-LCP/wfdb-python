@@ -440,6 +440,31 @@ def test_plot_wfdb_aux_notes_with_sparse_channels():
     assert fig.axes[2].texts[0].xy == (0.2, 0)
 
 
+def test_plot_wfdb_annotation_without_chan():
+    """Draw annotations without a chan field on channel 0."""
+    record = wfdb.read_record("sample-data/100", layout="uniform", stop=360)
+    annotation = wfdb.Annotation("100", "qrs", np.array([36, 72]), symbol=["N", "V"])
+
+    fig = record.plot(annotation=annotation, plot_sym=True, return_fig=True)
+    plt.close(fig)
+
+    np.testing.assert_allclose(fig.axes[0].lines[1].get_xdata(), [0.1, 0.2])
+    assert [text.get_text() for text in fig.axes[0].texts] == ["N", "V"]
+    assert len(fig.axes[1].lines) == 1
+
+
+def test_plot_wfdb_empty_annotation():
+    """Plot the signals when the read range holds no annotations."""
+    record = wfdb.read_record("sample-data/100", layout="uniform", start=100, stop=300)
+    annotation = wfdb.read_annotations("sample-data/100.atr", start=100, stop=300)
+    assert annotation.n_annotations == 0
+
+    fig = record.plot(annotation=annotation, plot_sym=True, return_fig=True)
+    plt.close(fig)
+
+    assert [len(ax.lines) for ax in fig.axes] == [1, 1]
+
+
 def test_plot_wfdb_aux_notes_without_signal():
     """Show notes on annotation-only plots without empty middle channels."""
     annotation = wfdb.Annotation(
