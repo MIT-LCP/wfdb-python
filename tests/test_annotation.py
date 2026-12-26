@@ -483,15 +483,16 @@ def test_rdann_fs_without_header(tmp_path):
 )
 def test_annotation_time_resolution_with_exponent(tmp_path, resolution, expected):
     """Read the whole number and ignore resolutions that overflow or underflow."""
-    wfdb.wrann(
+    path = tmp_path / "beats.atr"
+    ann = wfdb.Annotation(
         "beats",
         "atr",
         np.array([0, 360, 720]),
         symbol=['"', "N", "N"],
         aux_note=[f"## time resolution: {resolution}", "", ""],
-        write_dir=tmp_path,
     )
-    ann = wfdb.read_annotations(tmp_path / "beats.atr")
+    wfdb.write_annotations(path, ann, write_fs=False)
+    ann = wfdb.read_annotations(path)
     assert ann.fs == expected
     assert ann.sample.tolist() == [360, 720]
 
