@@ -1,3 +1,4 @@
+from wfdb.processing._abp import wabp_detect
 from wfdb.processing._signal_quality import (
     QualityInterval,
     SignalQuality,
