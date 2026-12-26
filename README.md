@@ -178,14 +178,20 @@ for `check_record()` and `check_dataset()`.
 - **Conversions:** See the
   [conversion guide](https://wfdb.readthedocs.io/en/latest/convert.html).
 
-## Upgrading from 5.x
+## Upgrading
+
+In 7.0, `physionet`, `aiohttp` and `matplotlib` are optional: install
+`wfdb[cloud]`, `wfdb[plot]` or `wfdb[all]` if you need them. Header comments
+keep the space after the `#`, `read_wav` returns the samples as stored, and
+the writers follow the WFDB specification more strictly. The
+[migration guide](https://wfdb.readthedocs.io/en/latest/migration.html) lists
+these changes and what to do about each.
 
 In 6.0, `read_record` returns `RecordData` instead of a mutable `Record` or
 `MultiRecord`. `read_signals` has been removed; use `read_record` instead.
 Use `read_segments` when you need uncombined segments, or `rdrecord` when you
-need a mutable legacy object. The legacy API remains available. The
-[6.0 migration guide](https://wfdb.readthedocs.io/en/latest/migration.html)
-maps the old fields and calls to their replacements.
+need a mutable legacy object. The legacy API remains available. The migration
+guide also maps the old fields and calls to their replacements.
 
 ## Documentation and community
 
