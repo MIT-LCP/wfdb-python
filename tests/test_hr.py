@@ -168,6 +168,31 @@ def test_ann2rr_start_after_stop(mixed_annotations):
         processing.ann2rr(mixed_annotations, "atr", start_time=2, stop_time=1)
 
 
+@pytest.mark.parametrize("format", ["t", "T", "S", "sec", "samples", ""])
+def test_ann2rr_unknown_format(mixed_annotations, format):
+    """An unrecognised format is rejected, not silently read as samples.
+
+    WFDB C's ``ann2rr`` also accepts 't', which prints the time at the end of
+    each interval rather than the interval, so it is not a synonym for 's'.
+    """
+    with pytest.raises(ValueError, match="format must be"):
+        processing.ann2rr(mixed_annotations, "atr", format=format)
+
+
+def test_ann2rr_unknown_format_is_reported_without_a_sampling_frequency(tmp_path):
+    """The format is checked before the sampling frequency it would need."""
+    annotation = wfdb.Annotation(
+        record_name="beats",
+        extension="atr",
+        sample=np.array([100, 150, 400]),
+        symbol=["N", "V", "N"],
+    )
+    wfdb.write_annotations(tmp_path / "beats.atr", annotation)
+
+    with pytest.raises(ValueError, match="format must be"):
+        processing.ann2rr(str(tmp_path / "beats"), "atr", format="t")
+
+
 @pytest.mark.parametrize(
     "rr, kwargs",
     [
