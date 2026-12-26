@@ -5038,7 +5038,8 @@ def wfdbtime(record_name, input_times, pn_dir=None):
                 except TypeError:
                     raise Exception("No start date or time provided in the record.")
                 total_seconds = elapsed_time.total_seconds()
-                sample_num = "s" + str(int(elapsed_time.total_seconds() * record.fs))
+                # Round half up, as WFDB's strtim does
+                sample_num = f"s{math.floor(total_seconds * record.fs + 0.5)}"
                 hours, minutes, seconds = _split_elapsed_time(total_seconds)
                 out_time = f"{hours:02}:{minutes:02}:{seconds:06.3f}"
                 out_date = f"[{out_date.strftime('%H:%M:%S.%f %d/%m/%Y')}]"
@@ -5064,10 +5065,10 @@ def wfdbtime(record_name, input_times, pn_dir=None):
         out_time = f"{hours:02}:{minutes:02}:{seconds:06.3f}"
         out_date = _get_date_from_time(start_time, hours, minutes, seconds, out_time)
         if not times.startswith("s") and times != "e":
-            sample_num = int(
-                sum(x * 60**i for i, x in enumerate([seconds, minutes, hours]))
-                * record.fs
+            total_seconds = sum(
+                x * 60**i for i, x in enumerate([seconds, minutes, hours])
             )
+            sample_num = math.floor(total_seconds * record.fs + 0.5)
         sample_num = "s" + str(sample_num)
         print(f"{sample_num:>12}{out_time:>24}{out_date:>32}")
 
