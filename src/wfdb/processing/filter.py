@@ -5,9 +5,11 @@ import pandas as pd
 
 from wfdb.io import annotation, download
 from wfdb.io._coreio import warn_deprecated_pn_dir
+from wfdb.io._deprecation import deprecated_legacy_name
 from wfdb.io.record import rdrecord
 
 
+@deprecated_legacy_name("sigavg", "average_beats")
 @warn_deprecated_pn_dir
 def sigavg(
     record_name,
