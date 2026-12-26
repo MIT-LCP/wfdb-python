@@ -288,8 +288,18 @@ class TestProcessing:
         assert hp.size == 0
         np.testing.assert_array_equal(sp, [5, 11])
 
-    def test_find_peaks_gap_in_flat_top(self):
-        x = np.array([0, 1, 1, np.nan, 1, 1, 0])
+    def test_find_peaks_infinite_plateaus(self):
+        # Use the lower middle index for the even top and the center of the bottom.
+        x = np.array([0, np.inf, np.inf, 0, -np.inf, -np.inf, -np.inf, 0])
+        with np.errstate(invalid="raise"):
+            hp, sp = processing.find_peaks(x)
+        assert hp.size == 0
+        np.testing.assert_array_equal(sp, [1, 5])
+
+    @pytest.mark.parametrize("level", [1, np.inf, -np.inf])
+    @pytest.mark.parametrize("dtype", [float, object])
+    def test_find_peaks_gap_in_flat_section(self, level, dtype):
+        x = np.array([0, level, level, np.nan, level, level, 0], dtype=dtype)
         hp, sp = processing.find_peaks(x)
         assert hp.size == 0
         assert sp.size == 0
