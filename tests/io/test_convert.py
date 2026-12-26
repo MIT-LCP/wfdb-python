@@ -1259,6 +1259,18 @@ class TestCsv2Ann:
 
         assert ann.sample.tolist() == [29, 57, 113]
 
+    def test_missing_duration(self, tmp_path):
+        """Events with an empty duration are kept, and blank rows are ignored."""
+        csv_file = tmp_path / "example.csv"
+        csv_file.write_text(
+            "onset,duration,description\n0.5,,beat\n1.0,2.0,noise\n,,\n"
+        )
+
+        ann = csv2ann(str(csv_file), fs=100, record_only=True)
+
+        assert ann.sample.tolist() == [50, 100, 300]
+        assert ann.aux_note == ["beat", "(noise", "noise)"]
+
     def test_sample_onsets_no_header(self, tmp_path):
         """Sample onsets are used as-is when time_onset is False."""
         csv_file = tmp_path / "example.csv"
