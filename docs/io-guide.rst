@@ -1084,29 +1084,21 @@ sampling frequency and custom label definitions even when it has no events.
 Source Locations
 ----------------
 
-For record and annotation reads, the first argument identifies the source.
-Legacy functions call it ``record_name``; newer readers such as
-``read_record``, ``read_segments``, ``read_annotations``, and ``read_header``
-call it ``path``.
-Pass a local record stem, a supported cloud or ``physionet://`` URI, or a
-local or remote ``.wfdb`` archive path. ``read_record``, ``read_segments``,
-``read_header``, and ``read_multi_segment_headers`` also accept a complete
-``.hea`` filename. ``read_annotations`` takes a full annotation filename
-(such as ``100.atr``), or a record stem or archive with ``annotator="atr"``.
-Legacy ``rdann`` takes the annotation extension separately. ``read_edf``,
+For record and annotation reads, the first argument, ``path``, identifies the
+source of ``read_record``, ``read_segments``, ``read_annotations``, and
+``read_header``. Pass a local record stem, a supported cloud or
+``physionet://`` URI, or a local or remote ``.wfdb`` archive path.
+``read_record``, ``read_segments``, ``read_header``, and
+``read_multi_segment_headers`` also accept a complete ``.hea`` filename.
+``read_annotations`` takes a full annotation filename (such as ``100.atr``),
+or a record stem or archive with ``annotator="atr"``. ``read_edf``,
 ``rdedfann``, and ``read_wav`` instead take a file path or URI *with* its
 extension; they do not read ``.wfdb`` archives.
 
-There is no automatic fallback from a missing local file to PhysioNet. Newer
-readers require a URI for remote data. Legacy readers such as ``rdrecord``
-and ``rdann`` also accept ``pn_dir``; passing both a URI and ``pn_dir``
-raises ``ValueError``. Legacy ``pn_dir`` calls emit a ``FutureWarning`` with
-an explicit replacement when one can be formed. Use ``physionet://`` for
-PhysioNet or a complete HTTP URL for a custom server; see
-:ref:`reading-from-physionet` and :ref:`reading-from-custom-http-server`.
-Legacy calls using ``wfdb.io.download.set_db_index_url`` still work, but
-versionless ``pn_dir`` values look up the latest version on PhysioNet, even
-for a custom server.
+There is no automatic fallback from a missing local file to PhysioNet.
+Remote data needs a URI: ``physionet://`` for PhysioNet, or a complete HTTP
+URL for a custom server; see :ref:`reading-from-physionet` and
+:ref:`reading-from-custom-http-server`.
 
 To search local directories before reading, call ``find_record`` explicitly:
 
@@ -1130,16 +1122,25 @@ path entry contains whitespace but is not an existing directory, the helper
 raises an error that suggests using the OS path separator. Pass an explicit
 URI to a reader for remote records.
 
-Legacy ``wrsamp`` and ``wrann`` put files in ``write_dir`` using the record
-name supplied to the writer. ``write_record(path, record)`` takes a complete
-record stem or local archive path and writes a single-segment ``Record`` or
-``RecordData`` as it currently exists in memory. ``write_signals`` writes a
-new single-segment record from arrays. ``write_annotations(path, annotation)``
-takes a complete annotation filename and writes the supplied ``Annotation``
-without changing it. ``Record.write`` and ``Annotation.write`` provide method
-forms of these functions. A ``RecordData`` can also call ``write(path)`` with
-a complete destination stem, cloud URI, or local archive path.
+The writers also take a complete path. ``write_record(path, record)`` takes
+a record stem, cloud URI, or local archive path and writes a single-segment
+``RecordData`` or ``Record`` as it currently exists in memory.
+``write_signals`` writes a new single-segment record from arrays, and
+``write_segments`` a multi-segment record. ``write_annotations(path,
+annotation)`` takes a complete annotation filename and writes the supplied
+``Annotation`` without changing it. ``RecordData.write``, ``Record.write``
+and ``Annotation.write`` provide method forms of these functions.
 ``physionet://`` writes and cloud archives are unsupported.
+
+The legacy functions name their sources differently. ``rdrecord`` and
+``rdann`` take a ``record_name``, ``rdann`` takes the annotation extension
+separately, and ``wrsamp`` and ``wrann`` put files in ``write_dir`` using
+the record name supplied to the writer. Legacy readers also accept
+``pn_dir``, which emits a ``FutureWarning`` with an explicit replacement when
+one can be formed; passing both a URI and ``pn_dir`` raises ``ValueError``.
+Legacy calls using ``wfdb.io.download.set_db_index_url`` still work, but
+versionless ``pn_dir`` values look up the latest version on PhysioNet, even
+for a custom server.
 
 See :ref:`wfdb-archives`, :ref:`cloud-storage-access`, and
 :ref:`reading-from-physionet` for details and examples.
@@ -1232,8 +1233,8 @@ Cloud Storage Access
 --------------------
 
 WFDB-Python supports reading and writing records and annotations in cloud
-storage via the ``fsspec`` library. Pass a cloud URI as ``record_name`` when
-reading, or as ``write_dir`` when writing.
+storage via the ``fsspec`` library. Pass a cloud URI as the path when
+reading or writing.
 
 **Supported protocols:** ``s3://`` (Amazon S3), ``gs://`` (Google Cloud
 Storage), ``az://`` (Azure Blob Storage), ``azureml://`` (Azure ML), and
@@ -1256,36 +1257,37 @@ Storage), ``az://`` (Azure Blob Storage), ``azureml://`` (Azure ML), and
     import wfdb
 
     # Read a record from Amazon S3
-    record = wfdb.rdrecord("s3://my-bucket/wfdb-data/100")
+    record = wfdb.read_record("s3://my-bucket/wfdb-data/100", layout="uniform")
 
     # Read from Google Cloud Storage
-    record = wfdb.rdrecord("gs://my-bucket/wfdb-data/100")
+    record = wfdb.read_record("gs://my-bucket/wfdb-data/100", layout="uniform")
 
     # Read annotations from S3
-    ann = wfdb.rdann("s3://my-bucket/wfdb-data/100", "atr")
+    ann = wfdb.read_annotations("s3://my-bucket/wfdb-data/100", annotator="atr")
 
     # Write a record and its annotations to S3
-    record.wrsamp(write_dir="s3://my-bucket/wfdb-data")
-    ann.wrann(write_dir="s3://my-bucket/wfdb-data")
+    wfdb.write_record("s3://my-bucket/copies/100", record,
+                      annotations={"atr": ann})
 
 **Authentication:** Configure credentials through the standard
 provider-specific mechanism (e.g., ``~/.aws/credentials`` for S3,
 ``GOOGLE_APPLICATION_CREDENTIALS`` for GCS). The ``fsspec`` library
 handles credential discovery automatically.
 
-Cloud writing also works with ``wfdb.wrsamp``, ``MultiRecord.wrsamp``, and
-``wfdb.wrann``. WFDB-Python first writes the files to a temporary local
-directory, then uploads them. A write needs enough local space for the
-complete record. The main header is uploaded last, but replacing a record
-with multiple files is not atomic: readers may see a mix of old and new
-files while an upload is in progress. ``physionet://`` destinations and
-``.wfdb`` archives in cloud storage are not supported.
+Cloud writing also works with ``write_signals``, ``write_segments`` and
+``write_annotations``, and with the legacy writers. WFDB-Python first writes
+the files to a temporary local directory, then uploads them. A write needs
+enough local space for the complete record. The main header is uploaded
+last, but replacing a record with multiple files is not atomic: readers may
+see a mix of old and new files while an upload is in progress.
+``physionet://`` destinations and ``.wfdb`` archives in cloud storage are not
+supported.
 
 .. note::
 
-    Pass cloud URIs as the first path argument when reading. Legacy readers
-    still accept the deprecated ``pn_dir`` argument; newer readers require
-    the complete URI. See below for migration.
+    Pass cloud URIs as the first path argument. Legacy readers still accept
+    the deprecated ``pn_dir`` argument for PhysioNet; the newer readers
+    require the complete URI. See below for migration.
 
 
 .. _reading-from-physionet:
@@ -1312,8 +1314,8 @@ Files are read with HTTP range requests: open databases from the AWS open
 data mirror, and restricted ones from PhysioNet. For signal files, only the
 parts that hold the samples that are needed are read, so reading a few
 seconds of a long recording does not download the whole file. Header and
-annotation files are read in full (``rdann`` reads the whole annotation
-file, even with ``sampto``). Files that the ``physionet`` package has
+annotation files are read in full (``read_annotations`` reads the whole
+annotation file, even with ``stop``). Files that the ``physionet`` package has
 already downloaded into its cache are read from there.
 
 Restricted databases can be read once you have access to them on PhysioNet
@@ -1378,7 +1380,7 @@ Reading From Memory
 Records and annotations can also be read from the in-memory filesystem of
 ``fsspec``, for example when the files come from an upload form instead of
 from disk. Store all files of the record in the same directory, and pass a
-``memory://`` URI as the ``record_name`` argument:
+``memory://`` URI as the path:
 
 .. code-block:: python
 
@@ -1390,8 +1392,8 @@ from disk. Store all files of the record in the same directory, and pass a
     fs.pipe("/upload/100.dat", dat_bytes)
     fs.pipe("/upload/100.atr", atr_bytes)
 
-    record = wfdb.rdrecord("memory://upload/100")
-    ann = wfdb.rdann("memory://upload/100", "atr")
+    record = wfdb.read_record("memory://upload/100", layout="uniform")
+    ann = wfdb.read_annotations("memory://upload/100", annotator="atr")
 
 The files stay in memory until they are removed, for example with
 ``fs.rm("/upload", recursive=True)``.
