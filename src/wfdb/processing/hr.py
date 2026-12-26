@@ -42,6 +42,20 @@ def compute_hr(sig_len, qrs_inds, fs):
         If `qrs_inds` is not strictly increasing.
 
     """
+    if (
+        isinstance(sig_len, bool)
+        or not isinstance(sig_len, (int, np.integer))
+        or sig_len < 0
+    ):
+        raise ValueError(f"sig_len must be a non-negative integer, got {sig_len!r}")
+    if (
+        isinstance(fs, bool)
+        or not isinstance(fs, (int, float, np.number))
+        or not np.isfinite(fs)
+        or fs <= 0
+    ):
+        raise ValueError(f"fs must be a positive finite sampling frequency, got {fs!r}")
+
     # Compare neighbours directly, since np.diff wraps for unsigned integers.
     q = np.asarray(qrs_inds)
     not_increasing = np.flatnonzero(q[1:] <= q[:-1])
