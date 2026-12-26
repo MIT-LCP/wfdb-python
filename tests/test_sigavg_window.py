@@ -9,25 +9,20 @@ from wfdb import processing
 
 
 def write_record(tmp_path, name, fs, n_samples, sample):
-    wfdb.wrsamp(
-        name,
+    wfdb.write_signals(
+        tmp_path / name,
+        np.arange(n_samples, dtype=np.int64).reshape(-1, 1),
         fs=fs,
+        kind="digital",
+        formats="16",
+        channel_names=["ECG"],
         units=["mV"],
-        sig_name=["ECG"],
-        d_signal=np.arange(n_samples, dtype=np.int64).reshape(-1, 1),
-        fmt=["16"],
         adc_gain=[1],
         baseline=[0],
-        write_dir=str(tmp_path),
+        missing="none",
     )
-    wfdb.wrann(
-        name,
-        "atr",
-        sample=np.array([sample]),
-        symbol=["N"],
-        fs=fs,
-        write_dir=str(tmp_path),
-    )
+    annotation = wfdb.Annotation(name, "atr", np.array([sample]), symbol=["N"], fs=fs)
+    wfdb.write_annotations(tmp_path / f"{name}.atr", annotation)
     return str(tmp_path / name)
 
 
