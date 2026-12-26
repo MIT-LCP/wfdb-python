@@ -14,8 +14,8 @@ def find_peaks(sig):
     - Soft peak: a peak that is either /-*\ or \-*/.
       In this case we define the middle as the peak.
 
-    Missing samples (NaN) separate the signal into sections. A peak cannot
-    span a gap.
+    Equal neighboring samples, including infinities of the same sign, form
+    a flat section. A peak cannot span a missing sample (NaN).
 
     Parameters
     ----------
@@ -33,27 +33,24 @@ def find_peaks(sig):
     if len(sig) == 0:
         return np.empty([0]), np.empty([0])
 
-    tmp = sig[1:]
-    tmp = np.append(tmp, [sig[-1]])
-    if np.asarray(sig).dtype.kind in "iu":
-        # Comparing integer samples avoids overflow before slopes are classified.
-        tmp = (sig > tmp).astype(np.int8) - (sig < tmp).astype(np.int8)
-    else:
-        tmp = sig - tmp
-    tmp[np.where(tmp > 0)] = 1
-    tmp[np.where(tmp == 0)] = 0
-    tmp[np.where(tmp < 0)] = -1
-    tmp2 = tmp[1:]
-    tmp2 = np.append(tmp2, [0])
-    tmp = tmp - tmp2
+    # Compare neighbors to avoid integer overflow and inf - inf on flat sections.
+    sig = np.asarray(sig)
+    left, right = sig[:-1], sig[1:]
+    slopes = np.subtract(right > left, right < left, dtype=np.int8)
+    # NaNs compare unequal to themselves, even in object arrays. Mark both
+    # slopes next to each NaN so a gap cannot look like a flat section.
+    missing = np.not_equal(sig, sig)
+    if missing.any():
+        slopes = np.where(missing[:-1] | missing[1:], np.nan, slopes)
 
-    hard_peaks = np.where(np.logical_or(tmp == -2, tmp == +2))[0] + 1
+    slope_changes = np.diff(slopes)
+    hard_peaks = np.flatnonzero(np.abs(slope_changes) == 2) + 1
 
     # A flat top or bottom is entered and left by two changes of slope with the
     # same sign, with no other change between them. The peak is the midpoint.
     # Keep NaNs between changes so we never pair slopes across a gap.
-    changes = np.flatnonzero(tmp != 0)
-    values = tmp[changes]
+    changes = np.flatnonzero(slope_changes != 0)
+    values = slope_changes[changes]
     flat = np.flatnonzero((np.abs(values[:-1]) == 1) & (values[:-1] == values[1:]))
     soft_peaks = (changes[flat] + changes[flat + 1]) // 2 + 1
 
