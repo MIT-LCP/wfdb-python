@@ -140,6 +140,27 @@ def test_wrheader_with_an_unknown_checksum_before_a_name(tmp_path, encoding, che
     assert read.checksum == [7, None]
 
 
+@pytest.mark.parametrize("encoding", ["classic", "json"])
+@pytest.mark.parametrize("layout", ["uniform", "expanded"])
+def test_wrheader_computes_an_unknown_checksum_from_the_samples(
+    tmp_path, encoding, layout
+):
+    """With the samples at hand, an unknown checksum is computed, not 0."""
+    header = _minimal(number_of_frames=4)
+    header["files"][0]["signals"] = [{"name": "I", "checksum": 16}, {"name": "II"}]
+    np.array([[1, 2], [3, 4], [5, 6], [7, 8]], dtype="<i2").tofile(tmp_path / "rec.dat")
+    path = _write(tmp_path, "rec", header)
+    read = wfdb.read_record(path, kind="digital", layout=layout).to_legacy_record()
+    out = tmp_path / "out"
+    out.mkdir()
+    read.wrheader(
+        write_dir=str(out), header_encoding=encoding, expanded=layout == "expanded"
+    )
+    written = wfdb.read_header(out / "rec")
+    assert [signal.checksum for signal in written.signals] == [16, 2 + 4 + 6 + 8]
+    assert read.checksum == [16, None]
+
+
 def test_later_minor_version_ignores_unknown_keys(tmp_path):
     header = _minimal(wfdb_version="2.1", x_site="A")
     header["files"][0]["x_file"] = 1
