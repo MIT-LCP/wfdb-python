@@ -7,6 +7,540 @@ This page lists recent changes in the `wfdb` package (since version 4.0.0) that 
 
 .. towncrier release notes start
 
+Version 7.0.0 (Dec 2026)
+------------------------
+
+This major release follows version 2.0.0 of the WFDB specification. Header
+files can now be read and written in its JSON encoding, with
+``header_encoding="json"``, alongside classic headers, which remain the
+default, and in ``.wfdb`` record archives. New functions find the P, QRS and
+T wave boundaries of each beat (``delineate``), average beats
+(``average_beats``, which replaces the now deprecated ``sigavg``), summarize
+signal quality (``signal_quality``), write multi-segment records one segment
+at a time (``SegmentedRecordWriter``), and split timestamped samples into
+segments (``split_segments``, which is provisional). Many fixes bring the
+processing functions and converters closer to WFDB C.
+
+Some changes can break existing code:
+
+- ``physionet``, ``aiohttp`` and ``matplotlib`` are no longer installed with
+  ``wfdb``. Install ``wfdb[cloud]``, ``wfdb[plot]`` or ``wfdb[all]`` for them.
+- Header comments keep the space after the ``#``, so ``# Age: 63`` now gives
+  ``" Age: 63"``.
+- ``read_wav`` returns the samples as stored, so 16-bit samples are 32 times
+  larger than before.
+- ``rdrecord`` and ``rdsamp`` raise ``ValueError`` when the same channel is
+  selected more than once.
+- The writers reject record names, units, gains and comments that the
+  specification does not allow, and write checksums as signed 16-bit numbers.
+
+**Report an ADC resolution that is not given as unknown**
+  ``read_header`` and the metadata of ``read_record`` and ``read_segments``
+  now report ``adc_res`` as ``None`` when a header omits the ADC resolution
+  or gives it as 0, as the WFDB specification now requires. They previously
+  reported the format's default, such as 12 bits. The ADC resolution
+  describes the converter that digitized the signal, which the format does
+  not determine. ``rdheader`` and ``rdrecord`` are unchanged.
+
+**Apply custom type definitions outside a definitions table**
+  ``read_annotations`` and ``rdann`` now apply a custom type definition at the
+  start of an annotation file even when it is not inside a
+  ``## annotation type definitions`` table, as WFDB C does and the WFDB
+  specification requires. For example, the type 42 annotations of
+  ``sample-data/12726.wabp`` now have the symbol ``CAL``. ``custom_labels`` is
+  now always a DataFrame, including when only ``label_store`` is returned.
+
+**Read exponents in annotation time resolutions**
+  ``read_annotations`` and ``rdann`` now read the full time resolution when
+  it is written in scientific notation. For example, ``3.6e2`` was read as
+  3.6 Hz instead of 360 Hz. Small positive frequencies now survive a round
+  trip without being rounded to zero. Writers reject non-finite frequencies.
+
+**Report a truncated annotation file with the file and the byte offset**
+  ``read_annotations`` on a damaged annotation file now raises a ``ValueError``
+  naming the file and the byte where reading stopped, instead of an
+  ``IndexError`` when the file is cut inside an annotation or a
+  ``cannot reshape array`` error when the byte count is odd. The offset is
+  where the incomplete annotation starts. Truncated SKIP words, AUX notes,
+  custom type definitions and annotation fields are all covered.
+
+**Average the beats of a record**
+  New ``wfdb.processing.average_beats`` averages each channel of a
+  ``RecordData`` over windows around the beats, or around the annotations with
+  the given labels. Unlike ``sigavg``, it works on records and annotations that
+  are already in memory, returns an ``AverageBeat`` for each channel, and
+  leaves out missing samples and those outside the record.
+
+**Run benchmark_mitdb on a single CPU**
+  ``processing.benchmark_mitdb`` now runs on a machine with one CPU. It used to
+  raise "Number of processes must be at least 1".
+
+**Match bxb for flutter waves and non-integer sampling frequencies**
+  ``bxb`` and ``bxb_record`` now pair ventricular flutter waves (``!``, FLWAV)
+  like beats, as the WFDB bxb program does: a flutter wave matched with a beat
+  is counted in row O or column o, and it takes part in RR intervals. They
+  also convert seconds to samples as bxb does, rounding to whole samples, so
+  the RMS RR interval error and total shutdown time agree with bxb when the
+  sampling frequency is not an integer.
+
+**Keep the space after ``#`` in header comments**
+  A comment is now all the text after the ``#``, as the WFDB specification
+  says. Readers used to drop one leading space, so a header line
+  ``# Age: 63`` gave the comment ``"Age: 63"`` and now gives ``" Age: 63"``.
+  Call ``strip()`` on a comment if you don't want the space.
+
+**Prevent index overflow in compute_hr**
+  ``compute_hr`` now places heart rates at the correct samples when a QRS
+  index is the largest value of its NumPy integer type.
+
+**Convert records without ADC fields to EDF and WAV**
+  ``wfdb_to_edf`` and ``wfdb_to_wav`` raised a ``TypeError`` for records whose
+  header omits the ADC resolution or ADC zero, and ``wfdb_to_edf`` also did so
+  for signals without a description. They now take an unknown resolution from
+  the signal format, up to 16 bits. ``wfdb_to_edf`` also limits a resolution
+  given in the header to 16 bits. ``wfdb_to_wav`` no longer writes silence
+  when the ADC resolution is 0 or above 16 bits, and raises a ``ValueError``
+  for samples that do not fit in 16 bits instead of wrapping them. The header
+  written with ``write_header=True`` now has the checksum of the samples in the
+  .wav file.
+
+**Remove extra beats and fill missed beats with correct_beats**
+  ``processing.correct_beats`` takes an ECG signal and the beats detected in
+  it, and removes extra detections, such as T waves or noise detected as
+  beats. Premature beats are kept. With ``fill_missed=True``, it also adds
+  beats where one was missed, if the signal shows a beat there. On the
+  MIT-BIH Arrhythmia Database, it reduced the false detections of
+  ``gqrs_detect`` from 471 to 280.
+
+**Remove extra detections next to the first and last beat**
+  ``processing.correct_beats`` removed an extra detection in the middle of a
+  record but kept one next to the first or last beat, because the local
+  median RR interval was padded by repeating the first and last intervals.
+  The window now reflects at the ends of the record, so the median comes from
+  the intervals around the beat rather than from the short interval itself.
+
+**Correct peaks in signals with missing samples**
+  With ``peak_dir="compare"``, which is the default, one missing sample (NaN)
+  close to a peak could make ``correct_peaks`` move every peak of the signal in
+  the wrong direction. With any ``peak_dir``, it could move peaks close to a
+  missing sample onto that sample. ``correct_peaks`` and ``shift_peaks`` now
+  skip missing samples, and keep a peak where it is if there are only missing
+  samples within ``search_radius``.
+
+**Convert digital records with absent channels to physical values**
+  ``Record.dac`` raised ``KeyError: None`` for a multi-segment record read with
+  ``physical=False`` when a channel was in none of the segments of the window.
+  That channel is now ``NaN``.
+
+**Find P, QRS and T wave boundaries with delineate**
+  ``processing.delineate`` takes a single-lead ECG and its QRS locations, and
+  returns an annotation with the onset, peak and end of the P wave, QRS
+  complex and T wave of each beat, in the conventions of ``ecgpuwave``. It
+  uses the wavelet-based method of Martinez et al. (2004). On the QT
+  Database, its errors against the manual annotations are similar to those of
+  ``ecgpuwave`` for the QRS onset and T wave end. ``ecgpuwave`` is better at
+  the QRS end, mostly because ``delineate`` often cuts paced QRS complexes
+  short.
+
+**Write the exact block duration in wfdb_to_edf**
+  ``wfdb_to_edf`` no longer rounds the duration of a data block down to whole
+  seconds. Records with many channels or a high sampling frequency need blocks
+  shorter than one second, so their duration was written as 0 and the file was
+  read with the wrong sampling frequency. Frequencies that do not give a whole
+  number of frames in ten seconds, such as 0.25 Hz, were also wrong.
+
+**Pad each signal in the last EDF data block**
+  ``wfdb_to_edf`` now pads each signal's part of the last data block, when
+  the record does not fill it, as ``mit2edf`` does. It padded the end of the
+  file instead, so every signal after the first was read from the wrong place
+  in the last block. The data blocks now match those of ``mit2edf``.
+
+**Write missing samples as -32768 in wfdb_to_edf**
+  ``wfdb_to_edf`` now writes missing samples as -32768 for every signal
+  format, as ``mit2edf`` does. In formats such as 80 and 212, they were
+  written as the lowest digital value and could not be told apart from
+  ordinary samples. Records in formats 24 and 32 with missing samples
+  raised a ``ValueError``.
+
+**Write the physical range within its EDF header fields**
+  ``wfdb_to_edf`` cut the physical minimum and maximum off after 8 characters,
+  which could remove the exponent of a very large or very small value.
+  ``read_edf`` then raised an error or read the signal with the wrong scale,
+  for example for signals in volts with a gain of 1e9. The values are now
+  rounded to fit.
+
+**Write the start date and time in wfdb_to_edf**
+  ``wfdb_to_edf`` now writes the record's start date and time to the EDF
+  header. It always wrote ``01.01.85`` and ``00.00.00`` and ``Startdate not
+  recorded``. A start time without a date is now kept as well, and the EDF+
+  warning about a missing start date is only printed when the date is missing.
+  A year outside 1985 to 2084 is written as ``yy`` in the date field, as EDF+
+  requires, and ``read_edf`` then takes the year from the ``Startdate``.
+  ``read_edf`` now reads a two-digit year with the EDF rule (``85`` to ``99``
+  as 1985 to 1999 and ``00`` to ``84`` as 2000 to 2084) instead of a cut-off
+  at 1970.
+
+**Detect flat peaks at infinity in find_peaks**
+  ``find_peaks`` now detects flat tops at positive infinity and flat bottoms
+  at negative infinity without an invalid subtraction. Missing samples
+  (NaN) still separate peaks.
+
+**Avoid false peaks across gaps in find_peaks**
+  ``find_peaks`` could combine slopes on opposite sides of missing samples
+  (NaN) into a single flat peak. It now treats each gap as a break in the
+  signal.
+
+**Speed up find_peaks**
+  ``find_peaks`` now pairs the two sides of each flat peak with NumPy
+  instead of a Python loop, and is about 20 times faster. The peaks
+  found are unchanged.
+
+**Choose a frame rate for signals with different sampling frequencies**
+  New ``frame_rate`` returns the highest frame rate that every given sampling
+  frequency is a whole multiple of, including frequencies that are not whole
+  numbers. It warns when the frame rate is so low that one of the frequencies
+  was probably rounded, or raises with ``strict=True``.
+
+**Document where the gqrs_detect defaults come from**
+  The ``gqrs_detect`` docstring now says that its default parameters are those
+  of WFDB's ``gqrs.conf``, and gives the four values that reproduce ``gqrs``
+  run without a configuration file.
+
+**Avoid false beats around missing samples in gqrs_detect**
+  With a physical signal, ``gqrs_detect`` treated missing samples (NaN) as the
+  lowest possible value, so the edges of a gap could be reported as beats. It now
+  holds the last valid sample in a gap, like WFDB's ``gqrs``. Masked samples of
+  a digital signal, as ``read_record(..., kind="digital")`` gives, are held in
+  the same way.
+
+**Read and write headers faster**
+  ``read_header``, ``read_record`` and ``write_signals`` no longer look up each
+  header field in a pandas DataFrame. Reading a 12-signal header takes about an
+  eighth of the time, and the gain grows with the number of signals. The
+  results are unchanged.
+
+**Read exponents in header numbers**
+  Header readers now accept both ``e`` and ``E`` in sampling frequencies,
+  counter frequencies, base counter values and ADC gains. For example, a
+  sampling frequency of ``3.6e2`` is now read as 360 Hz. A
+  sampling frequency that is not greater than zero is now an error, and a
+  counter frequency that is not greater than zero is treated as not given,
+  as in WFDB C.
+
+**Validate units, lengths and sampling frequencies in heart rate functions**
+  ``calc_rr`` and ``calc_mean_hr`` now raise ``ValueError`` for an unrecognized
+  ``qrs_units`` or ``rr_units``, and for a missing, non-positive, or non-finite
+  ``fs`` when a unit conversion needs it, instead of silently returning
+  incorrect results. The checks run before the early returns for empty input.
+  ``compute_hr`` now raises ``ValueError`` for an ``n_samples`` that is not a
+  non-negative integer, and for an ``fs`` that is not a positive finite number.
+
+**Read and write JSON header files**
+  Header files in the JSON encoding of the WFDB specification are read wherever
+  classic header files are, including segments of multi-segment records and
+  headers inside ``.wfdb`` archives. The writers have a ``header_encoding``
+  argument to write them; classic headers remain the default.
+
+**Use only QRS annotations as reference beats in benchmark_mitdb**
+  ``benchmark_mitdb`` now selects reference beats by annotation type. Previously
+  it discarded the first annotation and counted all others, including rhythm
+  changes and noise markers, as beats.
+
+**Preserve small variations when normalizing floating-point signals**
+  ``processing.normalize_bound`` no longer loses differences between nearby
+  floating-point samples with a common offset. The signal extrema now map to
+  the requested bounds even when their midpoint cannot be represented.
+
+**Fix normalization of wide floating-point ranges**
+  ``processing.normalize_bound`` now scales finite signals whose range
+  exceeds the largest value of their floating-point dtype. Previously,
+  these signals returned ``nan`` for every sample.
+
+**Optional dependencies for cloud access and plotting**
+  ``physionet``, ``aiohttp``, and ``matplotlib`` are no longer installed with
+  ``wfdb``, which now only installs what is needed to read and write local records and
+  annotations. Install the ``cloud`` extra (``pip install "wfdb[cloud]"``) to read
+  ``physionet://`` URIs and HTTP URLs and to download from PhysioNet, the ``plot``
+  extra to plot, or the ``all`` extra to install the same packages as before. A
+  function that needs a package that is not installed raises an ``ImportError`` that
+  names the extra to install.
+
+**Plot annotations without channels**
+  ``RecordData.plot`` and ``plot_wfdb`` no longer fail on an annotation whose
+  ``chan`` is ``None`` or on an empty annotation plotted with a record.
+
+**Make Record and MultiRecord write helpers private**
+  Internal read and write steps now have leading-underscore names. Their former
+  names still work but issue a ``DeprecationWarning`` when called by user code.
+  Methods for preparing records, writing headers, calculating calibration and
+  checksums, and smoothing expanded signals remain public.
+
+**Reject repeated channels in rdrecord**
+  ``rdrecord`` and ``rdsamp`` now raise a ``ValueError`` when ``channels`` or
+  ``channel_names`` selects the same channel more than once, as ``read_record``
+  does. Single-segment records failed with an unclear ``TypeError`` instead.
+  Multi-segment records used to return the repeated channels and now raise the
+  error too; index the columns of the returned signals to repeat a channel.
+
+**Read .wav samples as stored**
+  ``read_wav`` now returns the samples of a .wav file unchanged, as ``wav2mit``
+  does. It divided 16-bit samples by 32, and read 8-bit samples two at a time.
+  For 16-bit files, including those written by ``wfdb_to_wav``, ``d_signal`` is
+  now 32 times larger than before.
+
+**Return one sampling frequency from read_wav**
+  ``read_wav`` now sets ``fs`` of the returned record to a number. It was a list
+  with one entry per channel, so ``to_dataframe`` and ``plot_wfdb``
+  failed for the record.
+
+**Keep annotations on exact sample boundaries when resampling**
+  ``resample_ann`` now scales the sample indices before dividing by the input
+  rate so that, for example, sample 700 at 700 Hz maps to 360 at 360 Hz.
+  When downsampling truncates the last interval, ``resample_singlechan`` and
+  ``resample_multichan`` keep its annotations on the final output sample.
+  They raise ``ValueError`` for annotations outside the input signal.
+  ``resample_sig`` raises ``ValueError`` if resampling would yield no samples.
+
+**Round standalone annotation indices to the nearest sample**
+  ``resample_ann`` now rounds to the nearest sample at the target frequency,
+  with ties going to the later sample. Annotations previously rounded down
+  can move one sample later. Pass ``output_length=len(y)`` to cap these
+  indices at the last sample of a resampled signal ``y``.
+
+**Preserve annotation labels when resampling signals**
+  ``resample_singlechan`` and ``resample_multichan`` now keep label codes,
+  descriptions, custom label definitions and label summaries. Previously,
+  annotations read with only codes or descriptions lost all their labels.
+
+**Keep missing samples on the resampled signal's grid**
+  ``resample_sig``, ``resample_singlechan`` and ``resample_multichan`` no longer
+  lose gaps between output samples or at the end of a recording when
+  downsampling. A missing sample halfway between two outputs goes to the
+  later one, as for annotations. Rounding errors in output times no longer
+  mark a valid input sample next to a gap as missing.
+
+**Place annotations on the nearest output sample when resampling**
+  ``resample_singlechan`` and ``resample_multichan`` now put each annotation on
+  the nearest output sample, rounding half up, so an annotation and its event in
+  the resampled signal no longer end up one sample apart. Positions now follow
+  the signal's actual output spacing rather than the rate ratio, so annotations
+  can move by one sample in either direction. On record 100 at 360 to 250 Hz,
+  compared with the previous release, 304 annotations move one sample later,
+  208 move one sample earlier, and 1,762 do not move.
+
+**Include R-R intervals equal to the filter limits**
+  ``calc_rr`` and ``calc_mean_hr`` now keep intervals equal to ``min_rr`` or
+  ``max_rr``. Previously, if all intervals equaled a limit, ``calc_rr`` returned
+  an empty array and ``calc_mean_hr`` returned zero.
+
+**Write multi-segment records from new data**
+  New ``SegmentedRecordWriter`` writes a multi-segment record from segments
+  added one at a time, with their start times. It fills the gaps between
+  segments with ``~`` segments, writes each segment as it is added, and writes
+  the layout and master headers when it is closed. Each signal of the layout
+  segment gets the largest gain it has in any segment.
+
+  **Write every field before the names in layout headers**
+  ``write_segments`` wrote the signal names of a layout header directly after
+  the units. WFDB C reads a name only after the ADC resolution, ADC zero,
+  initial value, checksum and block size, which are now written as 0.
+
+**Fix annotation selection in sigavg**
+  ``processing.sigavg`` now selects beats by WFDB code by default. Explicit
+  ``ann_type`` symbols can also select non-beat markers such as T-wave peaks,
+  even when annotations share a sample. Time limits round to the nearest
+  sample and an explicit ``stop_time`` is exclusive. The default includes the
+  last annotation. With ``pn_dir``, the signal and annotations now come from
+  the same source.
+
+**Deprecate sigavg**
+  ``processing.sigavg`` now emits a ``DeprecationWarning`` that points to
+  ``average_beats``. It keeps working. The migration guide lists the
+  differences.
+
+**Average waveforms faster in sigavg**
+  ``sigavg`` now adds up all beats at once for each position in the window,
+  instead of one sample at a time. Averaging 36,000 beats of a two-signal
+  record takes about 0.06 seconds instead of 0.8. The results are unchanged.
+
+**Fix the window of offsets that sigavg averages over**
+  ``sigavg`` built its window by stepping through floating-point times, so
+  whether the offset at the end of the window fell inside it depended on
+  rounding error. At 360 Hz the default window had 37 offsets instead of 36,
+  and at 128 Hz a window of -0.04 to 0.04 seconds had 11 instead of 10. Each
+  end of the window is now rounded to the nearest sample before the offsets
+  are counted. A window that rounds to no samples at the record's sampling
+  frequency is now reported, instead of being averaged over no offsets.
+
+**Report a signal file that ends before the frames its header declares**
+  Reading a signal file that is shorter than its header now raises a
+  ``ValueError`` naming the file, its size in bytes, and the size the header
+  needs for the number of frames it declares, instead of a ``cannot reshape
+  array`` or ``could not broadcast`` error from NumPy.
+
+**Summarize per-channel signal quality**
+  New ``wfdb.processing.signal_quality`` summarizes missing, flat, clipped, and
+  out-of-range sample fractions, valid-sample statistics, and optional problem
+  intervals for ``RecordData`` and ``SegmentedRecordData`` inputs, returning
+  ``SignalQuality`` and ``QualityInterval`` results.
+
+**Keep the minimum of a signal that is close to zero**
+  When writing physical values whose minimum was nonzero and within one digital
+  step of 0, such as -0.0002 to 1.0 in format 212, the computed gain could turn
+  the minimum into a missing sample, or raise ``IndexError`` because a sample
+  was outside the range of the format.
+
+**Return one value per sample from smooth**
+  ``smooth`` in ``wfdb.processing.basic`` returned ``max(len(signal),
+  window_size)`` values, so a window longer than the signal gave a result longer
+  than the input. It now returns ``len(signal)`` values. The result is unchanged
+  for a window of at most the signal length. ``correct_peaks`` no longer raises a
+  ``ValueError`` when ``smooth_window_size`` exceeds the signal length.
+
+**Split timestamped samples into segments**
+  New ``split_segments`` finds where the segments of a multi-segment record
+  start and end. It starts a new segment at a gap in the samples, at
+  caller-supplied ``breaks``, at ``max_duration``, or when the channels that
+  are present change, and can keep gaps up to ``max_gap`` in a segment as
+  missing samples. Gaps are found from each sample's sequence number if given,
+  which is more reliable, or otherwise from its timestamp. Each
+  ``TimedSegment`` reports why it starts in ``reason`` (including ``"break"``
+  for caller-supplied breaks) and, after a gap, the gap size in ``gap_frames``
+  and ``gap_seconds``. ``split_segments`` and ``TimedSegment`` are
+  provisional, and may change in a minor release.
+
+**Read .tff files with several unused channels**
+  ``rdtff`` stopped at the first unused channel in the header, so it missed
+  the names of the channels after it and counted any other unused channels as
+  signals. The samples were then assigned to the wrong channels.
+
+**Keep comment annotations at time 0**
+  ``read_annotations`` and ``rdann`` no longer drop comment annotations at
+  time 0 that are not definitions. Following the WFDB specification, only
+  the leading comments at time 0 with a subtype of 0 whose note starts with
+  ``#`` or a type number are read as definitions; the first annotation that
+  is not one ends them. For example, the comment that records the gqrs
+  command line in ``sample-data/03700181.gqrsh`` and ``sample-data/100.qrs``
+  is now returned. WFDB C also returns it in the first file. In the second
+  it drops it, because it treats any comment at the start of a file as a
+  definition (see the specification's differences from WFDB C).
+
+**Read records whose signals have different skews**
+  Reading a record in which two signals of one file had different nonzero skews
+  raised ``ValueError: could not broadcast input array``.
+
+**Write .wav files for records with a fractional sampling frequency**
+  ``wfdb_to_wav`` raised ``struct.error`` for a record whose sampling
+  frequency is not a whole number, such as ``sample-data/drive02`` (15.5 Hz).
+  It now rounds the sampling frequency to the nearest whole number in the
+  .wav file, as WFDB's ``mit2wav`` does, and the header written with
+  ``write_header=True`` keeps the exact value. A sampling frequency that
+  rounds to 0 Hz raises a ``ValueError``.
+
+**Write readable .wav files for 8-bit records**
+  ``wfdb_to_wav`` now declares 16 bits per sample for records with an ADC
+  resolution of 8 bits or fewer, such as ``sample-data/3000003_0003``. It
+  declared the ADC resolution but wrote 16-bit samples, so other programs read
+  one byte per sample, and ``read_wav`` rejected the file.
+
+**Fix wfdbtime for times of an hour or more**
+  ``wfdbtime`` now splits times of an hour or more into hours, minutes and
+  seconds. Previously, sample numbers and seconds of an hour or more raised an
+  exception, ``'e'`` gave the wrong sample number and times for records of an
+  hour or more, and absolute times gave the wrong elapsed time and stopped the
+  arguments after them from being converted.
+
+**Round wfdbtime times to the nearest sample**
+  ``wfdbtime`` now rounds elapsed and absolute times to the nearest sample
+  instead of truncating them, so 0.175 seconds at 360 Hz gives sample 63
+  instead of 62.
+
+**Fix wrheader for an unknown checksum**
+  ``Record.wrheader`` no longer raises ``TypeError`` when a signal has no
+  checksum but has a later field, such as a description, as a record read from
+  a JSON header can. If the record holds its digital samples, the checksum is
+  computed from them. Otherwise a classic header gets a checksum of 0, and a
+  JSON header leaves it out.
+
+**Reject record names, units, gains and comments that the WFDB specification does not allow**
+  Writing a record or annotation file now rejects a record name that is
+  longer than 50 characters, contains characters other than ASCII letters,
+  digits, underscores and hyphens, or starts with a hyphen, as the WFDB
+  specification requires. Segment names follow the same rule; before,
+  any segment name was accepted. ``wrsamp`` and ``Record.wrsamp`` also
+  reject empty units and ADC gains that are infinite or NaN, and comments
+  that contain tabs or line breaks, which were previously written so that
+  the rest of the comment became a separate, invalid header line. The
+  error for an invalid record name passed to ``wrsamp`` is now a
+  ``ValueError``.
+
+**Write checksums, comments and annotation numbers as the WFDB specification gives them**
+  Checksums are now written and computed as signed 16-bit integers (-32768
+  to 32767), as the WFDB specification and WFDB C give them. ``wrsamp`` and
+  ``Record.wrsamp`` previously wrote values from 0 to 65535, and a record
+  that declares a checksum in that form is now rewritten with the signed
+  form. Checksums that WFDB Python computes for a selected range of a
+  record, such as ``rdrecord(..., sampfrom=...)``, are also signed. Both
+  forms are equal modulo 65536, which is how WFDB C and WFDB Python compare
+  them, so files written before still read without checksum errors.
+
+  Comments are now written directly after the ``#``, as in ``#Age: 58``,
+  rather than after ``# ``, so other software reads them without a leading
+  space. Since readers now also keep any space after the ``#``, a comment
+  reads back as it was written.
+
+  ``wrann`` accepts annotation numbers (``num``) from -128 to 127, which the
+  annotation file stores as signed 8-bit integers. It previously rejected
+  negative numbers.
+
+**Detect beats with xqrs_detect when samples are missing**
+  ``xqrs_detect`` and ``XQRS`` returned no beats at all if one sample of the
+  signal was missing (NaN), because the bandpass filter spread it to every
+  sample. They now interpolate over missing samples before filtering, and don't
+  look for beats in a gap.
+
+**Reject an unrecognised format in ann2rr**
+  ``processing.ann2rr`` read any value of ``format`` other than ``'s'``,
+  ``'m'`` or ``'h'`` as a request for sample intervals, so a mistyped format
+  returned samples without an error. It now raises a ``ValueError``. WFDB's
+  ``ann2rr`` also accepts ``t``, which prints the time at the end of each
+  interval rather than the interval itself; that is still not supported here,
+  and is now reported rather than ignored.
+
+**Fix ann2rr for annotation files without a sampling frequency**
+  ``ann2rr`` now returns sample intervals for an annotation file with no
+  header or time resolution, as WFDB's ``ann2rr`` does, instead of raising a
+  ``TypeError``. Times in seconds, minutes or hours, and ``start_time`` and
+  ``stop_time``, raise a ``ValueError`` that says the sampling frequency is
+  missing.
+
+**Reject events without an onset or with a negative onset or duration in csv2ann**
+  ``csv2ann`` now raises a ``ValueError`` that gives the row. Such events used
+  to be dropped, moved to sample 0 or given a negative sample. An empty description now gives an empty
+  ``aux_note`` instead of ``nan``.
+
+**Keep events without a duration in csv2ann**
+  ``csv2ann`` no longer drops events whose duration is empty. They become
+  single annotations, like events with a duration of 0.
+
+**Use less memory to write format 212**
+  Writing format 212 signal files now needs about a quarter of the extra
+  memory, and is faster. The files are unchanged.
+
+**Match WFDB C rounding and interval filtering in rr2ann**
+  ``rr2ann`` now rounds halves up (``np.floor(x + 0.5)``) instead of to
+  even, matching WFDB's ``rr2ann`` and the rest of ``wfdb.processing``.
+  When ``as_time`` is ``False``, zero and negative intervals (and their
+  symbols) are skipped rather than written as duplicate or earlier
+  annotations. Plain sequences are also accepted as ``rr_array``.
+
+**WFDB specification 2.0.0**
+  WFDB Python follows version 2.0.0 of the WFDB specification, which adds JSON
+  header files and ``.wfdb`` record archives, and its tests read every test
+  record of that version.
+
+Header parsing now rejects malformed content after record, signal, and segment fields.
+
 Version 6.3.0 (Dec 2026)
 ------------------------
 
