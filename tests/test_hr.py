@@ -187,6 +187,12 @@ def test_calc_mean_hr_filters():
     assert hr == pytest.approx(60 * 250 / 175)
 
 
+@pytest.mark.parametrize("min_rr, max_rr", [(250, None), (None, 250), (250, 250)])
+def test_calc_mean_hr_includes_limits(min_rr, max_rr):
+    hr = processing.calc_mean_hr([250, 250], fs=250, min_rr=min_rr, max_rr=max_rr)
+    assert hr == pytest.approx(60)
+
+
 @pytest.mark.parametrize("min_rr", [None, 120])
 def test_calc_mean_hr_list(min_rr):
     """A list of intervals gives the same result as an array."""
@@ -194,6 +200,13 @@ def test_calc_mean_hr_list(min_rr):
     expected = processing.calc_mean_hr(np.array(rr), fs=250, min_rr=min_rr)
     assert processing.calc_mean_hr(rr, fs=250, min_rr=min_rr) == expected
     assert processing.calc_mean_hr([], fs=250, min_rr=min_rr) == 0
+
+
+def test_calc_rr_includes_limits_after_conversion():
+    # Keep both limits, but exclude intervals one sample outside them.
+    qrs = np.cumsum([0, 99, 100, 150, 200, 201])
+    rr = processing.calc_rr(qrs, fs=200, rr_units="seconds", min_rr=0.5, max_rr=1.0)
+    np.testing.assert_array_equal(rr, [0.5, 0.75, 1.0])
 
 
 def test_calc_rr_validates_units_and_fs():
