@@ -489,3 +489,54 @@ def test_filled_gap_followed_by_max_duration_split():
     assert (first.gap_frames, first.gap_seconds) == (None, None)
     assert second.reason == "max_duration"
     assert (second.gap_frames, second.gap_seconds) == (None, None)
+
+
+def test_channel_change_at_fillable_gap_reports_gap():
+    """A channel split coinciding with a fillable max_gap reports the gap."""
+    times = np.r_[np.arange(5), np.arange(8, 13)] / 10
+    present = np.array([[True, False]] * 5 + [[True, True]] * 5)
+    first, second = wfdb.split_segments(
+        times, fs=10, channels_present=present, max_gap=1
+    )
+
+    assert first.reason == "start"
+    assert (first.gap_frames, first.gap_seconds) == (None, None)
+    assert second.reason == "channels"
+    assert second.frame == 8
+    assert second.gap_frames == 3
+    assert second.gap_seconds == pytest.approx(0.3)
+
+
+def test_max_duration_split_at_fillable_gap_reports_gap():
+    """A max_duration cut at a fillable max_gap still reports the gap."""
+    times = np.r_[np.arange(5), np.arange(8, 13)] / 10
+    first, second = wfdb.split_segments(times, fs=10, max_gap=1, max_duration=0.5)
+
+    assert first.reason == "start"
+    assert (first.gap_frames, first.gap_seconds) == (None, None)
+    assert second.reason == "max_duration"
+    assert second.frame == 8
+    assert second.gap_frames == 3
+    assert second.gap_seconds == pytest.approx(0.3)
+
+
+def test_sequence_channel_change_at_fillable_gap_reports_gap():
+    """With sequence numbers, a channel split at a fillable gap reports it."""
+    times = np.zeros(10)
+    sequence = np.r_[np.arange(5), np.arange(8, 13)]
+    present = np.array([[True, False]] * 5 + [[True, True]] * 5)
+    first, second = wfdb.split_segments(
+        times,
+        fs=10,
+        sequence=sequence,
+        sequence_fs=10,
+        channels_present=present,
+        max_gap=1,
+    )
+
+    assert first.reason == "start"
+    assert (first.gap_frames, first.gap_seconds) == (None, None)
+    assert second.reason == "channels"
+    assert second.frame == 8
+    assert second.gap_frames == 3
+    assert second.gap_seconds == pytest.approx(0.3)

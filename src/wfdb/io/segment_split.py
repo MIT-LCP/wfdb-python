@@ -46,13 +46,15 @@ class TimedSegment:
         ``max_duration`` (``"max_duration"``). If a gap and a channel change
         occur together, ``reason`` is ``"gap"``.
     gap_frames : int or None
-        For a segment with ``reason == "gap"``, the size of the preceding gap
-        in frames, measured from the sequence numbers if given or from the
-        times otherwise. ``None`` for other reasons.
+        For any segment that follows a gap (regardless of ``reason``), the size
+        of the preceding gap in frames, measured from the sequence numbers if
+        given or from the times otherwise. ``None`` for the first segment or
+        when the segment follows the previous one directly.
     gap_seconds : float or None
-        For a segment with ``reason == "gap"``, the size of the preceding gap
-        in seconds, measured from the sequence numbers if given or from the
-        times otherwise. ``None`` for other reasons.
+        For any segment that follows a gap (regardless of ``reason``), the size
+        of the preceding gap in seconds, measured from the sequence numbers if
+        given or from the times otherwise. ``None`` for the first segment or
+        when the segment follows the previous one directly.
     """
 
     start: int
@@ -272,18 +274,21 @@ def split_segments(
                 last = int(
                     np.searchsorted(frames, frames[first] + max_frames, side="left")
                 )
-            seg_gap_frames = None
-            seg_gap_seconds = None
+            sample_idx = run_start + first
             if first > 0:
                 reason = "max_duration"
             elif run_start == 0:
                 reason = "start"
             elif gap_breaks[run_start - 1]:
                 reason = "gap"
-                seg_gap_frames = int(gap_frames[run_start - 1])
-                seg_gap_seconds = float(gap_seconds[run_start - 1])
             else:
                 reason = "channels"
+            if sample_idx > 0 and gap_frames[sample_idx - 1] > 0:
+                seg_gap_frames = int(gap_frames[sample_idx - 1])
+                seg_gap_seconds = float(gap_seconds[sample_idx - 1])
+            else:
+                seg_gap_frames = None
+                seg_gap_seconds = None
             segments.append(
                 _segment(
                     kept[run_start + first : run_start + last],
