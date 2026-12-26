@@ -1820,8 +1820,10 @@ def gqrs_detect(
     digital_signal : 1d numpy array, optional
         The input digital signal. If this is the specified input signal rather
         than `signal`, the `adc_gain` and `adc_zero` parameters must be specified.
-        Missing samples are not recognised here, because their value depends on
-        the signal format. ``d_sig`` remains an alias.
+        Masked samples, which ``read_record(..., kind="digital")`` gives for
+        missing samples, are replaced in the same way as NaN in `signal`. Other
+        values that mark a missing sample are not recognised, because they
+        depend on the signal format. ``d_sig`` remains an alias.
     adc_gain : int, float, optional
         The analogue to digital gain of the signal (the number of adus per
         physical unit).
@@ -1949,14 +1951,20 @@ def gqrs_detect(
         d_sig = record.d_signal[:, 0]
         adc_zero = 0
         adc_gain = record.adc_gain[0]
-
-        # Hold the last valid sample in a gap, like WFDB's gqrs. A gap at the
-        # start gets the first valid sample.
         missing = np.isnan(sig).ravel()
-        if missing.any() and not missing.all():
-            source = np.arange(len(d_sig))
-            source[missing] = np.argmin(missing)
-            d_sig = d_sig[np.maximum.accumulate(source)]
+    else:
+        missing = np.ma.getmaskarray(d_sig).ravel()
+        d_sig = np.ma.getdata(d_sig)
+
+    # Hold the last valid sample in a gap, like WFDB's gqrs. A gap at the
+    # start gets the first valid sample, and a signal without any valid
+    # samples is flat.
+    if missing.all():
+        d_sig = np.zeros(len(d_sig), dtype=np.int64)
+    elif missing.any():
+        source = np.arange(len(d_sig))
+        source[missing] = np.argmin(missing)
+        d_sig = d_sig[np.maximum.accumulate(source)]
 
     conf = GQRS.Conf(
         fs=fs,
