@@ -220,6 +220,16 @@ class TestProcessing:
 
         assert np.isnan(new_x).tolist() == ((new_t > 5) & (new_t < 7)).tolist()
 
+    def test_resample_missing_next_to_aligned_sample(self):
+        # Output 90 of 100 is exactly input 63 of 70, even though
+        # (70 / 100) * 90 evaluates to 62.99999999999999.
+        x = np.ones(70)
+        x[62] = np.nan
+
+        y, _ = processing.resample_sig(x, fs=250, fs_target=360)
+
+        assert np.flatnonzero(np.isnan(y)).tolist() == [88, 89]
+
     @pytest.mark.parametrize(
         "gap, expected", [([500], [50]), (list(range(501, 509)), [50, 51])]
     )
@@ -231,6 +241,28 @@ class TestProcessing:
         new_x, _ = processing.resample_sig(x, fs=1000, fs_target=100)
 
         assert np.flatnonzero(np.isnan(new_x)).tolist() == expected
+
+    @pytest.mark.parametrize(
+        "length, fs, fs_target, gap, expected",
+        [
+            (1001, 1000, 100, 5, 0),  # nearer 0 than 10.01
+            (23, 1000, 100, 6, 1),  # nearer 11.5 than 0
+            (1000, 1000, 100, 505, 51),  # halfway between 500 and 510
+            (12, 360, 180, 5, 3),  # halfway between 4 and 6
+            (1000, 1000, 100, 999, 99),  # after the last output sample
+        ],
+    )
+    def test_resample_missing_on_output_grid(
+        self, length, fs, fs_target, gap, expected
+    ):
+        """A missing sample follows the nearest output, including at a midpoint."""
+        x = np.ones(length)
+        x[gap] = np.nan
+
+        y, _ = processing.resample_sig(x, fs, fs_target)
+
+        assert np.flatnonzero(np.isnan(y)).tolist() == [expected]
+        np.testing.assert_allclose(y[~np.isnan(y)], 1)
 
     def test_normalize_bound(self):
         sig, _ = wfdb.rdsamp("sample-data/100")
