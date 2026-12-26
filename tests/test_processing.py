@@ -256,6 +256,20 @@ class TestProcessing:
         assert hp.size == 0
         np.testing.assert_array_equal(sp, [5, 11])
 
+    def test_find_peaks_gap_in_flat_top(self):
+        x = np.array([0, 1, 1, np.nan, 1, 1, 0])
+        hp, sp = processing.find_peaks(x)
+        assert hp.size == 0
+        assert sp.size == 0
+
+    def test_find_peaks_on_either_side_of_gap(self):
+        # Pairing the two flat sections across the gap would give a false
+        # minimum at index 7, even though that sample itself is present.
+        x = np.array([0, 2, 2, 0, -1, -1, -1, -1, np.nan, -2, -2, 0, 1, 0])
+        hp, sp = processing.find_peaks(x)
+        np.testing.assert_array_equal(hp, [12])
+        np.testing.assert_array_equal(sp, [1])
+
     @pytest.mark.parametrize("dtype", [np.int8, np.int16, np.int32, np.int64])
     def test_find_peaks_signed_integer_limits(self, dtype):
         limits = np.iinfo(dtype)
