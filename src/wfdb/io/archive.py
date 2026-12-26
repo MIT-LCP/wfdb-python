@@ -573,8 +573,8 @@ def create_archive(file_paths, archive_path):
     >>> import wfdb
     >>> from wfdb.io.archive import create_archive
     >>> signal = np.array([[0.0], [0.1]])
-    >>> wfdb.wrsamp("100", fs=250, units=["mV"], sig_name=["I"],
-    ...             p_signal=signal, fmt=["16"])
+    >>> wfdb.write_signals("100", signal, fs=250, kind="physical",
+    ...                    formats="16", channel_names=["I"], units=["mV"])
     >>> create_archive(["100.hea", "100.dat"], "100.wfdb")
 
     """
