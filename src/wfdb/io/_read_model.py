@@ -208,7 +208,8 @@ def _dac_values(values, formats, gains, baselines, expanded, resolution):
     if expanded:
         converted = []
         for array, fmt, gain, baseline in zip(values, formats, gains, baselines):
-            if fmt == "0":
+            # A channel absent from every segment in the window has no format
+            if fmt in (None, "0"):
                 converted.append(np.full(array.shape, np.nan, dtype=dtype))
                 continue
             missing = array == _signal._digi_nan(fmt)
@@ -218,12 +219,17 @@ def _dac_values(values, formats, gains, baselines, expanded, resolution):
             physical[missing] = np.nan
             converted.append(physical)
         return converted
-    if "0" in formats:
+    if "0" in formats or None in formats:
         missing = np.zeros(values.shape, dtype=bool)
         for index, fmt in enumerate(formats):
             missing[:, index] = (
-                True if fmt == "0" else values[:, index] == _signal._digi_nan(fmt)
+                True
+                if fmt in (None, "0")
+                else values[:, index] == _signal._digi_nan(fmt)
             )
+        # Such a channel has no calibration either
+        gains = [1 if gain is None else gain for gain in gains]
+        baselines = [0 if base is None else base for base in baselines]
     else:
         missing = values == _signal._digi_nan(formats)
     converted = values.astype(dtype, copy=False)

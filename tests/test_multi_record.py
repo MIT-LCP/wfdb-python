@@ -103,6 +103,22 @@ class TestMultiRecordRanges:
 
         assert record.source_segments == [("~", 0, 1000)]
 
+    @pytest.mark.parametrize("smooth_frames", [True, False])
+    def test_dac_of_window_without_any_segment(self, smooth_frames):
+        """Channels of a gap have no format, and convert to missing values."""
+        record = wfdb.rdrecord(
+            "sample-data/multi-segment/s25047/s25047-2704-05-04-10-44",
+            sampto=4,
+            physical=False,
+            smooth_frames=smooth_frames,
+        )
+
+        physical = record.dac(expanded=not smooth_frames)
+
+        assert record.fmt == [None] * 3
+        assert np.shape(physical) == ((4, 3) if smooth_frames else (3, 4))
+        assert np.isnan(physical).all()
+
     def test_flattened_fixed_ranges_cover_requested_window(self):
         """Fixed-layout segment ranges use the returned frame coordinates."""
         record = wfdb.rdrecord(
