@@ -39,7 +39,8 @@ def compute_hr(sig_len, qrs_inds, fs):
     Raises
     ------
     ValueError
-        If `qrs_inds` is not strictly increasing.
+        If `n_samples` is not a non-negative integer, if `fs` is not a positive
+        finite number, or if `qrs_indices` is not strictly increasing.
 
     """
     if (
@@ -47,7 +48,7 @@ def compute_hr(sig_len, qrs_inds, fs):
         or not isinstance(sig_len, (int, np.integer))
         or sig_len < 0
     ):
-        raise ValueError(f"sig_len must be a non-negative integer, got {sig_len!r}")
+        raise ValueError(f"n_samples must be a non-negative integer, got {sig_len!r}")
     if (
         isinstance(fs, bool)
         or not isinstance(fs, (int, float, np.number))

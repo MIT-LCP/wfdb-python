@@ -1096,10 +1096,12 @@ class TestRr2Ann:
 @pytest.mark.parametrize("fs", [0, -1, -360.0, np.nan, np.inf, -np.inf, None, True])
 def test_compute_hr_invalid_fs(fs):
     with pytest.raises(ValueError, match="positive finite sampling frequency"):
-        processing.compute_hr(sig_len=100, qrs_inds=np.array([10, 50]), fs=fs)
+        processing.compute_hr(n_samples=100, qrs_indices=np.array([10, 50]), fs=fs)
 
 
-@pytest.mark.parametrize("sig_len", [-1, -10, 1.5, True])
-def test_compute_hr_invalid_sig_len(sig_len):
-    with pytest.raises(ValueError, match="non-negative integer"):
-        processing.compute_hr(sig_len=sig_len, qrs_inds=np.array([10, 50]), fs=360)
+@pytest.mark.parametrize("n_samples", [-1, -10, 1.5, True])
+def test_compute_hr_invalid_n_samples(n_samples):
+    with pytest.raises(ValueError, match="n_samples must be a non-negative integer"):
+        processing.compute_hr(
+            n_samples=n_samples, qrs_indices=np.array([10, 50]), fs=360
+        )
