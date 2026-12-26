@@ -461,8 +461,8 @@ Averaging beats
        With a later ``start``, read the annotations with the same ``start``
        and ``relative_samples=True``.
    * - ``start_range``, ``stop_range``
-     - ``start``, ``stop``. The window always includes both ends, which
-       ``sigavg`` does not guarantee for ``stop_range``.
+     - ``start``, ``stop``. The window includes both ends, whereas
+       ``sigavg`` leaves out the sample at ``stop_range``.
    * - ``ann_type``
      - ``labels``. The default ``None`` selects all beats, as
        ``ann_type="all"`` does.
