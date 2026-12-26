@@ -67,9 +67,10 @@ def resample_sig(x, fs, fs_target):
     Returns
     -------
     resampled_x : ndarray
-        Array of the resampled signal values. Samples with a NaN value in
-        `x` within half an output sample spacing (or within one input
-        sample, when upsampling) are NaN.
+        Array of the resampled signal values. Each NaN in `x` marks the nearest
+        output sample as NaN, with ties going to the later sample. When the
+        output spacing is less than two input samples, all output positions
+        less than one input sample away from a NaN are marked.
     resampled_t : ndarray
         Array of the resampled signal locations.
 
@@ -90,22 +91,30 @@ def resample_sig(x, fs, fs_target):
 
     # Fill NaN values before resampling. Leading and trailing NaN values take
     # the nearest valid value, since interpolate() leaves leading ones as NaN.
-    nan_mask = np.isnan(x)
+    nan_mask = np.isnan(x).ravel()
     if nan_mask.any():
         x = pd.Series(x.reshape((-1,))).interpolate(limit_direction="both").values
     resampled_x, resampled_t = signal.resample(x, num=new_length, t=t)
     assert resampled_x.shape == resampled_t.shape and resampled_x.shape[0] == new_length
     assert np.all(np.diff(resampled_t) > 0)
 
-    # The filled values aren't real data, so mark output samples with a NaN
-    # input sample within half an output spacing (and at least one input
-    # sample, so neighbours count when upsampling) as NaN again.
+    # Use the actual grid, since new_length can be rounded down.
     if nan_mask.any():
-        half = max(fs / fs_target / 2, 1)
-        n_nan = np.concatenate([[0], np.cumsum(nan_mask.reshape((-1,)))])
-        lo = np.clip(np.floor(resampled_t - half).astype(int) + 1, 0, len(t))
-        hi = np.clip(np.ceil(resampled_t + half).astype(int), 0, len(t))
-        resampled_x[n_nan[hi] - n_nan[lo] > 0] = np.nan
+        if len(t) >= 2 * new_length:
+            # Map gaps like annotations so a midpoint cannot fall between
+            # two open intervals and a trailing gap stays on the last sample.
+            missing = resample_ann(
+                np.flatnonzero(nan_mask), len(t), new_length, output_length=new_length
+            )
+        else:
+            # Check the input samples bracketing each output position. At an
+            # exact input position, consult only that sample, even if the
+            # floating-point timestamp is slightly to one side of it.
+            positions = np.arange(new_length, dtype=np.int64) * len(t)
+            left, remainder = np.divmod(positions, new_length)
+            right = np.minimum(left + (remainder != 0), len(t) - 1)
+            missing = nan_mask[left] | nan_mask[right]
+        resampled_x[missing] = np.nan
 
     return resampled_x, resampled_t
 
