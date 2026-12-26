@@ -71,9 +71,9 @@ def test_rdsamp_legacy_tuple_and_field_names():
         "units": ["mV"],
         "sig_name": ["V5"],
         "comments": [
-            "unnecessary comment",
-            "69 M 1085 1629 x1",
-            "Aldomet, Inderal",
+            " unnecessary comment",
+            " 69 M 1085 1629 x1",
+            " Aldomet, Inderal",
         ],
     }
 
