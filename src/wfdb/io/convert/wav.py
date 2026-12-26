@@ -373,7 +373,7 @@ def read_wav(record_name, pn_dir=None, delete_file=True, record_only=False):
     record = Record(
         record_name=record_name_out,
         n_sig=num_channels,
-        fs=num_channels * [sample_rate],
+        fs=sample_rate,
         samps_per_frame=num_channels * [1],
         counter_freq=None,
         base_counter=None,
