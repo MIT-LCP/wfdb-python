@@ -313,6 +313,39 @@ def _per_channel(value, n_sig, name):
     return list(value)
 
 
+def _check_events(df):
+    """Return the events of a CSV file without blank rows and missing descriptions.
+
+    Parameters
+    ----------
+    df : pandas.DataFrame
+        The columns onset, duration (optional) and description, one row per event.
+
+    Returns
+    -------
+    pandas.DataFrame
+        The events, with an empty string for each missing description.
+
+    Raises
+    ------
+    ValueError
+        If an event has no onset or a negative duration.
+
+    """
+    df = df.dropna(how="all")
+    invalid = {"no onset": df["onset"].isna()}
+    if "duration" in df:
+        invalid["a negative duration"] = df["duration"] < 0
+    for problem, rows in invalid.items():
+        if rows.any():
+            raise ValueError(
+                f"Row {rows.idxmax() + 1} of the CSV file has {problem} "
+                "(not counting the header and empty lines)"
+            )
+    description = df["description"].astype(object)
+    return df.assign(description=description.where(description.notna(), ""))
+
+
 def csv2ann(
     file_name,
     extension="atr",
@@ -371,6 +404,11 @@ def csv2ann(
     N/A : Annotation, optional
         The WFDB Annotation object representing the contents of the CSV file
         read.
+
+    Raises
+    ------
+    ValueError
+        If an event has no onset or a negative duration.
 
     Notes
     -----
@@ -440,14 +478,14 @@ def csv2ann(
             print("onset,description format detected")
         if not header:
             df_CSV.columns = ["onset", "description"]
-        df_out = df_CSV
+        df_out = _check_events(df_CSV)
     elif df_CSV.shape[1] == 3:
         if verbose:
             print("onset,duration,description format detected")
             print("Converting durations to single time-point events")
         if not header:
             df_CSV.columns = ["onset", "duration", "description"]
-        df_out = format_ann_from_df(df_CSV)
+        df_out = format_ann_from_df(_check_events(df_CSV))
     else:
         raise Exception("""The number of columns in the CSV was not
                         recognized.""")

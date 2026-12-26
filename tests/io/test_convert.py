@@ -1271,6 +1271,46 @@ class TestCsv2Ann:
         assert ann.sample.tolist() == [50, 100, 300]
         assert ann.aux_note == ["beat", "(noise", "noise)"]
 
+    @pytest.mark.parametrize(
+        "rows, match",
+        [
+            ("onset,duration,description\n0.2,0,a\n0.5,-1,b\n", "Row 2 .*negative"),
+            ("onset,duration,description\n,1.0,a\n1.0,0,b\n", "Row 1 .*no onset"),
+            ("onset,duration,description\n0.5,,a\n,,b\n", "Row 2 .*no onset"),
+            ("onset,description\n0.5,a\n,b\n", "Row 2 .*no onset"),
+        ],
+    )
+    def test_invalid_rows(self, tmp_path, rows, match):
+        """A missing onset or a negative duration is an error."""
+        csv_file = tmp_path / "example.csv"
+        csv_file.write_text(rows)
+
+        with pytest.raises(ValueError, match=match):
+            csv2ann(str(csv_file), fs=100, record_only=True)
+
+    @pytest.mark.parametrize(
+        "rows, sample, aux_note",
+        [
+            ("onset,description\n0.5,a\n,\n1.0,\n", [50, 100], ["a", ""]),
+            ("onset,description\n0.5,\n1.0,\n", [50, 100], ["", ""]),
+            (
+                "onset,duration,description\n0.5,0,\n1.0,2,\n",
+                [50, 100, 300],
+                ["", "(", ")"],
+            ),
+        ],
+    )
+    def test_missing_description(self, tmp_path, rows, sample, aux_note):
+        """An empty description gives an empty note, and blank rows are ignored."""
+        csv_file = tmp_path / "example.csv"
+        csv_file.write_text(rows)
+
+        csv2ann(str(csv_file), fs=100, write_dir=str(tmp_path))
+
+        ann = rdann(str(tmp_path / "example"), "atr")
+        assert ann.sample.tolist() == sample
+        assert ann.aux_note == aux_note
+
     def test_sample_onsets_no_header(self, tmp_path):
         """Sample onsets are used as-is when time_onset is False."""
         csv_file = tmp_path / "example.csv"
