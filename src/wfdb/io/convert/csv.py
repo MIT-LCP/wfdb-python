@@ -329,11 +329,14 @@ def _check_events(df):
     Raises
     ------
     ValueError
-        If an event has no onset or a negative duration.
+        If an event has no onset, or a negative onset or duration.
 
     """
     df = df.dropna(how="all")
-    invalid = {"no onset": df["onset"].isna()}
+    invalid = {
+        "no onset": df["onset"].isna(),
+        "a negative onset": df["onset"] < 0,
+    }
     if "duration" in df:
         invalid["a negative duration"] = df["duration"] < 0
     for problem, rows in invalid.items():
@@ -408,7 +411,7 @@ def csv2ann(
     Raises
     ------
     ValueError
-        If an event has no onset or a negative duration.
+        If an event has no onset, or a negative onset or duration.
 
     Notes
     -----

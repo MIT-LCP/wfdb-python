@@ -1274,14 +1274,19 @@ class TestCsv2Ann:
     @pytest.mark.parametrize(
         "rows, match",
         [
-            ("onset,duration,description\n0.2,0,a\n0.5,-1,b\n", "Row 2 .*negative"),
+            (
+                "onset,duration,description\n0.2,0,a\n0.5,-1,b\n",
+                "Row 2 .*negative duration",
+            ),
             ("onset,duration,description\n,1.0,a\n1.0,0,b\n", "Row 1 .*no onset"),
             ("onset,duration,description\n0.5,,a\n,,b\n", "Row 2 .*no onset"),
             ("onset,description\n0.5,a\n,b\n", "Row 2 .*no onset"),
+            ("onset,description\n0.5,a\n-0.5,b\n", "Row 2 .*negative onset"),
+            ("onset,duration,description\n-0.5,1,a\n", "Row 1 .*negative onset"),
         ],
     )
     def test_invalid_rows(self, tmp_path, rows, match):
-        """A missing onset or a negative duration is an error."""
+        """A missing onset, or a negative onset or duration, is an error."""
         csv_file = tmp_path / "example.csv"
         csv_file.write_text(rows)
 
@@ -1307,7 +1312,7 @@ class TestCsv2Ann:
 
         csv2ann(str(csv_file), fs=100, write_dir=str(tmp_path))
 
-        ann = rdann(str(tmp_path / "example"), "atr")
+        ann = wfdb.read_annotations(tmp_path / "example.atr")
         assert ann.sample.tolist() == sample
         assert ann.aux_note == aux_note
 
