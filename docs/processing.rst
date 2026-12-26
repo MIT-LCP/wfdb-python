@@ -108,6 +108,14 @@ Beat-by-beat Comparison
               report, line_columns, lines
 
 
+Signal Delay
+------------
+
+.. autofunction:: signal_delay
+
+.. autoclass:: SignalDelay
+
+
 Signal Quality
 --------------
 
