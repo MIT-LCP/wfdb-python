@@ -90,6 +90,27 @@ def test_format16_skew_tail_and_byte_offset(tmp_path, offset, layout, truncated)
     )
 
 
+@pytest.mark.parametrize("layout", ["uniform", "expanded"])
+def test_two_different_nonzero_skews(tmp_path, layout):
+    """Each channel is shifted by its own skew, not by the largest one."""
+    frames = np.array([[1, 10], [2, 20], [3, 30], [4, 40], [5, 50]], dtype="<i2")
+    (tmp_path / "skew.dat").write_bytes(frames.tobytes())
+    (tmp_path / "skew.hea").write_text(
+        "skew 2 250 3\n"
+        "skew.dat 16:2 200/mV 16 0 3 12 0 a\n"
+        "skew.dat 16:1 200/mV 16 0 20 90 0 b\n",
+        encoding="ascii",
+    )
+    record = wfdb.read_record(tmp_path / "skew", kind="digital", layout=layout)
+    np.testing.assert_array_equal(_channel(record, layout, 0), [3, 4, 5])
+    np.testing.assert_array_equal(_channel(record, layout, 1), [20, 30, 40])
+    window = wfdb.read_record(
+        tmp_path / "skew", kind="digital", layout=layout, start=1, stop=2
+    )
+    np.testing.assert_array_equal(_channel(window, layout, 0), [4])
+    np.testing.assert_array_equal(_channel(window, layout, 1), [30])
+
+
 @pytest.mark.parametrize("offset", [0, 8])
 def test_short_window_does_not_include_extra_frames(tmp_path, offset):
     """A read ending before the declared tail returns only the selected window."""

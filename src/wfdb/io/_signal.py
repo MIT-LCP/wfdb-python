@@ -2061,9 +2061,9 @@ def _skew_sig(sig, skew, n_sig, read_len, fmt, nan_replace, samps_per_frame=None
             # Shift the channel samples
             for ch in range(n_sig):
                 if skew[ch] > 0:
-                    sig[ch][: read_len * samps_per_frame[ch]] = sig[ch][
-                        skew[ch] * samps_per_frame[ch] :
-                    ]
+                    start = skew[ch] * samps_per_frame[ch]
+                    length = read_len * samps_per_frame[ch]
+                    sig[ch][:length] = sig[ch][start : start + length]
 
             # Shave off the extra signal length at the end
             for ch in range(n_sig):
@@ -2082,7 +2082,7 @@ def _skew_sig(sig, skew, n_sig, read_len, fmt, nan_replace, samps_per_frame=None
             # Shift the channel samples
             for ch in range(n_sig):
                 if skew[ch] > 0:
-                    sig[:read_len, ch] = sig[skew[ch] :, ch]
+                    sig[:read_len, ch] = sig[skew[ch] : skew[ch] + read_len, ch]
             # Shave off the extra signal length at the end
             sig = sig[:read_len, :]
 
