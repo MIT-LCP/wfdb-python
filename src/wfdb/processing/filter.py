@@ -57,11 +57,13 @@ def sigavg(
     start_range : float, int, optional
         Set the measurement window relative to the selected annotations. Negative
         values correspond to offsets that precede the annotations. The default
-        is -0.05 seconds.
+        is -0.05 seconds. Each end of the window is rounded to the nearest
+        sample, with ties rounded up.
     stop_range : float, int, optional
         Set the measurement window relative to the selected annotations. Negative
         values correspond to offsets that precede the annotations. The default
-        is 0.05 seconds.
+        is 0.05 seconds. The offset at `stop_range` itself is excluded, so a
+        window of -0.05 to 0.05 seconds at 360 Hz has 36 offsets.
     ann_type : list[str], str, optional
         The default, 'all', selects all QRS annotations. A symbol or list of
         symbols replaces this default. For example, 't' selects T-wave peaks
@@ -120,12 +122,20 @@ def sigavg(
     if stop_time != -1:
         selected &= ann.sample < int(stop_time * ann.fs + 0.5)
 
-    times = np.arange(
-        int(start_range * rec.fs) / rec.fs,
-        int(-(-stop_range // (1 / rec.fs))) / rec.fs,
-        1 / rec.fs,
-    )
-    indices = np.rint(times * rec.fs).astype(np.int64)
+    # The window's offsets from the annotation, in samples. Rounding each end
+    # to the nearest sample here, instead of stepping through floating-point
+    # times, keeps the window from depending on rounding error: built from
+    # times, the default window gained an extra offset at 360 Hz and lost
+    # none at 250 Hz. The last offset is excluded, as in sigavg's output.
+    first = int(np.floor(start_range * rec.fs + 0.5))
+    last = int(np.floor(stop_range * rec.fs + 0.5))
+    if first >= last:
+        raise Exception(
+            "The window from `start_range` to `stop_range` is shorter than "
+            "one sample of the record"
+        )
+    indices = np.arange(first, last, dtype=np.int64)
+    times = indices / rec.fs
 
     samples = ann.sample[selected]
     n_beats = len(samples)
