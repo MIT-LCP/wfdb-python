@@ -30,6 +30,11 @@ def legacy_calls(tmp_path):
         ("show_ann_labels", "show_annotation_labels", wfdb.show_ann_labels),
         ("show_ann_classes", "show_annotation_classes", wfdb.show_ann_classes),
         ("Comparitor", "Comparator", lambda: processing.Comparitor),
+        (
+            "sigavg",
+            "average_beats",
+            lambda: processing.sigavg(SAMPLE, "atr", stop_time=5, return_df=True),
+        ),
     ]
 
 
