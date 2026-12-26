@@ -1811,14 +1811,17 @@ def gqrs_detect(
         differences in detection results (ie. an occasional 1 sample
         difference) between using `signal` and `d_sig`. To replicate the exact
         output of the original GQRS algorithm, use the `digital_signal` argument
-        instead, with the parameters described in the notes below. ``sig``
-        remains an alias for ``signal``.
+        instead, with the parameters described in the notes below. Missing
+        samples (NaN) are replaced with the last valid sample before them, as
+        in the original, or with the first valid sample at the start of the
+        signal. ``sig`` remains an alias for ``signal``.
     fs : int, float, optional
         The sampling frequency of the signal.
     digital_signal : 1d numpy array, optional
         The input digital signal. If this is the specified input signal rather
         than `signal`, the `adc_gain` and `adc_zero` parameters must be specified.
-        ``d_sig`` remains an alias.
+        Missing samples are not recognised here, because their value depends on
+        the signal format. ``d_sig`` remains an alias.
     adc_gain : int, float, optional
         The analogue to digital gain of the signal (the number of adus per
         physical unit).
@@ -1946,6 +1949,14 @@ def gqrs_detect(
         d_sig = record.d_signal[:, 0]
         adc_zero = 0
         adc_gain = record.adc_gain[0]
+
+        # Hold the last valid sample in a gap, like WFDB's gqrs. A gap at the
+        # start gets the first valid sample.
+        missing = np.isnan(sig).ravel()
+        if missing.any() and not missing.all():
+            source = np.arange(len(d_sig))
+            source[missing] = np.argmin(missing)
+            d_sig = d_sig[np.maximum.accumulate(source)]
 
     conf = GQRS.Conf(
         fs=fs,
