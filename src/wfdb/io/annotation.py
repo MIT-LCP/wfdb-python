@@ -11,6 +11,7 @@ from wfdb.io._cloud import check_cloud_write, is_cloud_path, staged_cloud_write
 from wfdb.io._coreio import _fsspec_open, warn_deprecated_pn_dir
 from wfdb.io._deprecation import deprecated_legacy_name
 from wfdb.io.archive import WFDBArchive, is_archive_path
+from wfdb.io.header import _NUMBER
 
 
 def _is_missing_label(value):
@@ -693,8 +694,8 @@ class Annotation:
                     "underscores, or hyphens."
                 )
         elif field == "fs":
-            if self.fs <= 0:
-                raise ValueError("The fs field must be a non-negative number")
+            if not 0 < self.fs < np.inf:
+                raise ValueError("The fs field must be a positive finite number")
         elif field == "custom_labels":
             # The role of this section is just to check the
             # elements of this item, without utilizing
@@ -1321,12 +1322,8 @@ class Annotation:
             32,
         ]
 
-        # Check if fs is close enough to int
-        if isinstance(self.fs, float):
-            if round(self.fs, 8) == float(int(self.fs)):
-                self.fs = int(self.fs)
-
-        fschars = str(self.fs)
+        # Drop a trailing .0 only. Rounding can turn a small frequency into zero.
+        fschars = str(self.fs).removesuffix(".0")
         ndigits = len(fschars)
 
         for i in range(ndigits):
@@ -3035,7 +3032,7 @@ def update_extra_fields(subtype, chan, num, aux_note, update):
     return subtype, chan, num, aux_note
 
 
-rx_fs = re.compile(r"## time resolution: (?P<fs>\d+\.?\d*)")
+rx_fs = re.compile(rf"## time resolution: (?P<fs>{_NUMBER})")
 rx_custom_label = re.compile(
     r"(?P<label_store>\d+) (?P<symbol>\S+)(?: (?P<description>.+))? ?"
 )
@@ -3157,11 +3154,11 @@ def interpret_defintion_annotations(potential_definition_inds, aux_note):
                 raise ValueError("Missing '## end of definitions' line")
         elif note.startswith("#"):
             if fs is None:
-                search_fs = rx_fs.findall(note)
-                if search_fs:
-                    fs = float(search_fs[0])
-                    if round(fs, 8) == float(int(fs)):
-                        fs = int(fs)
+                match = rx_fs.match(note)
+                if match:
+                    value = float(match["fs"])
+                    if 0 < value < np.inf:
+                        fs = int(value) if value.is_integer() else value
         else:
             # Outside a table, a note that is not a valid definition of a
             # type from 1 to 49 is ignored, as WFDB C ignores it.
