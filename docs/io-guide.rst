@@ -1018,17 +1018,31 @@ reproducible comparison with the WFDB C tools.
 Physical units and format ranges
 --------------------------------
 
-When writing a record with ``wrsamp``, digital values must fit the chosen
-WFDB format. ``Record.adc`` converts physical values with
-``round(physical * adc_gain + baseline)`` and does not clip. ``wrsamp`` then
-raises ``IndexError`` if those digital values fall outside the format's
-storage range (for format 212, -2048 to 2047). It does not silently clip or
-wrap, and it does not warn before raising.
+When writing a record, digital values must fit the chosen WFDB format.
+``write_signals`` and ``write_record`` convert physical values with
+``round(physical * adc_gain + baseline)``, and raise ``ValueError`` if any
+falls outside the format's range. They do not clip or wrap. Without
+``adc_gain`` and ``baseline``, ``write_signals`` chooses a gain and baseline
+for each channel that fit its values into the format.
 
 Format 212 stores 12-bit two's-complement values, but digital -2048 is its
-missing-sample marker: ``wrsamp`` accepts it and ``rdrecord`` returns NaN.
-The usable signal range is therefore -2047 to 2047. At gain 200 adu/mV and
-baseline 1024 that is -15.355 mV to +5.115 mV.
+missing-sample marker, so the writers also raise ``ValueError`` for a value
+that lands on -2048. Write missing samples as NaN instead (or as masked
+values for ``kind="digital"``). The usable signal range is therefore -2047
+to 2047. At gain 200 adu/mV and baseline 1024 that is -15.355 mV to
++5.115 mV.
+
+.. code-block:: python
+
+    import numpy as np
+    import wfdb
+
+    # -16 mV is below the range of format 212 at this gain and baseline
+    wfdb.write_signals("out", np.array([[0.0], [-16.0]]), fs=360,
+                       kind="physical", formats="212", channel_names=["II"],
+                       units=["mV"], adc_gain=[200], baseline=[1024])
+    # ValueError: physical channel 0 exceeds format 212's valid range
+    # -2047 to 2047 after calibration
 
 Some PhysioNet databases, including the MIT-BIH Arrhythmia Database, were
 digitized with an 11-bit ADC at gain 200 and baseline 1024, so their stored
@@ -1039,11 +1053,16 @@ values below -5.12 mV still write and read back correctly.
 As an example of data that does not fit, in the St Petersburg INCART
 12-lead Arrhythmia Database (version 1.0.0, 75 records, lead II only, no
 missing samples), converting to gain 200 and baseline 1024 puts 2,153,612
-of 34,695,000 samples (6.21%) outside format 212's storage range, so
-``wrsamp`` would raise. A further 27 samples land exactly on -2048 and would
-read back as NaN. Choose a format and gain that cover the physical range,
-or requantize explicitly, and count how many samples would not fit before
-writing.
+of 34,695,000 samples (6.21%) outside format 212's storage range, and a
+further 27 samples land exactly on -2048, so ``write_signals`` would raise.
+Choose a format and gain that cover the physical range, let
+``write_signals`` choose them, or requantize explicitly, and count how many
+samples would not fit before writing.
+
+The legacy ``wrsamp`` behaves differently: ``Record.adc`` does not clip, and
+``wrsamp`` raises ``IndexError`` for values outside the format's storage
+range (for format 212, -2048 to 2047), without a warning. It accepts digital
+-2048, which ``rdrecord`` then reads back as NaN.
 
 The INCART documentation says gains vary from 250 to 1100 adu/mV. The
 ``.hea`` files actually use 240 to 1063 adu/mV (seven records have gain 240
