@@ -1,3 +1,4 @@
+from wfdb.processing._average_beats import AverageBeat, average_beats
 from wfdb.processing._signal_quality import (
     QualityInterval,
     SignalQuality,
