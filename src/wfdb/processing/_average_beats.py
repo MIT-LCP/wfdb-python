@@ -65,7 +65,8 @@ def average_beats(
     start, stop : float, optional
         First and last time of the window relative to each annotation, in
         seconds. Negative times are before the annotation. Both are rounded
-        to the nearest sample of each channel, and both ends are included.
+        to the nearest sample of each channel, with halves rounded away from
+        zero, and both ends are included.
     labels : str or collection of str, optional
         Symbols of the annotations to average over, such as ``"V"`` or
         ``["N", "V"]``. By default, all QRS (beat) annotations.
@@ -93,8 +94,9 @@ def average_beats(
     vary within the window and between channels.
 
     Annotation sample numbers are converted from the sampling frequency of the
-    annotations to that of each channel. If the annotations have no sampling
-    frequency, they are taken to be at the record's.
+    annotations to that of each channel, with the same rounding as ``start``
+    and ``stop``. If the annotations have no sampling frequency, they are taken
+    to be at the record's.
 
     Examples
     --------
@@ -140,11 +142,18 @@ def average_beats(
         channel_fs = fs * spf
         centers = samples
         if channel_fs != ann_fs:
-            centers = np.floor(samples * (channel_fs / ann_fs) + 0.5).astype(np.int64)
-        offsets = np.arange(round(start * channel_fs), round(stop * channel_fs) + 1)
+            centers = _nearest_sample(samples * (channel_fs / ann_fs))
+        first, last = _nearest_sample(np.array([start, stop]) * channel_fs)
+        offsets = np.arange(first, last + 1)
         average, n_beats = _average_windows(values, centers, offsets)
         result[key] = AverageBeat(offsets / channel_fs, average, n_beats, signal.units)
     return result
+
+
+def _nearest_sample(positions: np.ndarray) -> np.ndarray:
+    """Round to whole samples, with halves away from zero."""
+    # Unlike floor(x + 0.5), this keeps a symmetric window symmetric
+    return np.trunc(positions + np.copysign(0.5, positions)).astype(np.int64)
 
 
 def _selected(

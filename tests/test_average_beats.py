@@ -10,21 +10,19 @@ from wfdb.processing import average_beats
 def _record(tmp_path, signals, *, fs=100, samples_per_frame=None, **kwargs):
     """Write signals with a gain of 1 and read them back as a RecordData."""
     n_sig = len(signals)
-    record = wfdb.Record(
-        record_name="rec",
+    signals = [np.ma.asarray(signal, dtype=np.int64) for signal in signals]
+    wfdb.write_signals(
+        tmp_path / "rec",
+        signals if samples_per_frame else np.ma.column_stack(signals),
         fs=fs,
-        n_sig=n_sig,
-        e_d_signal=[np.asarray(signal, dtype=np.int64) for signal in signals],
-        fmt=["16"] * n_sig,
-        samps_per_frame=samples_per_frame or [1] * n_sig,
+        kind="digital",
+        formats="16",
+        channel_names=[f"s{i}" for i in range(n_sig)],
+        units=["mV"] * n_sig,
+        samples_per_frame=samples_per_frame,
         adc_gain=[1.0] * n_sig,
         baseline=[0] * n_sig,
-        units=["mV"] * n_sig,
-        sig_name=[f"s{i}" for i in range(n_sig)],
     )
-    record.set_d_features(expanded=True)
-    record.set_defaults()
-    record.wrsamp(write_dir=str(tmp_path), expanded=True)
     layout = "expanded" if samples_per_frame else "uniform"
     return wfdb.read_record(tmp_path / "rec", layout=layout, **kwargs)
 
@@ -66,7 +64,9 @@ def test_matches_a_direct_average():
     ("fs", "start", "stop", "first", "last"),
     [
         (360, -0.05, 0.05, -18, 18),
-        (250, -0.05, 0.05, -12, 12),
+        (250, -0.05, 0.05, -13, 13),
+        (100, -0.025, 0.025, -3, 3),
+        (100, 0.025, 0.035, 3, 4),
         (128, -0.25, 0.25, -32, 32),
         (360, -0.1, 0.2, -36, 72),
         (100, 0.02, 0.04, 2, 4),
@@ -92,9 +92,7 @@ def test_positions_outside_the_record_are_left_out(tmp_path):
 @pytest.mark.parametrize("kind", ["physical", "digital"])
 def test_missing_samples_are_left_out_of_their_channel(tmp_path, kind):
     signal = np.arange(100)
-    gap = signal.copy()
-    gap[[21, 40, 41]] = -32768  # Format 16's missing sample
-    gap[61] = -32768
+    gap = np.ma.masked_where(np.isin(signal, [21, 40, 41, 61]), signal)
     record = _record(tmp_path, [signal, gap], kind=kind)
     result = average_beats(record, _annotations([20, 40, 60]), start=0, stop=0.01)
     np.testing.assert_array_equal(result["s0"].n_beats, [3, 3])
@@ -157,10 +155,11 @@ def test_no_annotations(tmp_path):
 def test_annotations_relative_to_a_later_start():
     path = "sample-data/100"
     whole = wfdb.read_record(path, layout="uniform")
-    annotations = wfdb.read_annotations(f"{path}.atr", start=1000, stop=5000)
+    annotations = wfdb.read_annotations(f"{path}.atr", start=900, stop=5100)
     part = wfdb.read_record(path, start=900, stop=5100, layout="uniform")
-    relative = wfdb.read_annotations(f"{path}.atr", start=1000, stop=5000)
-    relative.sample = relative.sample - 900
+    relative = wfdb.read_annotations(
+        f"{path}.atr", start=900, stop=5100, relative_samples=True
+    )
     expected = average_beats(whole, annotations)["V5"]
     np.testing.assert_allclose(
         average_beats(part, relative)["V5"].average, expected.average
