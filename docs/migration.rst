@@ -256,6 +256,11 @@ Functions
    * - ``processing.Comparitor``
      - ``processing.Comparator``
      - The same class under its corrected spelling.
+   * - ``processing.sigavg``
+     - ``processing.average_beats(record, annotations)``
+     - Averages a record and annotations that are already in memory, and
+       returns an ``AverageBeat`` for each channel. See
+       `Averaging beats`_.
 
 ``dl_files`` has no newer name. To download a whole PhysioNet project,
 including files other than WFDB records, use ``physionet.download``.
@@ -417,6 +422,56 @@ Processing functions accept the newer argument names alongside the older ones.
    * - ``sig_len``
      - ``n_samples``, ``n_frames``
      - ``compute_hr``, ``bxb``
+
+
+Averaging beats
+---------------
+
+``processing.sigavg`` reads the record and the annotations itself. For
+``processing.average_beats``, read them first:
+
+.. code-block:: python
+
+    # Legacy API
+    from wfdb.processing import sigavg
+
+    table = sigavg("sample-data/100", "atr", stop_range=0.1, return_df=True)
+
+.. code-block:: python
+
+    # Newer API
+    import wfdb
+    from wfdb.processing import average_beats
+
+    record = wfdb.read_record("sample-data/100", layout="uniform")
+    annotations = wfdb.read_annotations("sample-data/100.atr")
+    beats = average_beats(record, annotations, stop=0.1)
+    beats["MLII"].times, beats["MLII"].average
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 70
+
+   * - ``sigavg``
+     - ``average_beats``
+   * - ``pn_dir``
+     - Pass a ``physionet://`` path to the readers (see `Remote sources`_).
+   * - ``start_time``, ``stop_time``
+     - Read the part of the record with ``start`` and ``stop``, in samples.
+       With a later ``start``, read the annotations with the same ``start``
+       and ``relative_samples=True``.
+   * - ``start_range``, ``stop_range``
+     - ``start``, ``stop``. The window always includes both ends, which
+       ``sigavg`` does not guarantee for ``stop_range``.
+   * - ``ann_type``
+     - ``labels``. The default ``None`` selects all beats, as
+       ``ann_type="all"`` does.
+   * - ``return_df``, ``verbose``
+     - No printed output or table. Each ``AverageBeat`` holds the times, the
+       average, the number of beats and the units of one channel.
+
+``average_beats`` leaves out samples that are missing or outside the record,
+whereas ``sigavg`` counts those outside the record as zero.
 
 
 Remote sources
