@@ -1,12 +1,72 @@
 .. _migration:
 
-Migrating to WFDB-Python 6.0
+Migrating to WFDB-Python 7.0
 ============================
 
 WFDB-Python now has readable names for its functions, arguments and
 attributes, alongside the names inherited from the WFDB C tools. This page
-maps the older names to the newer ones and lists the differences that matter
-when switching.
+lists the changes that can break existing code in 7.0 and 6.0, maps the older
+names to the newer ones, and lists the differences that matter when
+switching.
+
+Upgrading from 6.x to 7.0
+-------------------------
+
+WFDB-Python 7.0 follows version 2.0.0 of the WFDB specification. These
+changes can break code written for 6.x:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 45 55
+
+   * - Change
+     - What to do
+   * - ``physionet``, ``aiohttp`` and ``matplotlib`` are no longer installed
+       with ``wfdb``. A function that needs one of them raises an
+       ``ImportError`` that names the extra to install.
+     - Install ``wfdb[cloud]`` to read ``physionet://`` URIs and HTTP URLs
+       and to download from PhysioNet, ``wfdb[plot]`` to plot, or
+       ``wfdb[all]`` for the same packages as before.
+   * - Header comments keep the space after the ``#``, as the specification
+       says, so ``# Age: 63`` gives ``" Age: 63"`` rather than
+       ``"Age: 63"``.
+     - Call ``strip()`` on a comment before matching its start, such as
+       ``comment.strip().startswith("<age>")``.
+   * - ``read_wav`` returns the samples of a .wav file as stored, as
+       ``wav2mit`` does. It used to divide 16-bit samples by 32.
+     - Expect ``d_signal`` of a 16-bit file to be 32 times larger than
+       before.
+   * - ``rdrecord`` and ``rdsamp`` raise ``ValueError`` when ``channels`` or
+       ``channel_names`` selects the same channel more than once.
+       Multi-segment records used to return the repeated channels.
+     - Select each channel once, and index the columns of the returned
+       signals to repeat one.
+   * - The writers reject record and segment names that are longer than 50
+       characters, contain characters other than ASCII letters, digits,
+       underscores and hyphens, or start with a hyphen. ``wrsamp`` and
+       ``Record.wrsamp`` also reject empty units, ADC gains that are infinite
+       or NaN, and comments that contain tabs or line breaks.
+     - Rename such records, and remove tabs and line breaks from comments.
+   * - Checksums are written as signed 16-bit numbers (-32768 to 32767), as
+       WFDB C writes them, rather than 0 to 65535.
+     - Compare checksums modulo 65536, as WFDB C and WFDB Python do. Files
+       written before still read without checksum errors.
+   * - ``processing.sigavg`` is deprecated, and emits a
+       ``DeprecationWarning``.
+     - Use ``processing.average_beats`` (see `Averaging beats`_).
+   * - The internal read and write steps of ``Record`` and ``MultiRecord``
+       have leading-underscore names. Their former names emit a
+       ``DeprecationWarning``.
+     - Use the public methods, such as ``write``, ``wrheader`` or
+       ``calc_checksum``, or the newer functions.
+
+Header files written with ``header_encoding="json"`` can only be read by
+software that follows version 2.0.0 of the specification. WFDB-Python 6.x and
+WFDB C 10.7 do not read them, so keep the default classic headers for records
+that older software needs to read.
+
+Upgrading from 5.x to 6.0
+-------------------------
 
 The 6.0 release changes the recently introduced selected-record API:
 
