@@ -1160,65 +1160,71 @@ read without decompressing the whole file. Archives made by other tools
 may compress their files, and can still be read.
 
 To read a record from an archive, pass the path of the archive,
-including the ``.wfdb`` extension, to ``rdrecord``, ``rdsamp`` or
-``rdheader``. Annotations are read the same way with ``rdann``. To
-write a record into an archive, pass the path of the archive as the
-``wfdb_archive`` argument of ``wrsamp``.
+including the ``.wfdb`` extension, to ``read_record``, ``read_segments`` or
+``read_header``. Annotations are read the same way with ``read_annotations``.
+To write a record into an archive, pass the path of the archive to
+``write_signals`` or ``write_record``, and pass any annotation files to write
+with it as ``annotations``.
 
 .. code-block:: python
 
     import wfdb
 
     # Write a record into an archive
-    wfdb.wrsamp("100", fs=360, units=["mV"], sig_name=["MLII"],
-                p_signal=signal, fmt=["212"], wfdb_archive="100.wfdb")
+    wfdb.write_signals("100.wfdb", signal, fs=360, kind="physical",
+                       formats="212", channel_names=["MLII"], units=["mV"])
 
     # Read the record back, or part of it
-    record = wfdb.rdrecord("100.wfdb")
-    record = wfdb.rdrecord("100.wfdb", sampfrom=1000, sampto=2000)
+    record = wfdb.read_record("100.wfdb", layout="uniform")
+    record = wfdb.read_record("100.wfdb", layout="uniform",
+                              start=1000, stop=2000)
     record = wfdb.read_record("s3://bucket/records/100.wfdb",
                               layout="uniform", start=1000, stop=2000)
 
-    # Put the files of an existing record, including its annotations,
-    # into an archive, and read the annotations
-    from wfdb.io.archive import create_archive
-    create_archive(["100.hea", "100.dat", "100.atr"], "100.wfdb")
-    annotation = wfdb.rdann("100.wfdb", "atr")
+    # Write a record and its annotations into one archive, and read the
+    # annotations
+    record = wfdb.read_record("sample-data/100", layout="uniform",
+                              kind="digital")
+    annotation = wfdb.read_annotations("sample-data/100", annotator="atr")
+    wfdb.write_record("100.wfdb", record, annotations={"atr": annotation})
+    annotation = wfdb.read_annotations("100.wfdb", annotator="atr")
 
 An archive holds a single record, and its header file must be named
 after the archive, so the archive's name is the record name with the
-``.wfdb`` extension. Writing record ``100`` to ``data.wfdb`` raises
-``ValueError``; change ``record_name`` first to use another name. A
-relative ``wfdb_archive`` path is relative to ``write_dir``.
+``.wfdb`` extension.
 
 For a multi-segment record, the archive contains the main header
 together with the header and signal files of each segment.
-``MultiRecord.wrsamp`` writes them all when given ``wfdb_archive``. To
-add annotation files, or other files, to the same archive, open it with
-``WFDBArchive`` and pass the open archive as ``wfdb_archive``. The
-archive is saved when the ``with`` block ends.
+``write_segments`` writes them all when the path ends in ``.wfdb``. It
+names the segments after the record, as ``v102s_0001`` and so on.
+``write_segments`` cannot yet write annotation files. To put a
+multi-segment record and its annotations in one archive, write them to
+a directory, then collect the files with ``create_archive``.
 
 .. code-block:: python
 
-    import wfdb
-    from wfdb.io.archive import WFDBArchive
+    import glob
 
-    record = wfdb.rdrecord("sample-data/multi-segment/fixed1/v102s", m2s=False)
+    import wfdb
+    from wfdb.io.archive import create_archive
+
+    segments = wfdb.read_segments("sample-data/multi-segment/fixed1/v102s",
+                                  layout="uniform")
 
     # Write the record and all its segments into v102s.wfdb
-    record.wrsamp(wfdb_archive="v102s.wfdb")
+    wfdb.write_segments("v102s.wfdb", segments)
 
-    # Or write the record and an annotation file into the same archive
-    with WFDBArchive("v102s.wfdb", mode="w") as archive:
-        record.wrsamp(wfdb_archive=archive)
-        archive.add_file("v102s.atr")
+    # Or write the record and an annotation file, then archive them
+    wfdb.write_segments("out/v102s", segments)
+    wfdb.write_annotations("out/v102s.atr", annotation)
+    create_archive(sorted(glob.glob("out/v102s*")), "v102s.wfdb")
 
     # Read the record as one combined record, or as its segments
-    record = wfdb.rdrecord("v102s.wfdb")
-    multi = wfdb.rdrecord("v102s.wfdb", m2s=False)
+    record = wfdb.read_record("v102s.wfdb", layout="uniform")
+    segments = wfdb.read_segments("v102s.wfdb", layout="uniform")
 
     # Read the header of one segment
-    header = wfdb.read_header("v102s.wfdb", segment="v102s_1")
+    header = wfdb.read_header("v102s.wfdb", segment="v102s_0001")
 
 Archives can be read from local files, HTTP URLs, supported cloud
 storage, and ``physionet://`` URIs. Remote archives must support seeking;
