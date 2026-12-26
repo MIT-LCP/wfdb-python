@@ -72,9 +72,9 @@ def test_cached_single_segment_reads_keep_source_fields_unchanged():
 
     assert source_read.header.signals[1].sig_name == "V5"
     assert source_read.header.comments == (
-        "unnecessary comment",
-        "69 M 1085 1629 x1",
-        "Aldomet, Inderal",
+        " unnecessary comment",
+        " 69 M 1085 1629 x1",
+        " Aldomet, Inderal",
     )
 
     second = read(10, 12, [0])

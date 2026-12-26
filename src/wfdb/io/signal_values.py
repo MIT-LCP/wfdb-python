@@ -516,6 +516,7 @@ class RecordData:
         adc_gain: list[float] | tuple[float, ...] | None = None,
         baseline: list[int] | tuple[int, ...] | None = None,
         annotations: "Mapping[str, Annotation] | None" = None,
+        header_encoding: str = "classic",
     ) -> None:
         """Write this selected view under a new record name.
 
@@ -636,6 +637,7 @@ class RecordData:
             refresh_features=True,
             signed_checksums=True,
             formats_explicit=formats is not None,
+            header_encoding=header_encoding,
         )
 
 

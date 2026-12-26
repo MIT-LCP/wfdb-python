@@ -13,6 +13,7 @@ from wfdb.io import _signal, util
 from wfdb.io._deprecation import deprecated_internal_method
 from wfdb.io.header import (
     HeaderSyntaxError,
+    _is_json_header,
     parse_header_content,
     rx_record,
     rx_segment,
@@ -148,15 +149,21 @@ SEGMENT_SPECS = pd.DataFrame(
 # Specifications of all WFDB header fields, except for comments
 FIELD_SPECS = pd.concat((RECORD_SPECS, SIGNAL_SPECS, SEGMENT_SPECS))
 
+# The same specifications as dictionaries, for code that runs once per field of
+# every signal or segment, where DataFrame lookups dominate the run time.
+_RECORD_SPECS = RECORD_SPECS.to_dict("index")
+_SIGNAL_SPECS = SIGNAL_SPECS.to_dict("index")
+_SEGMENT_SPECS = SEGMENT_SPECS.to_dict("index")
+
 _AUTO_FILE_NAME = object()
 
 
 def _single_segment_write_default(field, current, n_sig, formats, snapshot=None):
     """Resolve one missing header field from explicit values and channel data."""
-    if field in RECORD_SPECS.index:
-        default = RECORD_SPECS.loc[field, "write_default"]
+    if field in _RECORD_SPECS:
+        default = _RECORD_SPECS[field]["write_default"]
         return default if current is None else None
-    if field not in SIGNAL_SPECS.index:
+    if field not in _SIGNAL_SPECS:
         return None
 
     present = (
@@ -164,7 +171,7 @@ def _single_segment_write_default(field, current, n_sig, formats, snapshot=None)
     )
     if field == "file_name" and not present:
         return _AUTO_FILE_NAME
-    default = SIGNAL_SPECS.loc[field, "write_default"]
+    default = _SIGNAL_SPECS[field]["write_default"]
     if default is None or present:
         return None
     if field == "adc_res":
@@ -268,9 +275,9 @@ def _record_header_line(
 ) -> str:
     """Serialize the record line from explicit values and selected fields."""
     line = ""
-    for field in RECORD_SPECS.index:
+    for field in _RECORD_SPECS:
         if field in included:
-            line += RECORD_SPECS.loc[field, "delimiter"]
+            line += _RECORD_SPECS[field]["delimiter"]
             line += _format_record_header_value(field, fields[field])
             if close_counter and field == "base_counter":
                 line += ")"
@@ -289,12 +296,12 @@ def _serialize_single_header_lines(
     ]
     for channel_index, channel in enumerate(channels):
         line = ""
-        for field in SIGNAL_SPECS.index:
+        for field in _SIGNAL_SPECS:
             if (
                 field in signal_write_fields
                 and channel_index in signal_write_fields[field]
             ):
-                line += SIGNAL_SPECS.loc[field, "delimiter"]
+                line += _SIGNAL_SPECS[field]["delimiter"]
                 value = getattr(channel, field)
                 if field == "checksum":
                     # The specification gives checksums as signed 16-bit
@@ -318,9 +325,9 @@ def _serialize_multi_header_lines(
     lines = [_record_header_line(record_fields, write_fields, close_counter=True)]
     for name, length in segments:
         lines.append(
-            SEGMENT_SPECS.loc["seg_name", "delimiter"]
+            _SEGMENT_SPECS["seg_name"]["delimiter"]
             + str(name)
-            + SEGMENT_SPECS.loc["seg_len", "delimiter"]
+            + _SEGMENT_SPECS["seg_len"]["delimiter"]
             + str(length)
         )
     if "comments" in write_fields:
@@ -332,16 +339,18 @@ def _select_record_header_fields(
     record_fields: Mapping[str, object], *, multi_segment: bool
 ) -> list[str]:
     """Choose record-line fields from one captured set of values."""
-    specs = RECORD_SPECS if multi_segment else RECORD_SPECS.drop("n_seg")
+    specs = dict(_RECORD_SPECS)
+    if not multi_segment:
+        del specs["n_seg"]
     selected = []
-    for field in specs.index[-1::-1]:
+    for field in reversed(specs):
         if field in selected:
             continue
-        if specs.loc[field, "write_required"] or record_fields[field] is not None:
+        if specs[field]["write_required"] or record_fields[field] is not None:
             required = field
             while required is not None:
                 selected.append(required)
-                required = specs.loc[required, "dependency"]
+                required = specs[required]["dependency"]
     if record_fields["comments"] is not None:
         selected.append("comments")
     return selected
@@ -354,16 +363,16 @@ def _select_signal_header_fields(
     selected_by_channel = []
     for channel in channels:
         selected = []
-        for field in SIGNAL_SPECS.index[-1::-1]:
+        for field in reversed(_SIGNAL_SPECS):
             if field in selected:
                 continue
-            if SIGNAL_SPECS.loc[field, "write_required"] or (
+            if _SIGNAL_SPECS[field]["write_required"] or (
                 getattr(channel, field) is not None
             ):
                 required = field
                 while required is not None:
                     selected.append(required)
-                    required = SIGNAL_SPECS.loc[required, "dependency"]
+                    required = _SIGNAL_SPECS[required]["dependency"]
         selected_by_channel.append(selected)
     return {
         field: [
@@ -569,8 +578,32 @@ def _check_signal_snapshot_cohesion(snapshot: _SignalFieldSnapshot) -> None:
                 )
 
 
-def _write_header_lines(record_name, header_lines, write_dir, wfdb_archive):
-    """Write explicit header lines to a folder or open archive."""
+_HEADER_ENCODINGS = ("classic", "json")
+
+
+def _check_header_encoding(header_encoding):
+    """Refuse an unknown header encoding, before anything is written."""
+    if header_encoding not in _HEADER_ENCODINGS:
+        raise ValueError(
+            f"header_encoding must be 'classic' or 'json', not {header_encoding!r}"
+        )
+
+
+def _write_header_lines(
+    record_name, header_lines, write_dir, wfdb_archive, header_encoding="classic"
+):
+    """Write explicit header lines to a folder or open archive.
+
+    The lines are those of a classic header. With ``header_encoding="json"``
+    they are converted, and the file is written in JSON.
+
+    """
+    _check_header_encoding(header_encoding)
+    if header_encoding == "json":
+        # Imported here because the module uses the structures defined above
+        from wfdb.io._json_header import _json_header_text
+
+        header_lines = _json_header_text(header_lines).rstrip("\n").split("\n")
     file_name = record_name + ".hea"
     if wfdb_archive is not None:
         content = "".join(f"{line}\n" for line in header_lines)
@@ -580,7 +613,12 @@ def _write_header_lines(record_name, header_lines, write_dir, wfdb_archive):
 
 
 def _write_checked_single_header(
-    header_fields, expanded, validate_field, write_dir, wfdb_archive
+    header_fields,
+    expanded,
+    validate_field,
+    write_dir,
+    wfdb_archive,
+    header_encoding="classic",
 ) -> _SignalFieldSnapshot:
     """Validate and write a single-segment header from explicit fields."""
     validate_field("n_sig")
@@ -657,7 +695,13 @@ def _write_checked_single_header(
         rec_write_fields,
         sig_write_fields,
     )
-    _write_header_lines(header_fields["record_name"], lines, write_dir, wfdb_archive)
+    _write_header_lines(
+        header_fields["record_name"],
+        lines,
+        write_dir,
+        wfdb_archive,
+        header_encoding,
+    )
     return snapshot
 
 
@@ -697,27 +741,27 @@ class BaseHeaderMixin:
         """
         if spec_type == "record":
             write_fields = []
-            record_specs = RECORD_SPECS.copy()
+            record_specs = dict(_RECORD_SPECS)
 
             # Remove the n_seg requirement for single segment items
             if not hasattr(self, "n_seg"):
-                record_specs = record_specs.drop("n_seg")
+                del record_specs["n_seg"]
 
-            for field in record_specs.index[-1::-1]:
+            for field in reversed(record_specs):
                 # Continue if the field has already been included
                 if field in write_fields:
                     continue
                 # If the field is required by default or has been
                 # defined by the user
                 if (
-                    record_specs.loc[field, "write_required"]
+                    record_specs[field]["write_required"]
                     or getattr(self, field) is not None
                 ):
                     req_field = field
                     # Add the field and its recursive dependencies
                     while req_field is not None:
                         write_fields.append(req_field)
-                        req_field = record_specs.loc[req_field, "dependency"]
+                        req_field = record_specs[req_field]["dependency"]
             # Add comments if any
             if self.comments is not None:
                 write_fields.append("comments")
@@ -727,14 +771,13 @@ class BaseHeaderMixin:
         elif spec_type == "signal":
             # List of lists for each channel
             write_fields = []
-            signal_specs = SIGNAL_SPECS.copy()
 
             channels = signal_snapshot.channels if signal_snapshot is not None else None
             n_channels = len(channels) if channels is not None else self.n_sig
             for ch in range(n_channels):
                 # The fields needed for this channel
                 write_fields_ch = []
-                for field in signal_specs.index[-1::-1]:
+                for field in reversed(_SIGNAL_SPECS):
                     if field in write_fields_ch:
                         continue
 
@@ -745,12 +788,12 @@ class BaseHeaderMixin:
                         has_value = item is not None and item[ch] is not None
                     # If the field is required by default or has been defined by the
                     # user
-                    if signal_specs.loc[field, "write_required"] or has_value:
+                    if _SIGNAL_SPECS[field]["write_required"] or has_value:
                         req_field = field
                         # Add the field and its recursive dependencies
                         while req_field is not None:
                             write_fields_ch.append(req_field)
-                            req_field = signal_specs.loc[req_field, "dependency"]
+                            req_field = _SIGNAL_SPECS[req_field]["dependency"]
 
                 write_fields.append(write_fields_ch)
 
@@ -763,7 +806,7 @@ class BaseHeaderMixin:
             }
 
             # Check fields in specification order, independently of hash seed.
-            for field in signal_specs.index:
+            for field in _SIGNAL_SPECS:
                 if field not in present_fields:
                     continue
                 dict_write_fields[field] = []
@@ -792,7 +835,9 @@ class BaseHeaderMixin:
 
         return string_field
 
-    def _write_header_lines(self, header_lines, write_dir, wfdb_archive):
+    def _write_header_lines(
+        self, header_lines, write_dir, wfdb_archive, header_encoding="classic"
+    ):
         """Write the lines of this record's header file.
 
         The file is written to `write_dir`, or into an open .wfdb archive.
@@ -806,13 +851,17 @@ class BaseHeaderMixin:
         wfdb_archive : WFDBArchive or None
             The archive to write the header file to, instead of
             `write_dir`.
+        header_encoding : {"classic", "json"}, optional
+            The encoding of the header file.
 
         Returns
         -------
         N/A
 
         """
-        _write_header_lines(self.record_name, header_lines, write_dir, wfdb_archive)
+        _write_header_lines(
+            self.record_name, header_lines, write_dir, wfdb_archive, header_encoding
+        )
 
     get_write_subset = deprecated_internal_method(_get_write_subset)
     preprocess_header = deprecated_internal_method(_preprocess_header)
@@ -858,7 +907,13 @@ class HeaderMixin(BaseHeaderMixin):
         for f in sfields:
             self._set_default(f, signal_snapshot=snapshot)
 
-    def wrheader(self, write_dir="", expanded=True, wfdb_archive=None):
+    def wrheader(
+        self,
+        write_dir="",
+        expanded=True,
+        wfdb_archive=None,
+        header_encoding="classic",
+    ):
         """Write a WFDB header file.
 
         The signals are not used. Before writing:
@@ -878,6 +933,9 @@ class HeaderMixin(BaseHeaderMixin):
         wfdb_archive : WFDBArchive, optional
             An open .wfdb archive to write the header file to, instead of
             `write_dir`.
+        header_encoding : {"classic", "json"}, optional
+            The encoding of the header file. JSON headers hold the same fields,
+            but cannot be read by versions of WFDB software that predate them.
 
         Returns
         -------
@@ -889,9 +947,11 @@ class HeaderMixin(BaseHeaderMixin):
         must be set beforehand.
 
         """
-        self._write_checked_header(write_dir, expanded, wfdb_archive)
+        self._write_checked_header(write_dir, expanded, wfdb_archive, header_encoding)
 
-    def _write_checked_header(self, write_dir, expanded, wfdb_archive):
+    def _write_checked_header(
+        self, write_dir, expanded, wfdb_archive, header_encoding="classic"
+    ):
         """Validate and write a header from one explicit field snapshot."""
         header_fields = {
             field: getattr(self, field, None)
@@ -908,7 +968,12 @@ class HeaderMixin(BaseHeaderMixin):
             )
 
         return _write_checked_single_header(
-            header_fields, expanded, validate, write_dir, wfdb_archive
+            header_fields,
+            expanded,
+            validate,
+            write_dir,
+            wfdb_archive,
+            header_encoding,
         )
 
     def _get_write_fields(self, signal_snapshot=None):
@@ -1124,7 +1189,7 @@ class MultiHeaderMixin(BaseHeaderMixin):
         for field in self._get_write_fields():
             self._set_default(field)
 
-    def wrheader(self, write_dir="", wfdb_archive=None):
+    def wrheader(self, write_dir="", wfdb_archive=None, header_encoding="classic"):
         """Write a multi-segment WFDB header file.
 
         The signals or segments are not used. Before writing:
@@ -1140,6 +1205,9 @@ class MultiHeaderMixin(BaseHeaderMixin):
         wfdb_archive : WFDBArchive, optional
             An open .wfdb archive to write the header file to, instead of
             `write_dir`.
+        header_encoding : {"classic", "json"}, optional
+            The encoding of the header file. JSON headers hold the same fields,
+            but cannot be read by versions of WFDB software that predate them.
 
         Returns
         -------
@@ -1172,6 +1240,7 @@ class MultiHeaderMixin(BaseHeaderMixin):
             wfdb_archive,
             record_fields=header_fields,
             segments=segments,
+            header_encoding=header_encoding,
         )
 
     def _get_write_fields(self):
@@ -1259,6 +1328,7 @@ class MultiHeaderMixin(BaseHeaderMixin):
         *,
         record_fields=None,
         segments=None,
+        header_encoding="classic",
     ):
         """Write a validated multi-segment header from explicit fields."""
         if record_fields is None:
@@ -1269,7 +1339,7 @@ class MultiHeaderMixin(BaseHeaderMixin):
         if segments is None:
             segments = tuple(zip(self.seg_name, self.seg_len, strict=True))
         lines = _serialize_multi_header_lines(record_fields, segments, write_fields)
-        self._write_header_lines(lines, write_dir, wfdb_archive)
+        self._write_header_lines(lines, write_dir, wfdb_archive, header_encoding)
 
     def _get_sig_segments(self, sig_name=None):
         """Get the numbers of the segments that contain a signal.
@@ -1584,19 +1654,19 @@ def _parse_record_line(record_line: str) -> dict:
         record_line,
     )
 
-    for field in RECORD_SPECS.index:
+    for field in _RECORD_SPECS:
         # Replace empty strings with their read defaults (which are
         # mostly None)
         if field in ("base_time", "base_date"):
             continue
         if record_fields[field] == "":
-            record_fields[field] = RECORD_SPECS.loc[field, "read_default"]
+            record_fields[field] = _RECORD_SPECS[field]["read_default"]
         # Typecast non-empty strings for non-string (numerical/datetime)
         # fields
         else:
-            if RECORD_SPECS.loc[field, "allowed_types"] == int_types:
+            if _RECORD_SPECS[field]["allowed_types"] == int_types:
                 record_fields[field] = int(record_fields[field])
-            elif RECORD_SPECS.loc[field, "allowed_types"] == float_types:
+            elif _RECORD_SPECS[field]["allowed_types"] == float_types:
                 record_fields[field] = float(record_fields[field])
                 # cast fs to an int if it is close
                 if field == "fs":
@@ -1640,7 +1710,7 @@ def _parse_signal_lines(signal_lines):
     signal_fields = {}
 
     # Each dictionary field is a list
-    for field in SIGNAL_SPECS.index:
+    for field in _SIGNAL_SPECS:
         signal_fields[field] = n_sig * [None]
     signal_fields["uncalibrated"] = n_sig * [False]
 
@@ -1673,21 +1743,21 @@ def _parse_signal_lines(signal_lines):
         raw_gain = signal_fields["adc_gain"][ch]
         signal_fields["uncalibrated"][ch] = raw_gain == "" or float(raw_gain) == 0
 
-        for field in SIGNAL_SPECS.index:
+        for field in _SIGNAL_SPECS:
             # Replace empty strings with their read defaults (which are mostly None)
             # Note: Never set a field to None. [None]* n_sig is accurate, indicating
             # that different channels can be present or missing.
             if signal_fields[field][ch] == "":
-                signal_fields[field][ch] = SIGNAL_SPECS.loc[field, "read_default"]
+                signal_fields[field][ch] = _SIGNAL_SPECS[field]["read_default"]
 
                 # Special case: missing baseline defaults to ADCzero if present
                 if field == "baseline" and signal_fields["adc_zero"][ch] != "":
                     signal_fields["baseline"][ch] = int(signal_fields["adc_zero"][ch])
             # Typecast non-empty strings for numerical fields
             else:
-                if SIGNAL_SPECS.loc[field, "allowed_types"] is int_types:
+                if _SIGNAL_SPECS[field]["allowed_types"] is int_types:
                     signal_fields[field][ch] = int(signal_fields[field][ch])
-                elif SIGNAL_SPECS.loc[field, "allowed_types"] is float_types:
+                elif _SIGNAL_SPECS[field]["allowed_types"] is float_types:
                     signal_fields[field][ch] = float(signal_fields[field][ch])
                     # Special case: adc_gain of 0 means 200
                     if field == "adc_gain" and signal_fields["adc_gain"][ch] == 0:
@@ -1712,11 +1782,15 @@ def _parse_header_fields(
     header_content: str,
 ) -> _ParsedSingleSegmentHeader | _ParsedMultiSegmentHeader:
     """Parse a header into its single- or multi-segment field structure."""
+    if _is_json_header(header_content):
+        # Imported here because the module uses the structures defined above
+        from wfdb.io._json_header import _parse_json_header
+
+        return _parse_json_header(header_content)
     header_lines, comment_lines = parse_header_content(header_content)
     record_fields = _ParsedRecordLine(**_parse_record_line(header_lines[0]))
-    comments = tuple(
-        line[2:] if line.startswith("# ") else line[1:] for line in comment_lines
-    )
+    # The comment is the text right after the "#", spaces included
+    comments = tuple(line[1:] for line in comment_lines)
 
     if record_fields.n_seg is None:
         signals = None

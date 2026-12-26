@@ -1471,6 +1471,7 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
         kind: str | None = None,
         layout: str | None = None,
         signal_alignment: str | None = None,
+        header_encoding: str = "classic",
     ) -> None:
         """Write this record's current signal values to a destination path.
 
@@ -1492,6 +1493,8 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
             Alignment of the selected values. Required when any channel has
             nonzero skew. This does not shift samples. Either value has no
             effect when the record has no skew.
+        header_encoding : {"classic", "json"}, optional
+            The encoding of the header file, as for ``write_record``.
 
         Returns
         -------
@@ -1504,10 +1507,17 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
             kind=kind,
             layout=layout,
             signal_alignment=signal_alignment,
+            header_encoding=header_encoding,
         )
 
     @deprecated_legacy_name("Record.wrsamp", "Record.write")
-    def wrsamp(self, expanded=False, write_dir="", wfdb_archive=None):
+    def wrsamp(
+        self,
+        expanded=False,
+        write_dir="",
+        wfdb_archive=None,
+        header_encoding="classic",
+    ):
         """Write a WFDB header file and any associated dat files from this object.
 
         With ``expanded=False``, an existing ``d_signal`` is written. If it is
@@ -1571,6 +1581,8 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
             existing archive at that path. A relative path is relative to
             `write_dir`. A WFDBArchive must be opened in write mode, and is left
             open.
+        header_encoding : {"classic", "json"}, optional
+            The encoding of the header file.
 
         Returns
         -------
@@ -1589,6 +1601,7 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
 
         """
         check_cloud_write(write_dir, wfdb_archive)
+        _header._check_header_encoding(header_encoding)
         if self.n_sig is None:
             raise ValueError(
                 "n_sig must be set before calling Record.wrsamp(); "
@@ -1609,7 +1622,11 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
             if self.n_sig and self.file_name:
                 self._warn_about_replacing_other_files(write_dir)
             with staged_cloud_write(write_dir, self.record_name + ".hea") as staging:
-                self.wrsamp(expanded=expanded, write_dir=staging)
+                self.wrsamp(
+                    expanded=expanded,
+                    write_dir=staging,
+                    header_encoding=header_encoding,
+                )
             return
 
         if getattr(self, "source_segments", None) is not None:
@@ -1626,7 +1643,10 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
             writable.set_d_features(expanded=expanded)
             writable.set_defaults()
             writable.wrsamp(
-                expanded=expanded, write_dir=write_dir, wfdb_archive=wfdb_archive
+                expanded=expanded,
+                write_dir=write_dir,
+                wfdb_archive=wfdb_archive,
+                header_encoding=header_encoding,
             )
             return
 
@@ -1663,7 +1683,9 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
         self.skew = skew_to_write
 
         try:
-            _write_prepared_files(self, expanded, write_dir, wfdb_archive)
+            _write_prepared_files(
+                self, expanded, write_dir, wfdb_archive, header_encoding
+            )
         finally:
             self.skew = skew
             if converted:
@@ -2064,7 +2086,13 @@ class MultiRecord(BaseRecord, _header.MultiHeaderMixin):
             return None
         return tuple(views)
 
-    def wrsamp(self, expanded=False, write_dir="", wfdb_archive=None):
+    def wrsamp(
+        self,
+        expanded=False,
+        write_dir="",
+        wfdb_archive=None,
+        header_encoding="classic",
+    ):
         """Write a multi-segment header and the headers and dat files of its segments.
 
         Without `wfdb_archive`, the files are written into a temporary folder
@@ -2104,6 +2132,8 @@ class MultiRecord(BaseRecord, _header.MultiHeaderMixin):
             pass a `wfdb.io.archive.WFDBArchive` opened in write mode
             instead. It is left open, and the archive is saved when it is
             closed.
+        header_encoding : {"classic", "json"}, optional
+            The encoding of every header file written.
 
         Returns
         -------
@@ -2129,9 +2159,14 @@ class MultiRecord(BaseRecord, _header.MultiHeaderMixin):
 
         """
         check_cloud_write(write_dir, wfdb_archive)
+        _header._check_header_encoding(header_encoding)
         if is_cloud_path(write_dir):
             with staged_cloud_write(write_dir, self.record_name + ".hea") as staging:
-                self.wrsamp(expanded=expanded, write_dir=staging)
+                self.wrsamp(
+                    expanded=expanded,
+                    write_dir=staging,
+                    header_encoding=header_encoding,
+                )
             return
 
         # Validate the segments before writing anything.
@@ -2141,7 +2176,7 @@ class MultiRecord(BaseRecord, _header.MultiHeaderMixin):
         if wfdb_archive is not None:
             # An archive opened from a path is discarded if writing fails
             with archive_for_writing(wfdb_archive, write_dir) as archive:
-                self._write_segments(expanded, write_dir, archive)
+                self._write_segments(expanded, write_dir, archive, header_encoding)
             return
 
         # Write the files into a temporary directory first, and move them into
@@ -2151,10 +2186,12 @@ class MultiRecord(BaseRecord, _header.MultiHeaderMixin):
         with tempfile.TemporaryDirectory(
             dir=write_dir or os.curdir, prefix=".wfdb-"
         ) as staging:
-            self._write_segments(expanded, staging, None)
+            self._write_segments(expanded, staging, None, header_encoding)
             _move_files_into_place(staging, write_dir or os.curdir)
 
-    def _write_segments(self, expanded, write_dir, wfdb_archive):
+    def _write_segments(
+        self, expanded, write_dir, wfdb_archive, header_encoding="classic"
+    ):
         """Write the multi-segment header, and the files of each segment.
 
         Parameters
@@ -2165,6 +2202,8 @@ class MultiRecord(BaseRecord, _header.MultiHeaderMixin):
             The directory in which to write the files.
         wfdb_archive : WFDBArchive or None
             The archive to write the files into, if any.
+        header_encoding : {"classic", "json"}, optional
+            The encoding of the header files.
 
         Returns
         -------
@@ -2172,13 +2211,20 @@ class MultiRecord(BaseRecord, _header.MultiHeaderMixin):
 
         """
         # Perform field validity and cohesion checks, and write the header file.
-        self.wrheader(write_dir=write_dir, wfdb_archive=wfdb_archive)
+        self.wrheader(
+            write_dir=write_dir,
+            wfdb_archive=wfdb_archive,
+            header_encoding=header_encoding,
+        )
         # Perform record validity and cohesion checks, and write the associated
         # segments. Empty segments ('~') have no files.
         for seg in self.segments:
             if seg is not None:
                 seg.wrsamp(
-                    expanded=expanded, write_dir=write_dir, wfdb_archive=wfdb_archive
+                    expanded=expanded,
+                    write_dir=write_dir,
+                    wfdb_archive=wfdb_archive,
+                    header_encoding=header_encoding,
                 )
 
     def _check_segment_signals(self, expanded):
@@ -5167,7 +5213,7 @@ def _warn_about_replacing_other_files(record_name, file_names, write_dir):
         )
 
 
-def _write_model_header(writer, expanded, write_dir, archive):
+def _write_model_header(writer, expanded, write_dir, archive, header_encoding):
     """Write a model header from its current fields without encoder methods."""
     values = vars(writer)
     header_fields = {
@@ -5203,7 +5249,7 @@ def _write_model_header(writer, expanded, write_dir, archive):
         )
 
     return _header._write_checked_single_header(
-        header_fields, expanded, validate, write_dir, archive
+        header_fields, expanded, validate, write_dir, archive, header_encoding
     )
 
 
@@ -5217,7 +5263,9 @@ def _write_model_dats(writer, snapshot, expanded, write_dir, archive):
     _signal._write_dat_files(snapshot, digital, expanded, write_dir, archive)
 
 
-def _write_prepared_files(writer, expanded, write_dir, wfdb_archive):
+def _write_prepared_files(
+    writer, expanded, write_dir, wfdb_archive, header_encoding="classic"
+):
     """Write checked header and signal files from prepared encoder fields."""
     # A layout header with no signal files has only a header to write.
     has_signal_files = writer.n_sig > 0 and (
@@ -5243,9 +5291,13 @@ def _write_prepared_files(writer, expanded, write_dir, wfdb_archive):
         writer._warn_about_replacing_other_files(write_dir)
     with archive_for_writing(wfdb_archive, write_dir) as archive:
         if isinstance(writer, _WriteModel):
-            snapshot = _write_model_header(writer, expanded, write_dir, archive)
+            snapshot = _write_model_header(
+                writer, expanded, write_dir, archive, header_encoding
+            )
         else:
-            snapshot = writer._write_checked_header(write_dir, expanded, archive)
+            snapshot = writer._write_checked_header(
+                write_dir, expanded, archive, header_encoding
+            )
         if has_signal_files:
             if isinstance(writer, _WriteModel):
                 _write_model_dats(writer, snapshot, expanded, write_dir, archive)
@@ -5946,8 +5998,10 @@ class _WriteModel:
         refresh_features: bool = False,
         signed_checksums: bool = False,
         formats_explicit: bool = False,
+        header_encoding: str = "classic",
     ) -> None:
         """Validate, prepare, and encode this model without a Record adapter."""
+        _header._check_header_encoding(header_encoding)
         self.record_name = name
         self.file_name = _destination_file_names(self.file_name, name, self.n_sig)
         expanded = self.layout == "expanded"
@@ -6030,7 +6084,7 @@ class _WriteModel:
                 )
         if signed_checksums and self.checksums_from_values:
             self.checksum = [(value + 32768) % 65536 - 32768 for value in self.checksum]
-        self._write_files(write_dir, archive_path)
+        self._write_files(write_dir, archive_path, header_encoding)
 
     def _adc_values_for_write(self, expanded):
         """Convert the selected physical arrays without a Record method."""
@@ -6151,18 +6205,24 @@ class _WriteModel:
             if digital is not None:
                 _validate_encoded_digital_values_for_write(digital, self.fmt, expanded)
 
-    def _write_files(self, write_dir: str, archive_path) -> None:
+    def _write_files(self, write_dir: str, archive_path, header_encoding: str) -> None:
         """Write the prepared model through the shared low-level encoders."""
         check_cloud_write(write_dir, archive_path)
         if is_cloud_path(write_dir):
             if self.n_sig and self.file_name:
                 self._warn_about_replacing_other_files(write_dir)
             with staged_cloud_write(write_dir, self.record_name + ".hea") as staging:
-                self._write_files(staging, None)
+                self._write_files(staging, None, header_encoding)
             return
 
         self._check_writable_formats()
-        _write_prepared_files(self, self.layout == "expanded", write_dir, archive_path)
+        _write_prepared_files(
+            self,
+            self.layout == "expanded",
+            write_dir,
+            archive_path,
+            header_encoding,
+        )
 
     def _check_writable_formats(self) -> None:
         """Reject unsupported formats before physical-to-digital conversion."""
@@ -6222,6 +6282,7 @@ def write_record(
     adc_gain: list[float] | tuple[float, ...] | None = None,
     baseline: list[int] | tuple[int, ...] | None = None,
     annotations: "Mapping[str, Annotation] | None" = None,
+    header_encoding: str = "classic",
 ) -> None:
     """Write the current values of a ``Record`` or ``RecordData`` to ``path``.
 
@@ -6269,6 +6330,10 @@ def write_record(
         An archive is saved only if everything is written; separate files
         are written one at a time, so a failure while writing them, such as
         a full disk, can leave the record without some of its annotations.
+    header_encoding : {"classic", "json"}, optional
+        The encoding of the header file: the classic text lines (the default)
+        or JSON. JSON headers hold the same fields, but cannot be read by
+        versions of WFDB software that predate them.
 
     Returns
     -------
@@ -6322,6 +6387,7 @@ def write_record(
             adc_gain=adc_gain,
             baseline=baseline,
             annotations=annotations,
+            header_encoding=header_encoding,
         )
         return
     if isinstance(record, MultiRecord):
@@ -6373,7 +6439,13 @@ def write_record(
         record, selected_field, selected_layout, signal_alignment
     )
     _write_model_and_annotations(
-        model, record_name, write_dir, stem, archive_path, annotations
+        model,
+        record_name,
+        write_dir,
+        stem,
+        archive_path,
+        annotations,
+        header_encoding=header_encoding,
     )
 
 
@@ -6396,6 +6468,7 @@ def wrsamp(
     base_datetime=None,
     write_dir="",
     wfdb_archive=None,
+    header_encoding="classic",
 ):
     """Write a single segment WFDB record with a header and any dat files.
 
@@ -6457,6 +6530,8 @@ def wrsamp(
         existing archive at that path. A relative path is relative to
         `write_dir`. A WFDBArchive must be opened in write mode, and is left
         open.
+    header_encoding : {"classic", "json"}, optional
+        The encoding of the header file, as for ``write_record``.
 
     Returns
     -------
@@ -6591,7 +6666,12 @@ def wrsamp(
         expanded = False
 
     # Write the record files - header and associated dat
-    record.wrsamp(write_dir=write_dir, expanded=expanded, wfdb_archive=wfdb_archive)
+    record.wrsamp(
+        write_dir=write_dir,
+        expanded=expanded,
+        wfdb_archive=wfdb_archive,
+        header_encoding=header_encoding,
+    )
 
 
 @deprecated_legacy_name("dl_database", "download_records")

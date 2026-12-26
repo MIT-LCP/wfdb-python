@@ -89,29 +89,41 @@ jobs:
     name: bxb differential / WFDB 10.7.0
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    env:
+      WFDB_SHA256: a12b9c87cf69bb3e759c4c6ab946f82b9fafdc62f3c8022db8a629bb2732d4b6
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.0
       - name: Install Python 3.11
         run: uv python install 3.11
       - name: Install WFDB build dependencies
+        id: image
         run: |
           sudo apt-get update
           sudo apt-get install -y gcc make libflac-dev libcurl4-gnutls-dev
+          echo "os=$ImageOS" >> "$GITHUB_OUTPUT"
+      # PhysioNet can be unreachable, so only download the source on a cache miss
+      - name: Restore WFDB Software Package 10.7.0
+        id: wfdb-cache
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/wfdb-install
+          key: wfdb-${{ steps.image.outputs.os }}-${{ env.WFDB_SHA256 }}
       - name: Build WFDB Software Package 10.7.0
+        if: steps.wfdb-cache.outputs.cache-hit != 'true'
         shell: bash
         run: |
           set -euo pipefail
           curl -fsSL --retry 3 \
             https://physionet.org/physiotools/archives/wfdb-10.7/wfdb-10.7.0.tar.gz \
             -o "$RUNNER_TEMP/wfdb-10.7.0.tar.gz"
-          echo "a12b9c87cf69bb3e759c4c6ab946f82b9fafdc62f3c8022db8a629bb2732d4b6  $RUNNER_TEMP/wfdb-10.7.0.tar.gz" \
-            | sha256sum --check -
+          echo "$WFDB_SHA256  $RUNNER_TEMP/wfdb-10.7.0.tar.gz" | sha256sum --check -
           tar -xzf "$RUNNER_TEMP/wfdb-10.7.0.tar.gz" -C "$RUNNER_TEMP"
           cd "$RUNNER_TEMP/wfdb-10.7.0"
           ./configure --prefix="$RUNNER_TEMP/wfdb-install"
           make install
-          echo "$RUNNER_TEMP/wfdb-install/bin" >> "$GITHUB_PATH"
+      - name: Add WFDB to PATH
+        run: echo "$RUNNER_TEMP/wfdb-install/bin" >> "$GITHUB_PATH"
       - name: Verify bxb is installed
         run: command -v bxb
       - name: Compare all four seeds with bxb

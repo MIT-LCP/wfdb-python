@@ -77,6 +77,10 @@ Filters
 
 .. autofunction:: sigavg
 
+.. autofunction:: average_beats
+
+.. autoclass:: AverageBeat
+
 QRS Detectors
 -------------
 

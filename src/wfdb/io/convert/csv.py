@@ -389,7 +389,7 @@ def csv2ann(
     onset_2,description_2
     ...,...
 
-    2) A duration is specified for some events.
+    2) A duration is specified for some events. It is empty or 0 for the others.
 
     onset,duration,description
     onset_1,duration_1,description_1

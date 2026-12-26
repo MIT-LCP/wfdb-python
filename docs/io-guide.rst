@@ -872,8 +872,18 @@ timestamps only give the record's start time::
         times, fs=125, sequence=sequence_numbers, sequence_fs=1000,
     )
 
+Each ``TimedSegment`` records why it starts in ``reason`` (``"start"``,
+``"gap"``, ``"channels"``, or ``"max_duration"``). For any segment that
+follows a gap (regardless of ``reason``), ``gap_frames`` and ``gap_seconds``
+give the size of the preceding gap, measured from the sequence numbers if given
+or from the times otherwise, and are ``None`` when the segment is the first or
+follows the previous one directly.
+
 Where the source says which samples are missing or invalid, check the
 segments against it too.
+
+``split_segments`` and ``TimedSegment`` are provisional, so their details may
+change in a minor release.
 
 ``MultiRecord.segment_views`` is a read-only snapshot derived from the current
 ``seg_name`` and ``seg_len`` lists. Each descriptor also has an ``index``,

@@ -12,12 +12,30 @@ class HeaderSyntaxError(ValueError):
     """Invalid syntax found in a WFDB header file."""
 
 
+def _is_json_header(content: str) -> bool:
+    """Return whether the text of a header file is in the JSON encoding.
+
+    A classic header can never start with '{'.
+
+    """
+    return content.removeprefix("\ufeff").lstrip(" \t\r\n").startswith("{")
+
+
 def _decode_header_bytes(content: bytes) -> str:
-    """Decode a whole header as UTF-8, falling back to Latin-1."""
+    """Decode a whole header as UTF-8.
+
+    A classic header that is not UTF-8 is decoded as Latin-1. A JSON header
+    must be UTF-8.
+
+    """
     try:
         return content.decode("utf-8")
     except UnicodeDecodeError:
-        return content.decode("latin-1")
+        text = content.decode("latin-1")
+        start = content.removeprefix(b"\xef\xbb\xbf").lstrip(b" \t\r\n")
+        if start.startswith(b"{"):
+            raise HeaderSyntaxError("invalid JSON header: it is not UTF-8") from None
+        return text
 
 
 # Record line pattern. Format:

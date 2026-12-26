@@ -470,6 +470,48 @@ def test_rdann_fs_without_header(tmp_path):
     assert ann.fs is None
 
 
+@pytest.mark.parametrize(
+    "resolution, expected",
+    [
+        ("3.6e2", 360),
+        ("3.60E+02", 360),
+        ("3600e-1", 360),
+        (".36e3", 360),
+        ("1e999", None),
+        ("1e-999", None),
+    ],
+)
+def test_annotation_time_resolution_with_exponent(tmp_path, resolution, expected):
+    """Read the whole number and ignore resolutions that overflow or underflow."""
+    path = tmp_path / "beats.atr"
+    ann = wfdb.Annotation(
+        "beats",
+        "atr",
+        np.array([0, 360, 720]),
+        symbol=['"', "N", "N"],
+        aux_note=[f"## time resolution: {resolution}", "", ""],
+    )
+    wfdb.write_annotations(path, ann, write_fs=False)
+    ann = wfdb.read_annotations(path)
+    assert ann.fs == expected
+    assert ann.sample.tolist() == [360, 720]
+
+
+@pytest.mark.parametrize("fs", [1.25e-5, 1e-9])
+def test_small_annotation_time_resolution_round_trip(tmp_path, fs):
+    path = tmp_path / "slow.atr"
+    ann = wfdb.Annotation("slow", "atr", np.array([1]), symbol=["N"], fs=fs)
+    wfdb.write_annotations(path, ann)
+    assert wfdb.read_annotations(path).fs == fs
+
+
+@pytest.mark.parametrize("fs", [np.nan, np.inf])
+def test_nonfinite_annotation_time_resolution(tmp_path, fs):
+    ann = wfdb.Annotation("beats", "atr", np.array([1]), symbol=["N"], fs=fs)
+    with pytest.raises(ValueError, match="positive finite"):
+        wfdb.write_annotations(tmp_path / "beats.atr", ann)
+
+
 def test_rdann_fs_header_error(tmp_path, monkeypatch):
     """Errors other than a missing header are raised, not ignored."""
     wfdb.wrann("err", "atr", np.array([10, 20]), symbol=["N", "N"], write_dir=tmp_path)

@@ -15,7 +15,7 @@ from wfdb.io._coreio import (
     _split_path,
     warn_deprecated_pn_dir,
 )
-from wfdb.io._signal import _checksum
+from wfdb.io._signal import BIT_RES, _checksum, _digi_nan
 from wfdb.io.annotation import Annotation, format_ann_from_df, wrann
 from wfdb.io.record import SIG_UNITS, Record, rdrecord
 
@@ -68,6 +68,43 @@ def _block_duration_field(block_frames, fs):
         if len(field) <= 8:
             break
     return field
+
+
+def _physical_range_fields(physical_min, physical_max):
+    """Return a physical range as text for the EDF header.
+
+    Both ends are rounded to the same decimal place, so that rounding a range
+    around 0 does not shift the signal.
+
+    Parameters
+    ----------
+    physical_min : float
+        The physical value of the digital minimum.
+    physical_max : float
+        The physical value of the digital maximum.
+
+    Returns
+    -------
+    list of str
+        The two ends, as precise as the 8 characters of their header fields
+        allow.
+
+    """
+    values = [physical_min, physical_max]
+    decimals = 7 - math.floor(math.log10(max(abs(v) for v in values)))
+    while True:
+        fields = []
+        for value in values:
+            field = f"{value:.{max(decimals, 0)}f}"
+            if "." in field:
+                field = field.rstrip("0").rstrip(".")
+            if len(field) > 8:
+                # An exponent is shorter for very large and very small values
+                field = f"{value * 10.0**decimals:.0f}e{-decimals}"
+            fields.append(field)
+        if all(len(field) <= 8 for field in fields):
+            return fields
+        decimals -= 1
 
 
 @warn_deprecated_pn_dir
@@ -642,6 +679,9 @@ def wfdb_to_edf(
     standard signal and unit names specified for EDF is permitted but not
     enforced by `wfdb_to_edf`.
 
+    EDF has no value for missing samples. They are written as the digital value
+    -32768, whatever the format of the WFDB record, as WFDB's ``mit2edf`` does.
+
     Parameters
     ----------
     record_name : str
@@ -821,28 +861,19 @@ def wfdb_to_edf(
     physical_max = []
     # Calculate the physical and digital extrema
     for i in range(record.n_sig):
-        # Invalid ADC resolution in input .hea file
-        if record.adc_res[i] < 1:
-            # Guess the ADC resolution based on format
-            if record.fmt[i] == "24":
-                temp_adc_res = 24
-            elif record.fmt[i] == "32":
-                temp_adc_res = 32
-            elif record.fmt[i] == "80":
-                temp_adc_res = 8
-            elif record.fmt[i] == "212":
-                temp_adc_res = 12
-            elif (record.fmt[i] == "310") or (record.fmt[i] == "311"):
-                temp_adc_res = 10
-            else:
-                temp_adc_res = 16
-        else:
-            temp_adc_res = record.adc_res[i]
+        # An ADC resolution that is omitted or 0 is unknown, so use the resolution
+        # of the signal format. EDF stores up to 16 bits.
+        adc_res = min(record.adc_res[i] or BIT_RES[record.fmt[i]], 16)
         # Determine the physical and digital extrema
-        digital_max.append(int(record.adc_zero[i] + (1 << (temp_adc_res - 1)) - 1))
-        digital_min.append(int(record.adc_zero[i] - (1 << (temp_adc_res - 1))))
+        adc_zero = record.adc_zero[i] or 0
+        digital_max.append(int(adc_zero + (1 << (adc_res - 1)) - 1))
+        digital_min.append(int(adc_zero - (1 << (adc_res - 1))))
         physical_max.append((digital_max[i] - record.baseline[i]) / record.adc_gain[i])
         physical_min.append((digital_min[i] - record.baseline[i]) / record.adc_gain[i])
+    physical_fields = [
+        _physical_range_fields(pmin, pmax)
+        for pmin, pmax in zip(physical_min, physical_max)
+    ]
 
     # The maximum record name length to write is 80 bytes
     if len(record_name_out) > 80:
@@ -853,6 +884,8 @@ def wfdb_to_edf(
     # The maximum signal name length to write is 16 bytes
     sig_name_write = len(record.sig_name) * []
     for s in record.sig_name:
+        # The label is left blank if the header has no signal description
+        s = s or ""
         if len(s) > 16:
             sig_name_write.append(s[:15] + "\0")
         else:
@@ -908,6 +941,13 @@ def wfdb_to_edf(
     else:
         temp_data = record.adc()
         temp_data = [v for v in np.transpose(temp_data)]
+
+    # Each WFDB format has its own value for missing samples. Write -32768 for all
+    # of them, as mit2edf does.
+    for sig, fmt in zip(temp_data, record.fmt):
+        invalid = _digi_nan(fmt)
+        if invalid is not None:
+            sig[sig == invalid] = -32768
 
     # EDF stores 16-bit samples, and casting would wrap larger values silently
     for sig, name in zip(temp_data, record.sig_name):
@@ -1048,20 +1088,12 @@ def wfdb_to_edf(
             )
 
         # Physical minimum (e.g., -500 or 34) (8 bytes each)
-        for pmin in physical_min:
-            f.write(
-                struct.pack("<8s", f"{pmin:g}".encode("ascii")).replace(
-                    b"\x00", b"\x20"
-                )
-            )
+        for pmin, _ in physical_fields:
+            f.write(struct.pack("<8s", pmin.encode("ascii")).replace(b"\x00", b"\x20"))
 
         # Physical maximum (e.g., 500 or 40) (8 bytes each)
-        for pmax in physical_max:
-            f.write(
-                struct.pack("<8s", f"{pmax:g}".encode("ascii")).replace(
-                    b"\x00", b"\x20"
-                )
-            )
+        for _, pmax in physical_fields:
+            f.write(struct.pack("<8s", pmax.encode("ascii")).replace(b"\x00", b"\x20"))
 
         # Digital minimum (e.g., -2048) (8 bytes each)
         for dmin in digital_min:

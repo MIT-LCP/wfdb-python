@@ -2,6 +2,7 @@ import copy
 
 import numpy as np
 from scipy import signal
+from scipy.ndimage import minimum_filter1d
 
 from wfdb.io.record import Record
 from wfdb.processing._api_aliases import keyword_alias
@@ -213,13 +214,47 @@ class XQRS:
             [float(fc_low) * 2 / self.fs, float(fc_high) * 2 / self.fs],
             "pass",
         )
-        self.sig_f = signal.filtfilt(
-            b, a, self.sig[self.sampfrom : self.sampto], axis=0
-        )
+        sig = self.sig[self.sampfrom : self.sampto]
+
+        # A single NaN would spread to the whole filtered signal, so draw a line
+        # across missing samples first.
+        missing = np.isnan(sig)
+        self._in_gap = None
+        if missing.any():
+            # Samples with nothing but missing samples within `qrs_radius`
+            self._in_gap = minimum_filter1d(missing, 2 * self.qrs_radius + 1)
+            sig = sig.copy()
+            sig[missing] = np.interp(
+                np.flatnonzero(missing), np.flatnonzero(~missing), sig[~missing]
+            )
+
+        self.sig_f = signal.filtfilt(b, a, sig, axis=0)
         # Save the passband gain (x2 due to double filtering)
         self.filter_gain = (
             get_filter_gain(b, a, np.mean([fc_low, fc_high]), self.fs) * 2
         )
+
+    def _find_peaks(self, sig):
+        """Find the local peaks of a filtered signal, except those in a gap.
+
+        The filtered signal is not exactly zero in a gap. The detection threshold
+        falls while no beats are found, so what is left would become beats.
+
+        Parameters
+        ----------
+        sig : ndarray
+            The filtered or integrated signal.
+
+        Returns
+        -------
+        ndarray
+            The indices of the local peaks.
+
+        """
+        peak_inds = find_local_peaks(sig, radius=self.qrs_radius)
+        if self._in_gap is not None:
+            peak_inds = peak_inds[~self._in_gap[peak_inds]]
+        return peak_inds
 
     def _mwi(self):
         """Apply moving wave integration (MWI) with a Ricker (Mexican hat) wavelet.
@@ -253,7 +288,7 @@ class XQRS:
             * 2
         )
         self.transform_gain = self.filter_gain * self.mwi_gain
-        self.peak_inds_i = find_local_peaks(self.sig_i, radius=self.qrs_radius)
+        self.peak_inds_i = self._find_peaks(self.sig_i)
         self.n_peaks_i = len(self.peak_inds_i)
 
     def _learn_init_params(self, n_calib_beats=8):
@@ -294,7 +329,7 @@ class XQRS:
             print("Learning initial signal parameters...")
 
         # Find the local peaks of the signal.
-        peak_inds_f = find_local_peaks(self.sig_f, self.qrs_radius)
+        peak_inds_f = self._find_peaks(self.sig_f)
 
         # Peak numbers at least qrs_width away from signal boundaries
         peak_nums_r = np.where(peak_inds_f > self.qrs_width)[0]
@@ -724,8 +759,16 @@ class XQRS:
         self.sampto = sampto
         self.verbose = verbose
 
+        # Don't attempt to run without any samples to detect beats in
+        missing = np.isnan(self.sig[sampfrom:sampto])
+        if missing.size and missing.all():
+            self.qrs_inds = np.empty(0)
+            if self.verbose:
+                print("All samples are missing. Detection skipped.")
+            return
+
         # Don't attempt to run on a flat signal
-        if np.max(self.sig) == np.min(self.sig):
+        if np.nanmax(self.sig) == np.nanmin(self.sig):
             self.qrs_inds = np.empty(0)
             if self.verbose:
                 print("Flat signal. Detection skipped.")
@@ -757,8 +800,8 @@ def xqrs_detect(sig, fs, sampfrom=0, sampto="end", conf=None, learn=True, verbos
     Parameters
     ----------
     signal : ndarray
-        The input ECG signal to apply the QRS detection on. ``sig`` remains
-        an alias.
+        The input ECG signal to apply the QRS detection on. Missing samples
+        (NaN) are skipped. ``sig`` remains an alias.
     fs : int, float
         The sampling frequency of the input signal.
     sampfrom : int, optional

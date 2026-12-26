@@ -127,19 +127,19 @@ def sigavg(
     )
     indices = np.rint(times * rec.fs).astype(np.int64)
 
-    n_beats = 0
+    samples = ann.sample[selected]
+    n_beats = len(samples)
+    baseline = np.array(rec.baseline)
     initial_sig_avgs = np.zeros((times.shape[0], rec.n_sig))
 
-    for samp in ann.sample[selected]:
-        for c, i in enumerate(indices):
-            for j in range(rec.n_sig):
-                # A negative NumPy index wraps to the end of the record.
-                # Pad in digital units so calibration yields physical zero.
-                if 0 <= samp + i < rec.sig_len:
-                    initial_sig_avgs[c][j] += rec.d_signal[samp + i][j]
-                else:
-                    initial_sig_avgs[c][j] += rec.baseline[j]
-        n_beats += 1
+    # Add up all beats for one window position at a time.
+    for c, i in enumerate(indices):
+        positions = samples + i
+        # A negative NumPy index wraps to the end of the record.
+        # Pad in digital units so calibration yields physical zero.
+        inside = (positions >= 0) & (positions < rec.sig_len)
+        initial_sig_avgs[c] = rec.d_signal[positions[inside]].sum(axis=0)
+        initial_sig_avgs[c] += np.count_nonzero(~inside) * baseline
 
     if n_beats < 1:
         raise Exception("No beats found")
