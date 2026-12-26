@@ -1268,7 +1268,7 @@ def _get_wfdb_plot_items(record, annotation, plot_sym, plot_aux=False):
         # Get channels
         chan = annotation.chan
         if chan is None:
-            # wrann also puts annotations without channels on channel 0
+            # write_annotations also puts annotations without channels on channel 0
             chan = np.zeros(len(annotation.sample), dtype="int")
         ann_chans = set(chan)
         # There are no annotation channels if the annotation is empty

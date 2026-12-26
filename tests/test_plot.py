@@ -445,7 +445,7 @@ def test_plot_wfdb_annotation_without_chan():
     record = wfdb.read_record("sample-data/100", layout="uniform", stop=360)
     annotation = wfdb.Annotation("100", "qrs", np.array([36, 72]), symbol=["N", "V"])
 
-    fig = wfdb.plot_wfdb(record, annotation, plot_sym=True, return_fig=True)
+    fig = record.plot(annotation=annotation, plot_sym=True, return_fig=True)
     plt.close(fig)
 
     np.testing.assert_allclose(fig.axes[0].lines[1].get_xdata(), [0.1, 0.2])
@@ -459,7 +459,7 @@ def test_plot_wfdb_empty_annotation():
     annotation = wfdb.read_annotations("sample-data/100.atr", start=100, stop=300)
     assert annotation.n_annotations == 0
 
-    fig = wfdb.plot_wfdb(record, annotation, plot_sym=True, return_fig=True)
+    fig = record.plot(annotation=annotation, plot_sym=True, return_fig=True)
     plt.close(fig)
 
     assert [len(ax.lines) for ax in fig.axes] == [1, 1]
