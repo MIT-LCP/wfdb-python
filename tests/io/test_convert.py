@@ -1520,6 +1520,7 @@ class TestReadWav:
 
         record = read_wav("in.wav", delete_file=False, record_only=True)
         assert record.sig_len == 3
+        assert record.fs == 100
         np.testing.assert_array_equal(record.d_signal, expected)
 
         # The same samples as a header for the .wav file gives, like wav2mit writes
