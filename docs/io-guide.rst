@@ -872,9 +872,15 @@ timestamps only give the record's start time::
         times, fs=125, sequence=sequence_numbers, sequence_fs=1000,
     )
 
+Callers that know from their source where a recording was interrupted can
+also pass ``breaks``, one boolean per sample, with ``True`` where a new
+segment must start. Breaks are applied alongside gaps, channel changes and
+``max_duration``, and segments after a break start from the time, or
+sequence number, of their first sample.
+
 Each ``TimedSegment`` records why it starts in ``reason`` (``"start"``,
-``"gap"``, ``"channels"``, or ``"max_duration"``). For any segment that
-follows a gap (regardless of ``reason``), ``gap_frames`` and ``gap_seconds``
+``"gap"``, ``"break"``, ``"channels"``, or ``"max_duration"``). For any segment
+that follows a gap (regardless of ``reason``), ``gap_frames`` and ``gap_seconds``
 give the size of the preceding gap, measured from the sequence numbers if given
 or from the times otherwise, and are ``None`` when the segment is the first or
 follows the previous one directly.
