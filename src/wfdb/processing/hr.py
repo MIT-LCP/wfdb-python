@@ -236,9 +236,11 @@ def ann2rr(
         The time in the record, in seconds, at which to stop. Only
         intervals ending at or before this time are returned.
     format : str, optional
-        Print intervals in the specified format. By default, intervals are
-        printed in units of sample intervals. Other formats include
-        's' (seconds), 'm' (minutes), 'h' (hours). Set to 'None' for samples.
+        Print intervals in the specified format: 's' (seconds), 'm' (minutes)
+        or 'h' (hours). The default, 'None', gives sample intervals. Any
+        other value raises a ValueError. WFDB's ann2rr also accepts 't', which
+        prints the time at the end of each interval rather than the interval
+        itself; that is not supported here.
     as_array : bool, optional
         If True, return an 'ndarray', else print the output.
     all_annotations : bool, optional
@@ -255,9 +257,9 @@ def ann2rr(
     Raises
     ------
     ValueError
-        If `start_time` is after `stop_time`, or if the annotation file has
-        no sampling frequency and `format`, `start_time` or `stop_time` needs
-        one.
+        If `format` is not one of None, 's', 'm' or 'h', if `start_time` is
+        after `stop_time`, or if the annotation file has no sampling
+        frequency and `format`, `start_time` or `stop_time` needs one.
 
     Examples
     --------
@@ -267,6 +269,9 @@ def ann2rr(
     array([ 77, 293])
 
     """
+    if format not in (None, "s", "m", "h"):
+        raise ValueError(f"format must be None, 's', 'm' or 'h', not {format!r}")
+
     if start_time is not None and stop_time is not None and start_time > stop_time:
         raise ValueError("start_time must not be after stop_time")
 
