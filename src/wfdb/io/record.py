@@ -5702,6 +5702,12 @@ def _write_adc_gain_baseline(fmt, pmin, pmax):
         baseline = int(np.ceil(baseline) if pmin > 0 else np.floor(baseline))
         if dmin != baseline:
             gain = (dmin - baseline) / pmin
+        elif pmin != 0:
+            # pmin is less than one digital step from 0, so rounding could
+            # put a sample outside [dmin, dmax]. Map pmax to dmax.
+            if pmin < 0:
+                baseline = dmin + 1
+            gain = (dmax - baseline) / pmax
 
     if baseline > _signal.MAX_I32:
         gain = (_signal.MAX_I32 - dmin) / abs(pmin)

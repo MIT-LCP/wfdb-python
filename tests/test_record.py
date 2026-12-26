@@ -1739,6 +1739,35 @@ class TestSignal:
         expected_gain = (2147483647 - (-32768)) / abs(base_value)
         np.testing.assert_allclose(record.adc_gain[0], expected_gain, rtol=1e-3)
 
+    @pytest.mark.parametrize("sign", [1, -1])
+    def test_minimum_within_one_step_of_zero(self, tmp_path, sign):
+        """A minimum close to 0 is neither lost nor out of range."""
+        # One step of format 212 over this range is about 0.000244
+        p_signal = np.array([[sign * 0.0002], [0.5], [1.0]])
+
+        wfdb.wrsamp(
+            "small_minimum",
+            fs=250,
+            units=["mV"],
+            sig_name=["I"],
+            p_signal=p_signal,
+            fmt=["212"],
+            write_dir=str(tmp_path),
+        )
+        wfdb.write_signals(
+            tmp_path / "small_minimum_signals",
+            p_signal,
+            fs=250,
+            kind="physical",
+            formats="212",
+            channel_names=["I"],
+            units=["mV"],
+        )
+
+        for name in ("small_minimum", "small_minimum_signals"):
+            record = wfdb.rdrecord(str(tmp_path / name))
+            np.testing.assert_allclose(record.p_signal, p_signal, atol=1 / 4000)
+
     def test_adc_gain_min_boundary(self, temp_path):
         """Exercise the MIN_I32 clamp path.
 

@@ -732,6 +732,13 @@ class SignalMixin:
             # adc_gain is already correct. Avoid dividing by 0.
             if dmin != baseline:
                 adc_gain = (dmin - baseline) / pmin
+            elif pmin != 0:
+                # pmin is less than one digital step from 0, so rounding
+                # could put a sample outside [dmin, dmax]. Keep the whole
+                # range inside it by mapping pmax to dmax.
+                if pmin < 0:
+                    baseline = dmin + 1
+                adc_gain = (dmax - baseline) / pmax
 
         # Remap signal if baseline exceeds boundaries.
         # This may happen if pmax < 0
