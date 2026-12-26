@@ -33,14 +33,19 @@ def find_peaks(sig):
     if len(sig) == 0:
         return np.empty([0]), np.empty([0])
 
-    # Compare neighbors to avoid integer overflow and inf - inf on flat sections.
     sig = np.asarray(sig)
+    # NaNs compare unequal to themselves, even in object arrays. Ordering
+    # them in an object array can raise on Windows, so use a placeholder
+    # for the comparisons and mark the affected slopes as missing below.
+    missing = np.not_equal(sig, sig)
+    has_missing = missing.any()
+    if has_missing and sig.dtype.kind == "O":
+        sig = np.where(missing, 0, sig)
+
+    # Compare neighbors to avoid integer overflow and inf - inf on flat sections.
     left, right = sig[:-1], sig[1:]
     slopes = np.subtract(right > left, right < left, dtype=np.int8)
-    # NaNs compare unequal to themselves, even in object arrays. Mark both
-    # slopes next to each NaN so a gap cannot look like a flat section.
-    missing = np.not_equal(sig, sig)
-    if missing.any():
+    if has_missing:
         slopes = np.where(missing[:-1] | missing[1:], np.nan, slopes)
 
     slope_changes = np.diff(slopes)
