@@ -13,6 +13,7 @@ from wfdb.io import _signal, util
 from wfdb.io._deprecation import deprecated_internal_method
 from wfdb.io.header import (
     HeaderSyntaxError,
+    _is_json_header,
     parse_header_content,
     rx_record,
     rx_segment,
@@ -577,8 +578,32 @@ def _check_signal_snapshot_cohesion(snapshot: _SignalFieldSnapshot) -> None:
                 )
 
 
-def _write_header_lines(record_name, header_lines, write_dir, wfdb_archive):
-    """Write explicit header lines to a folder or open archive."""
+_HEADER_ENCODINGS = ("classic", "json")
+
+
+def _check_header_encoding(header_encoding):
+    """Refuse an unknown header encoding, before anything is written."""
+    if header_encoding not in _HEADER_ENCODINGS:
+        raise ValueError(
+            f"header_encoding must be 'classic' or 'json', not {header_encoding!r}"
+        )
+
+
+def _write_header_lines(
+    record_name, header_lines, write_dir, wfdb_archive, header_encoding="classic"
+):
+    """Write explicit header lines to a folder or open archive.
+
+    The lines are those of a classic header. With ``header_encoding="json"``
+    they are converted, and the file is written in JSON.
+
+    """
+    _check_header_encoding(header_encoding)
+    if header_encoding == "json":
+        # Imported here because the module uses the structures defined above
+        from wfdb.io._json_header import _json_header_text
+
+        header_lines = _json_header_text(header_lines).rstrip("\n").split("\n")
     file_name = record_name + ".hea"
     if wfdb_archive is not None:
         content = "".join(f"{line}\n" for line in header_lines)
@@ -588,7 +613,12 @@ def _write_header_lines(record_name, header_lines, write_dir, wfdb_archive):
 
 
 def _write_checked_single_header(
-    header_fields, expanded, validate_field, write_dir, wfdb_archive
+    header_fields,
+    expanded,
+    validate_field,
+    write_dir,
+    wfdb_archive,
+    header_encoding="classic",
 ) -> _SignalFieldSnapshot:
     """Validate and write a single-segment header from explicit fields."""
     validate_field("n_sig")
@@ -665,7 +695,13 @@ def _write_checked_single_header(
         rec_write_fields,
         sig_write_fields,
     )
-    _write_header_lines(header_fields["record_name"], lines, write_dir, wfdb_archive)
+    _write_header_lines(
+        header_fields["record_name"],
+        lines,
+        write_dir,
+        wfdb_archive,
+        header_encoding,
+    )
     return snapshot
 
 
@@ -799,7 +835,9 @@ class BaseHeaderMixin:
 
         return string_field
 
-    def _write_header_lines(self, header_lines, write_dir, wfdb_archive):
+    def _write_header_lines(
+        self, header_lines, write_dir, wfdb_archive, header_encoding="classic"
+    ):
         """Write the lines of this record's header file.
 
         The file is written to `write_dir`, or into an open .wfdb archive.
@@ -813,13 +851,17 @@ class BaseHeaderMixin:
         wfdb_archive : WFDBArchive or None
             The archive to write the header file to, instead of
             `write_dir`.
+        header_encoding : {"classic", "json"}, optional
+            The encoding of the header file.
 
         Returns
         -------
         N/A
 
         """
-        _write_header_lines(self.record_name, header_lines, write_dir, wfdb_archive)
+        _write_header_lines(
+            self.record_name, header_lines, write_dir, wfdb_archive, header_encoding
+        )
 
     get_write_subset = deprecated_internal_method(_get_write_subset)
     preprocess_header = deprecated_internal_method(_preprocess_header)
@@ -865,7 +907,13 @@ class HeaderMixin(BaseHeaderMixin):
         for f in sfields:
             self._set_default(f, signal_snapshot=snapshot)
 
-    def wrheader(self, write_dir="", expanded=True, wfdb_archive=None):
+    def wrheader(
+        self,
+        write_dir="",
+        expanded=True,
+        wfdb_archive=None,
+        header_encoding="classic",
+    ):
         """Write a WFDB header file.
 
         The signals are not used. Before writing:
@@ -885,6 +933,9 @@ class HeaderMixin(BaseHeaderMixin):
         wfdb_archive : WFDBArchive, optional
             An open .wfdb archive to write the header file to, instead of
             `write_dir`.
+        header_encoding : {"classic", "json"}, optional
+            The encoding of the header file. JSON headers hold the same fields,
+            but cannot be read by versions of WFDB software that predate them.
 
         Returns
         -------
@@ -896,9 +947,11 @@ class HeaderMixin(BaseHeaderMixin):
         must be set beforehand.
 
         """
-        self._write_checked_header(write_dir, expanded, wfdb_archive)
+        self._write_checked_header(write_dir, expanded, wfdb_archive, header_encoding)
 
-    def _write_checked_header(self, write_dir, expanded, wfdb_archive):
+    def _write_checked_header(
+        self, write_dir, expanded, wfdb_archive, header_encoding="classic"
+    ):
         """Validate and write a header from one explicit field snapshot."""
         header_fields = {
             field: getattr(self, field, None)
@@ -915,7 +968,12 @@ class HeaderMixin(BaseHeaderMixin):
             )
 
         return _write_checked_single_header(
-            header_fields, expanded, validate, write_dir, wfdb_archive
+            header_fields,
+            expanded,
+            validate,
+            write_dir,
+            wfdb_archive,
+            header_encoding,
         )
 
     def _get_write_fields(self, signal_snapshot=None):
@@ -1131,7 +1189,7 @@ class MultiHeaderMixin(BaseHeaderMixin):
         for field in self._get_write_fields():
             self._set_default(field)
 
-    def wrheader(self, write_dir="", wfdb_archive=None):
+    def wrheader(self, write_dir="", wfdb_archive=None, header_encoding="classic"):
         """Write a multi-segment WFDB header file.
 
         The signals or segments are not used. Before writing:
@@ -1147,6 +1205,9 @@ class MultiHeaderMixin(BaseHeaderMixin):
         wfdb_archive : WFDBArchive, optional
             An open .wfdb archive to write the header file to, instead of
             `write_dir`.
+        header_encoding : {"classic", "json"}, optional
+            The encoding of the header file. JSON headers hold the same fields,
+            but cannot be read by versions of WFDB software that predate them.
 
         Returns
         -------
@@ -1179,6 +1240,7 @@ class MultiHeaderMixin(BaseHeaderMixin):
             wfdb_archive,
             record_fields=header_fields,
             segments=segments,
+            header_encoding=header_encoding,
         )
 
     def _get_write_fields(self):
@@ -1266,6 +1328,7 @@ class MultiHeaderMixin(BaseHeaderMixin):
         *,
         record_fields=None,
         segments=None,
+        header_encoding="classic",
     ):
         """Write a validated multi-segment header from explicit fields."""
         if record_fields is None:
@@ -1276,7 +1339,7 @@ class MultiHeaderMixin(BaseHeaderMixin):
         if segments is None:
             segments = tuple(zip(self.seg_name, self.seg_len, strict=True))
         lines = _serialize_multi_header_lines(record_fields, segments, write_fields)
-        self._write_header_lines(lines, write_dir, wfdb_archive)
+        self._write_header_lines(lines, write_dir, wfdb_archive, header_encoding)
 
     def _get_sig_segments(self, sig_name=None):
         """Get the numbers of the segments that contain a signal.
@@ -1719,6 +1782,11 @@ def _parse_header_fields(
     header_content: str,
 ) -> _ParsedSingleSegmentHeader | _ParsedMultiSegmentHeader:
     """Parse a header into its single- or multi-segment field structure."""
+    if _is_json_header(header_content):
+        # Imported here because the module uses the structures defined above
+        from wfdb.io._json_header import _parse_json_header
+
+        return _parse_json_header(header_content)
     header_lines, comment_lines = parse_header_content(header_content)
     record_fields = _ParsedRecordLine(**_parse_record_line(header_lines[0]))
     comments = tuple(

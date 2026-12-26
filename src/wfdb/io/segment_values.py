@@ -342,7 +342,9 @@ class SegmentedRecordData:
             segments=entries,
         )
 
-    def write(self, path, *, signal_alignment=None, formats=None) -> None:
+    def write(
+        self, path, *, signal_alignment=None, formats=None, header_encoding="classic"
+    ) -> None:
         """Write the selected segments as a multi-segment WFDB record.
 
         The destination is a local record stem, a supported cloud URI, or a
@@ -361,10 +363,18 @@ class SegmentedRecordData:
         formats : str or sequence of str, optional
             Target storage format for every channel, or one format per
             selected channel in master order, as for ``write_segments``.
+        header_encoding : {"classic", "json"}, optional
+            The encoding of every header file written.
         """
         from wfdb.io._segment_write import write_segments
 
-        write_segments(path, self, signal_alignment=signal_alignment, formats=formats)
+        write_segments(
+            path,
+            self,
+            signal_alignment=signal_alignment,
+            formats=formats,
+            header_encoding=header_encoding,
+        )
 
     def plot(
         self,

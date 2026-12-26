@@ -418,6 +418,9 @@ def _describe_header_error(source, name, error):
     """Give line and field context for common malformed header references."""
     if not isinstance(error, HeaderSyntaxError):
         return str(error)
+    # The line-based hints below apply only to classic headers
+    if str(error).startswith("invalid JSON header"):
+        return str(error)
     try:
         lines = [
             (number, line.strip())
@@ -500,6 +503,8 @@ def _check_segment_length(source, name, header, expected_len, issues):
         header is not None
         and expected_len is not None
         and header.sig_len != expected_len
+        # A layout header may leave out its length of 0
+        and not (expected_len == 0 and header.sig_len is None)
     ):
         issues.append(
             source.issue(

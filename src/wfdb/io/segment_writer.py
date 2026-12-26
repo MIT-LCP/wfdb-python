@@ -82,6 +82,9 @@ class SegmentedRecordWriter:
         segment. Only used with a variable layout.
     comments : sequence of str, optional
         Comments for the master header.
+    header_encoding : {"classic", "json"}, optional
+        The encoding of every header file written: the classic text lines (the
+        default) or JSON.
 
     Examples
     --------
@@ -112,7 +115,9 @@ class SegmentedRecordWriter:
         tolerance=None,
         layout_calibration=None,
         comments=None,
+        header_encoding="classic",
     ):
+        _header._check_header_encoding(header_encoding)
         if layout not in ("variable", "fixed"):
             raise ValueError("layout must be 'variable' or 'fixed'")
         if (
@@ -169,6 +174,7 @@ class SegmentedRecordWriter:
         self._start = start
         self._formats = formats
         self._tolerance = tolerance
+        self._header_encoding = header_encoding
 
         self._segments = []  # (name, frames), "~" for gaps
         self._frames = 0
@@ -357,6 +363,7 @@ class SegmentedRecordWriter:
                     formats=formats,
                     adc_gain=adc_gain,
                     baseline=baseline,
+                    header_encoding=self._header_encoding,
                 )
             else:
                 from wfdb.io.signal_write import write_signals
@@ -376,6 +383,7 @@ class SegmentedRecordWriter:
                     base_date=date,
                     base_time=time,
                     comments=comments,
+                    header_encoding=self._header_encoding,
                 )
             header = read_header(target)
             for file_name in os.listdir(work):
@@ -546,7 +554,7 @@ class SegmentedRecordWriter:
         name = f"{self._name}_layout"
         fields = self._record_fields(name, segments=None, frames=0)
         signals = [self._layout_signal(signal) for signal in self._signal_order]
-        _write_layout_lines(self._staging, name, fields, signals)
+        _write_layout_lines(self._staging, name, fields, signals, self._header_encoding)
         self._segments.insert(0, (name, 0))
 
     def _write_master_header(self):
@@ -559,7 +567,9 @@ class SegmentedRecordWriter:
         lines = _header._serialize_multi_header_lines(
             fields, self._segments, fields_to_write
         )
-        _header._write_header_lines(self._name, lines, self._staging, None)
+        _header._write_header_lines(
+            self._name, lines, self._staging, None, self._header_encoding
+        )
 
     def _commit(self):
         if self._archive:
