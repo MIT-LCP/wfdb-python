@@ -23,7 +23,8 @@ UNALIGNED_FMTS = ["212", "310", "311", "24"]
 COMPRESSED_FMTS = ["508", "516", "524"]
 # Formats which are stored in offset binary form
 OFFSET_FMTS = ["80", "160"]
-# All WFDB dat formats - https://www.physionet.org/physiotools/wag/signal-5.htm
+# All WFDB dat formats, as given by the WFDB specification:
+# https://github.com/wfdb/wfdb-spec/blob/v2.0.0/spec/encodings/signal-files.md
 DAT_FMTS = ALIGNED_FMTS + UNALIGNED_FMTS + COMPRESSED_FMTS
 # Formats that wr_dat_file can encode.
 WRITABLE_FMTS = ("80", "212", "16", "24", "32", "508", "516", "524")

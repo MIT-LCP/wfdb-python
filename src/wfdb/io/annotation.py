@@ -28,8 +28,8 @@ class Annotation:
     WFDB annotation file with `rdann`.
 
     The attributes of the Annotation object give information about the
-    annotation as specified by:
-    https://www.physionet.org/physiotools/wag/annot-5.htm
+    annotation as specified by the WFDB specification:
+    https://github.com/wfdb/wfdb-spec/blob/v2.0.0/spec/encodings/annotation-files.md
 
     Call `show_annotation_labels()` to see the standard annotation codes. Any
     text used to label annotations that are not one of these codes should go in

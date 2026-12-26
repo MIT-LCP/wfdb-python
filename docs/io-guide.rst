@@ -995,13 +995,15 @@ The same checks are available from Python:
 Baseline and ADC zero
 ---------------------
 
-The `WFDB header specification
-<https://physionet.org/physiotools/wag/header-5.htm>`_ defines ``baseline``
-as the digital sample value that corresponds to zero physical units.
-``adc_zero`` describes the midpoint of the digitizer's input range. These
-values can differ. When reading physical samples, WFDB uses
+The WFDB specification defines the `baseline`_ as the sample value, in ADC
+units, that corresponds to zero physical units, and the `ADC zero`_ as the
+sample value the ADC would produce for an input in the middle of its range.
+These values can differ. When reading physical samples, WFDB uses
 ``(digital_sample - baseline) / adc_gain``, even if ``adc_zero`` has another
 value.
+
+.. _baseline: https://github.com/wfdb/wfdb-spec/blob/v2.0.0/spec/model/signals.md#baseline
+.. _ADC zero: https://github.com/wfdb/wfdb-spec/blob/v2.0.0/spec/model/signals.md#adc-zero
 
 The `MIT-BIH Noise Stress Test Database
 <https://physionet.org/content/nstdb/1.0.0/>`_ illustrates why this matters.
