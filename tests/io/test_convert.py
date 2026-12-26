@@ -1267,20 +1267,24 @@ class TestWfdbToWav:
         wfdb_to_wav(f"sample-data/{record_name}", output_filename=wav_file)
 
         # Samples are offset by the ADC zero and shifted to fill 16 bits
-        record = rdrecord(f"sample-data/{record_name}", physical=False)
-        shift = np.array([16 - res for res in record.adc_res])
-        expected = (record.d_signal - record.adc_zero) << shift
+        record = wfdb.read_record(
+            f"sample-data/{record_name}", layout="uniform", kind="digital"
+        )
+        metadata = record.metadata
+        shift = np.array([16 - ch.storage.adc_res for ch in metadata.channels])
+        adc_zero = [ch.storage.adc_zero for ch in metadata.channels]
+        expected = (record.signals.values - adc_zero) << shift
 
         with wave.open(wav_file, "rb") as wav:
-            assert wav.getnchannels() == record.n_sig
+            assert wav.getnchannels() == metadata.n_signals
             assert wav.getsampwidth() == 2
-            assert wav.getframerate() == record.fs
-            assert wav.getnframes() == record.sig_len
-            frames = wav.readframes(record.sig_len)
+            assert wav.getframerate() == metadata.fs
+            assert wav.getnframes() == metadata.n_frames
+            frames = wav.readframes(metadata.n_frames)
         samples = np.frombuffer(frames, dtype="<i2").reshape(expected.shape)
         np.testing.assert_array_equal(samples, expected)
 
-    @pytest.mark.parametrize("record_name", ["100", "test01_00s_frame"])
+    @pytest.mark.parametrize("record_name", ["100", "test01_00s_frame", "3000003_0003"])
     def test_write_header(self, tmp_path, monkeypatch, record_name):
         """The header written with write_header=True describes the .wav file."""
         record_path = os.path.abspath(f"sample-data/{record_name}")
@@ -1288,12 +1292,15 @@ class TestWfdbToWav:
         wfdb_to_wav(record_path, write_header=True)
 
         # Read back as one sample per frame, with the same physical values
-        record = rdrecord(record_name)
-        expected = rdrecord(record_path)
-        assert record.samps_per_frame == [1] * expected.n_sig
-        np.testing.assert_array_equal(record.p_signal, expected.p_signal)
-        digital = rdrecord(record_name, physical=False)
-        assert digital.checksum == digital.calc_checksum()
+        record = wfdb.read_record(record_name, layout="uniform")
+        expected = wfdb.read_record(record_path, layout="uniform")
+        channels = record.metadata.channels
+        assert len(channels) == expected.metadata.n_signals
+        assert all(ch.storage.samples_per_frame == 1 for ch in channels)
+        np.testing.assert_array_equal(record.signals.values, expected.signals.values)
+        digital = wfdb.read_record(record_name, layout="uniform", kind="digital")
+        checksums = digital.signals.values.sum(axis=0) % 65536
+        assert [ch.storage.checksum % 65536 for ch in channels] == checksums.tolist()
 
     @staticmethod
     def read_wav(wav_file, n_sig):
