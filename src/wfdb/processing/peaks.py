@@ -1,4 +1,5 @@
 import numpy as np
+import pandas as pd
 from scipy.ndimage import median_filter
 
 from wfdb.processing._api_aliases import keyword_alias
@@ -181,11 +182,13 @@ def correct_peaks(
     Parameters
     ----------
     signal : ndarray
-        The 1d signal array. ``sig`` remains an alias.
+        The 1d signal array. Missing samples (NaN) are skipped. ``sig``
+        remains an alias.
     peak_indices : np array
         Array of the original peak indices. ``peak_inds`` remains an alias.
     search_radius : int
-        The radius within which the original peaks may be shifted.
+        The radius within which the original peaks may be shifted. A peak
+        with only missing samples in this radius is not shifted.
     smooth_window_size : int
         The window size of the moving average filter applied on the
         signal. Peak distance is calculated on the difference between
@@ -211,8 +214,14 @@ def correct_peaks(
     sig_len = sig.shape[0]
     n_peaks = len(peak_inds)
 
+    # A NaN would spread to all smoothed samples within half a window, so draw a
+    # line across missing samples first
+    filled = sig
+    if np.isnan(sig).any():
+        filled = pd.Series(sig).interpolate(limit_direction="both").values
+
     # Subtract the smoothed signal from the original
-    sig = sig - smooth(sig=sig, window_size=smooth_window_size)
+    sig = sig - smooth(sig=filled, window_size=smooth_window_size)
 
     # Shift peaks to local maxima
     if peak_dir == "up":
@@ -250,9 +259,10 @@ def correct_peaks(
             peak_up=False,
         )
 
-        # Choose the direction with the biggest deviation
-        up_dist = np.mean(np.abs(sig[shifted_peak_inds_up]))
-        down_dist = np.mean(np.abs(sig[shifted_peak_inds_down]))
+        # Choose the direction with the biggest deviation. Peaks left on a missing
+        # sample are the same in both directions, so the sums compare like the means.
+        up_dist = np.nansum(np.abs(sig[shifted_peak_inds_up]))
+        down_dist = np.nansum(np.abs(sig[shifted_peak_inds_down]))
 
         if up_dist >= down_dist:
             shifted_peak_inds = shifted_peak_inds_up
@@ -272,11 +282,13 @@ def shift_peaks(sig, peak_inds, search_radius, peak_up):
     Parameters
     ----------
     signal : ndarray
-        The 1d signal array. ``sig`` remains an alias.
+        The 1d signal array. Missing samples (NaN) are skipped. ``sig``
+        remains an alias.
     peak_indices : np array
         Array of the original peak indices. ``peak_inds`` remains an alias.
     search_radius : int
-        The radius within which the original peaks may be shifted.
+        The radius within which the original peaks may be shifted. A peak
+        with only missing samples in this radius is not shifted.
     peak_up : bool
         Whether the expected peak direction is up.
 
@@ -312,10 +324,13 @@ def shift_peaks(sig, peak_inds, search_radius, peak_up):
             max(0, ind - search_radius) : min(ind + search_radius + 1, sig_len)
         ]
 
-        if peak_up:
-            shift_inds[i] = np.argmax(local_sig)
+        if local_sig.size and np.isnan(local_sig).all():
+            # There is no sample to shift to, so keep the peak where it is
+            shift_inds[i] = min(ind, search_radius)
+        elif peak_up:
+            shift_inds[i] = np.nanargmax(local_sig)
         else:
-            shift_inds[i] = np.argmin(local_sig)
+            shift_inds[i] = np.nanargmin(local_sig)
 
     # May have to adjust early values
     for i in range(n_peaks):
