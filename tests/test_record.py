@@ -1765,8 +1765,9 @@ class TestSignal:
         )
 
         for name in ("small_minimum", "small_minimum_signals"):
-            record = wfdb.rdrecord(str(tmp_path / name))
-            np.testing.assert_allclose(record.p_signal, p_signal, atol=1 / 4000)
+            record = wfdb.read_record(tmp_path / name, layout="uniform")
+            values = np.ma.filled(record.signals.values, np.nan)
+            np.testing.assert_allclose(values, p_signal, atol=1 / 4000)
 
     def test_adc_gain_min_boundary(self, temp_path):
         """Exercise the MIN_I32 clamp path.
