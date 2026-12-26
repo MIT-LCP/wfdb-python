@@ -14,6 +14,9 @@ def find_peaks(sig):
     - Soft peak: a peak that is either /-*\ or \-*/.
       In this case we define the middle as the peak.
 
+    Missing samples (NaN) separate the signal into sections. A peak cannot
+    span a gap.
+
     Parameters
     ----------
     signal : np array
@@ -48,7 +51,8 @@ def find_peaks(sig):
 
     # A flat top or bottom is entered and left by two changes of slope with the
     # same sign, with no other change between them. The peak is the midpoint.
-    changes = np.flatnonzero(np.abs(tmp) >= 1)
+    # Keep NaNs between changes so we never pair slopes across a gap.
+    changes = np.flatnonzero(tmp != 0)
     values = tmp[changes]
     flat = np.flatnonzero((np.abs(values[:-1]) == 1) & (values[:-1] == values[1:]))
     soft_peaks = (changes[flat] + changes[flat + 1]) // 2 + 1
