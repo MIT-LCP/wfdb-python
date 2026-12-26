@@ -123,6 +123,23 @@ def test_unknown_checksum_is_not_read_as_zero(tmp_path):
     assert wfdb.read_header(record).signals[0].checksum is None
 
 
+@pytest.mark.parametrize(
+    ("encoding", "checksums"), [("classic", [7, 0]), ("json", [7, None])]
+)
+def test_wrheader_with_an_unknown_checksum_before_a_name(tmp_path, encoding, checksums):
+    header = _minimal(number_of_frames=4)
+    header["files"][0]["signals"] = [{"name": "I", "checksum": 7}, {"name": "II"}]
+    read = wfdb.rdheader(_write(tmp_path, "rec", header))
+    out = tmp_path / "out"
+    out.mkdir()
+    read.wrheader(write_dir=str(out), header_encoding=encoding)
+    written = wfdb.rdheader(str(out / "rec"))
+    assert written.sig_name == ["I", "II"]
+    assert written.checksum == checksums
+    # The record itself is left as it was
+    assert read.checksum == [7, None]
+
+
 def test_later_minor_version_ignores_unknown_keys(tmp_path):
     header = _minimal(wfdb_version="2.1", x_site="A")
     header["files"][0]["x_file"] = 1

@@ -449,11 +449,15 @@ def _record_values(record_line: str) -> tuple[dict, bool]:
     return out, True
 
 
-def _file_items(signal_lines: Sequence[str], frames_given: bool) -> list[dict]:
+def _file_items(
+    signal_lines: Sequence[str],
+    frames_given: bool,
+    unknown_checksums: Sequence[int] = (),
+) -> list[dict]:
     """Return the items of 'files' for the signal lines of a classic header."""
     files = []
     previous = None
-    for line in signal_lines:
+    for channel, line in enumerate(signal_lines):
         match = rx_signal.fullmatch(line)
         if match is None:
             raise HeaderSyntaxError(f"invalid syntax in signal line: {line!r}")
@@ -499,13 +503,16 @@ def _file_items(signal_lines: Sequence[str], frames_given: bool) -> list[dict]:
         if given["init_value"]:
             signal["initial_value"] = int(given["init_value"])
         # Without a number of frames, a checksum of 0 is a placeholder
-        if given["checksum"] and (frames_given or int(given["checksum"])):
+        known = channel not in unknown_checksums
+        if known and given["checksum"] and (frames_given or int(given["checksum"])):
             signal["checksum"] = (int(given["checksum"]) + 32768) % 65536 - 32768
         files[-1]["signals"].append(signal)
     return files
 
 
-def _json_header_text(header_lines: Sequence[str]) -> str:
+def _json_header_text(
+    header_lines: Sequence[str], unknown_checksums: Sequence[int] = ()
+) -> str:
     """Convert the lines of a classic header to the text of a JSON header.
 
     Parameters
@@ -513,6 +520,9 @@ def _json_header_text(header_lines: Sequence[str]) -> str:
     header_lines : sequence of str
         The record line, the signal or segment lines, and the comment lines,
         each of which starts with '#'.
+    unknown_checksums : sequence of int, optional
+        Channels whose checksum in the lines is only a placeholder. It is left
+        out of the JSON header.
 
     Returns
     -------
@@ -539,7 +549,9 @@ def _json_header_text(header_lines: Sequence[str]) -> str:
             segments.append({**segment, "length": int(match["seg_len"])})
         out["segments"] = segments
     elif fields[1:]:
-        out["files"] = _file_items(fields[1:], "number_of_frames" in out)
+        out["files"] = _file_items(
+            fields[1:], "number_of_frames" in out, unknown_checksums
+        )
     if comments:
         out["comments"] = comments
     text = json.dumps(out, indent=2, ensure_ascii=False, allow_nan=False) + "\n"

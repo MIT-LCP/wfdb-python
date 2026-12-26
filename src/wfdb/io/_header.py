@@ -590,12 +590,18 @@ def _check_header_encoding(header_encoding):
 
 
 def _write_header_lines(
-    record_name, header_lines, write_dir, wfdb_archive, header_encoding="classic"
+    record_name,
+    header_lines,
+    write_dir,
+    wfdb_archive,
+    header_encoding="classic",
+    unknown_checksums=(),
 ):
     """Write explicit header lines to a folder or open archive.
 
     The lines are those of a classic header. With ``header_encoding="json"``
-    they are converted, and the file is written in JSON.
+    they are converted, and the file is written in JSON, without the checksums
+    of the channels in ``unknown_checksums``.
 
     """
     _check_header_encoding(header_encoding)
@@ -603,7 +609,8 @@ def _write_header_lines(
         # Imported here because the module uses the structures defined above
         from wfdb.io._json_header import _json_header_text
 
-        header_lines = _json_header_text(header_lines).rstrip("\n").split("\n")
+        text = _json_header_text(header_lines, unknown_checksums)
+        header_lines = text.rstrip("\n").split("\n")
     file_name = record_name + ".hea"
     if wfdb_archive is not None:
         content = "".join(f"{line}\n" for line in header_lines)
@@ -619,6 +626,7 @@ def _write_checked_single_header(
     write_dir,
     wfdb_archive,
     header_encoding="classic",
+    fill_checksums=False,
 ) -> _SignalFieldSnapshot:
     """Validate and write a single-segment header from explicit fields."""
     validate_field("n_sig")
@@ -672,6 +680,28 @@ def _write_checked_single_header(
         if changed:
             header_fields[field] = values
             filled = True
+
+    # A later field of a signal line, such as the description, needs a checksum
+    # before it. A classic header holds 0 for one that is not known.
+    unknown_checksums = []
+    checksums = header_fields["checksum"]
+    if (
+        fill_checksums
+        and isinstance(checksums, (list, tuple))
+        and len(checksums) == snapshot.n_channels
+    ):
+        unknown_checksums = [
+            channel
+            for channel in sig_write_fields.get("checksum", ())
+            if checksums[channel] is None
+        ]
+    if unknown_checksums:
+        header_fields["checksum"] = [
+            0 if channel in unknown_checksums else value
+            for channel, value in enumerate(checksums)
+        ]
+        filled = True
+
     if filled:
         snapshot = _capture_write_signal_fields_from_values(
             header_fields, header_fields["n_sig"], fields
@@ -701,6 +731,7 @@ def _write_checked_single_header(
         write_dir,
         wfdb_archive,
         header_encoding,
+        unknown_checksums,
     )
     return snapshot
 
@@ -946,11 +977,22 @@ class HeaderMixin(BaseHeaderMixin):
         This function does NOT call `set_defaults`. Essential fields
         must be set beforehand.
 
+        A checksum of None, meaning unknown, is written as 0 in a classic header
+        if a later field of its signal line is given. A JSON header leaves it
+        out.
+
         """
-        self._write_checked_header(write_dir, expanded, wfdb_archive, header_encoding)
+        self._write_checked_header(
+            write_dir, expanded, wfdb_archive, header_encoding, fill_checksums=True
+        )
 
     def _write_checked_header(
-        self, write_dir, expanded, wfdb_archive, header_encoding="classic"
+        self,
+        write_dir,
+        expanded,
+        wfdb_archive,
+        header_encoding="classic",
+        fill_checksums=False,
     ):
         """Validate and write a header from one explicit field snapshot."""
         header_fields = {
@@ -974,6 +1016,7 @@ class HeaderMixin(BaseHeaderMixin):
             write_dir,
             wfdb_archive,
             header_encoding,
+            fill_checksums,
         )
 
     def _get_write_fields(self, signal_snapshot=None):
