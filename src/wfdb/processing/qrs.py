@@ -766,7 +766,13 @@ class XQRS:
 
         # Don't attempt to run without any samples to detect beats in
         window = self.sig[sampfrom:sampto]
-        if not window.size or np.isnan(window).all():
+        if not window.size:
+            self.qrs_inds = np.empty(0)
+            if self.verbose:
+                print("No samples in the selected range. Detection skipped.")
+            return
+
+        if np.isnan(window).all():
             self.qrs_inds = np.empty(0)
             if self.verbose:
                 print("All samples are missing. Detection skipped.")
