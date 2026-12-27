@@ -331,12 +331,13 @@ class XQRS:
         # Find the local peaks of the signal.
         peak_inds_f = self._find_peaks(self.sig_f)
 
-        # Peak numbers at least qrs_width away from signal boundaries
-        peak_nums_r = np.where(peak_inds_f > self.qrs_width)[0]
-        peak_nums_l = np.where(peak_inds_f <= self.sig_len - self.qrs_width)[0]
+        # Peak indices are relative to the filtered window, not the full signal.
+        peak_inds_f = peak_inds_f[
+            (peak_inds_f > self.qrs_width)
+            & (peak_inds_f <= len(self.sig_f) - self.qrs_width)
+        ]
 
-        # Skip if no peaks in range
-        if not peak_inds_f.size or not peak_nums_r.size or not peak_nums_l.size:
+        if not peak_inds_f.size:
             if self.verbose:
                 print("Failed to find %d beats during learning." % n_calib_beats)
             self._set_default_init_params()
@@ -353,8 +354,7 @@ class XQRS:
             noise_amps = []
 
             # Only inspect peaks with a full QRS segment on either side.
-            for peak_num in range(peak_nums_r[0], peak_nums_l[-1]):
-                i = peak_inds_f[peak_num]
+            for i in peak_inds_f:
                 # Question: should the signal be squared for inverse QRS?
                 sig_segment = normalize(
                     self.sig_f[i - self.qrs_radius : i + self.qrs_radius]
@@ -760,15 +760,15 @@ class XQRS:
         self.verbose = verbose
 
         # Don't attempt to run without any samples to detect beats in
-        missing = np.isnan(self.sig[sampfrom:sampto])
-        if missing.size and missing.all():
+        window = self.sig[sampfrom:sampto]
+        if not window.size or np.isnan(window).all():
             self.qrs_inds = np.empty(0)
             if self.verbose:
                 print("All samples are missing. Detection skipped.")
             return
 
         # Don't attempt to run on a flat signal
-        if np.nanmax(self.sig) == np.nanmin(self.sig):
+        if np.nanmax(window) == np.nanmin(window):
             self.qrs_inds = np.empty(0)
             if self.verbose:
                 print("Flat signal. Detection skipped.")
