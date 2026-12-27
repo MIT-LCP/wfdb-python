@@ -50,7 +50,7 @@ def test_xqrs_missing_samples_with_offset(ecg):
     signal[20000:30000] = np.nan
 
     detected = processing.xqrs_detect(
-        signal=signal, fs=360, sampfrom=10000, sampto=50000, verbose=False
+        signal=signal, fs=360, start=10000, stop=50000, verbose=False
     )
 
     assert not np.any((detected >= 20036) & (detected < 29964))

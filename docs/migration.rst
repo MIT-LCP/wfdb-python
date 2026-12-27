@@ -535,6 +535,10 @@ Processing functions accept the newer argument names alongside the older ones.
    * - ``sig_len``
      - ``n_samples``, ``n_frames``
      - ``compute_hr``, ``bxb``
+   * - ``sampfrom``, ``sampto``
+     - ``start``, ``stop``
+     - ``XQRS.detect``, ``xqrs_detect``. ``stop=None``, the default, is the
+       end of the signal, as ``sampto="end"`` is.
 
 
 Averaging beats
