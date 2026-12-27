@@ -297,8 +297,13 @@ def test_invalid_record_and_destinations(tmp_path):
         combine_segments=False,
         kind="digital",
     )
-    with pytest.raises(TypeError, match="MultiRecord"):
+    with pytest.raises(TypeError, match="read_segments.*write_segments"):
         wfdb.write_record(tmp_path / "copy", multi)
+    segments = wfdb.read_segments(
+        "sample-data/multi-segment/041s/041s", layout="uniform", stop=10
+    )
+    with pytest.raises(TypeError, match="use write_segments"):
+        wfdb.write_record(tmp_path / "copy", segments)
     with pytest.raises(TypeError, match="record must be a Record"):
         wfdb.write_record(tmp_path / "copy", object())
     with pytest.raises(ValueError, match="record stem"):
