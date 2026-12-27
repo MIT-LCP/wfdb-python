@@ -1,26 +1,20 @@
 wfdb
 ====
 
-Introduction
-------------
-
-The native Python waveform-database (WFDB) package. A library of tools
-for reading, writing, and processing WFDB signals and annotations.
-
-See the project home page and description at: https://github.com/MIT-LCP/wfdb-python
+WFDB Python reads, writes and processes physiological signals and annotations
+in the WFDB format. It follows the :doc:`WFDB specification
+<wfdb-specifications>`. The source code is on `GitHub
+<https://github.com/MIT-LCP/wfdb-python>`_.
 
 
-API Reference
---------------
-
-The exact API of all accessible functions and classes, as given by the docstrings, grouped by subpackage:
+Getting Started
+---------------
 
 .. toctree::
    :maxdepth: 2
 
-   io
-   plot
-   processing
+   installation
+   quickstart
 
 
 Guides
@@ -34,30 +28,41 @@ How to use the package, with examples.
    io-guide
 
 
-Core Components
----------------
-
-A subset of the above components are accessible by directly importing the base package.
-
-.. toctree::
-   :maxdepth: 2
-
-   wfdb
-
-
-Other Content
+API Reference
 -------------
+
+Every function and class, as given by its docstring, grouped by subpackage.
+
 .. toctree::
    :maxdepth: 2
 
-   installation
+   io
+   processing
+   plot
+   convert
+   legacy
+
+
+Upgrading
+---------
+
+.. toctree::
+   :maxdepth: 2
+
    migration
    changes
+
+
+About the Format
+----------------
+
+.. toctree::
+   :maxdepth: 2
+
    wfdb-specifications
-   convert
 
 
-Indices and tables
+Indices and Tables
 ------------------
 
 * :ref:`genindex`

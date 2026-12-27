@@ -421,6 +421,59 @@ both ``Record`` and ``MultiRecord``, have ``source_header``,
 read. A ``MultiRecord`` also has ``segment_views``, but not ``metadata``.
 
 
+Legacy Record objects
+---------------------
+
+``rdrecord`` and ``rdheader`` return a mutable ``Record`` or ``MultiRecord``,
+whose fields can be assigned directly. Prefer ``read_record`` and the
+``RecordData`` methods for new code; these notes are for code that still uses
+the mutable objects.
+
+A ``Record`` can hold physical and digital arrays at the same time
+(``p_signal``, ``d_signal``, ``e_p_signal`` and ``e_d_signal``). They are
+independent: editing one does not update the others. ``wrsamp(expanded=False)``
+writes ``d_signal`` if it is present, and otherwise converts ``p_signal``;
+``wrsamp(expanded=True)`` uses ``e_d_signal`` before ``e_p_signal``. So if you
+edit physical values after loading a digital array, refresh the digital array
+before writing:
+
+.. code-block:: python
+
+    record = wfdb.rdrecord("sample-data/100", sampto=10)
+    record.d_signal = record.adc()
+    record.p_signal[0, 0] = 0.0
+    record.set_d_features(do_adc=True)
+    record.wrsamp(write_dir="output")
+
+For expanded values, call ``set_d_features(do_adc=True, expanded=True)`` and
+``wrsamp(expanded=True)``. ``to_dataframe()`` uses the first array present, in
+the order ``p_signal``, ``d_signal``, ``e_p_signal``, ``e_d_signal``, and keeps
+the format's missing-sample marker in digital values.
+
+The array that is written must agree with ``n_sig`` and the per-channel
+fields. If you remove channels from it, select the same channels when reading,
+or update the fields too. ``wrsamp`` also needs ``n_sig`` to be set, whereas
+``write_record`` and ``Record.write`` work it out from the array. Writing a
+flattened multi-segment ``Record`` can change signal formats that cannot be
+combined to format 32.
+
+``wrsamp`` raises ``IndexError``, without a warning, for values outside the
+range of the format (for format 212, -2048 to 2047). Unlike the newer writers,
+it accepts digital -2048 in format 212, which then reads back as a missing
+sample. The ``fields`` dictionary returned by ``rdsamp`` cannot be passed to
+``wrsamp``, because it holds fields such as ``sig_len`` that ``wrsamp`` does
+not take, and it does not keep the signal formats.
+
+``RecordData.to_legacy_record()`` converts a ``RecordData`` to a ``Record`` by
+copying its values, which can be slow for a large record. A ``Record`` from
+``rdrecord`` has ``metadata``, an immutable snapshot of its current fields,
+and the same ``source_header``, ``source_signal_header`` and
+``source_selection`` as a ``RecordData``. These are ``None`` for a record built
+in memory, read with ``rdheader``, or restored from a pickle. A
+``MultiRecord`` has ``segment_views``, a snapshot of its ``seg_name`` and
+``seg_len`` lists, which is ``None`` while those lists are incomplete.
+
+
 Annotation attributes
 ---------------------
 
@@ -555,6 +608,13 @@ Put the source in the path instead:
    * - ``set_db_index_url(url)`` with ``pn_dir``
      - A complete HTTP URL, such as
        ``read_record("https://mirror.example.org/mitdb/100", layout="uniform")``
+
+When ``pn_dir`` has no version, the latest version is looked up on PhysioNet
+once per database and used until the program ends, and the warning suggests
+``latest``. If the database index URL has been changed with
+``set_db_index_url``, legacy calls read from that server, but a lookup of the
+latest version still asks PhysioNet, so give a version, or use a complete
+HTTP URL.
 
 See :ref:`reading-from-physionet` and :ref:`reading-from-custom-http-server`.
 Cloud storage URIs such as ``s3://`` and local ``.wfdb`` archives work the

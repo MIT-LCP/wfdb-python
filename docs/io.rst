@@ -4,7 +4,10 @@ io
 The input/output subpackage contains classes used to represent WFDB
 objects, and functions to read, write, and download WFDB files. This page
 describes each function and class. The :doc:`I/O guide <io-guide>` explains
-how to use them, with examples.
+how to use them, with examples. Everything here can also be imported from
+``wfdb`` directly, as in ``wfdb.read_record``. The older functions and the
+mutable ``Record`` and ``MultiRecord`` classes are described in
+:doc:`legacy`.
 
 .. py:module:: wfdb.io
 
@@ -35,6 +38,7 @@ WFDB Records
     SegmentedRecordData
     SegmentedRecordMetadata
     SegmentData
+    SourceSegment
 
 .. autofunction:: read_record
 
@@ -74,6 +78,8 @@ WFDB Records
 .. autoclass:: SegmentedRecordMetadata
 
 .. autoclass:: SegmentData
+
+.. autoclass:: SourceSegment
 
 
 Headers and Metadata
@@ -119,59 +125,6 @@ Headers and Metadata
 .. autoclass:: SignalStorageMetadata
 
 
-Legacy Records
---------------
-
-The mutable ``Record`` and ``MultiRecord`` classes, and the functions that
-read and write them.
-
-.. autosummary::
-
-    rdrecord
-    rdheader
-    rdsamp
-    wrsamp
-    sampfreq
-    signame
-    wfdbdesc
-    wfdbtime
-    Record
-    MultiRecord
-    SourceSegment
-    SegmentView
-
-.. autofunction:: rdrecord
-
-.. autofunction:: rdheader
-
-.. autofunction:: rdsamp
-
-.. autofunction:: wrsamp
-
-.. autofunction:: sampfreq
-
-.. autofunction:: signame
-
-.. autofunction:: wfdbdesc
-
-.. autofunction:: wfdbtime
-
-.. autoclass:: Record
-    :members: metadata, get_frame_number, get_elapsed_time, get_absolute_time,
-              write, wrsamp, wrheader, adc, dac, to_dataframe, set_defaults,
-              set_d_features, set_p_features, calc_adc_params, calc_checksum,
-              smooth_frames, check_field
-
-.. autoclass:: MultiRecord
-    :members: segment_views, get_frame_number, get_elapsed_time, get_absolute_time,
-              wrsamp, wrheader, set_defaults, check_field, multi_to_single,
-              contained_ranges, contained_combined_ranges
-
-.. autoclass:: SourceSegment
-
-.. autoclass:: SegmentView
-
-
 Checking WFDB Records
 ---------------------
 
@@ -194,38 +147,23 @@ WFDB Annotations
 
     read_annotations
     write_annotations
-    rdann
-    wrann
     merge_annotations
-    mrgann
     show_annotation_labels
     show_annotation_classes
-    show_ann_labels
-    show_ann_classes
     Annotation
 
 .. autofunction:: read_annotations
 
 .. autofunction:: write_annotations
 
-.. autofunction:: rdann
-
-.. autofunction:: wrann
-
 .. autofunction:: merge_annotations
-
-.. autofunction:: mrgann
 
 .. autofunction:: show_annotation_labels
 
 .. autofunction:: show_annotation_classes
 
-.. autofunction:: show_ann_labels
-
-.. autofunction:: show_ann_classes
-
 .. autoclass:: Annotation
-    :members: write, wrann
+    :members: write
 
 
 Source Locations
@@ -263,25 +201,13 @@ Downloading
 
     download_records
     list_records
-    dl_files
-    dl_database
     list_databases
-    get_dbs
-    get_record_list
-    set_db_index_url
+    dl_files
 
 .. autofunction:: download_records
 
 .. autofunction:: list_records
 
-.. autofunction:: dl_files
-
-.. autofunction:: dl_database
-
 .. autofunction:: list_databases
 
-.. autofunction:: get_dbs
-
-.. autofunction:: get_record_list
-
-.. autofunction:: set_db_index_url
+.. autofunction:: dl_files
