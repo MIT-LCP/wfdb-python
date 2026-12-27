@@ -239,9 +239,9 @@ class XQRS:
             )
 
         self.sig_f = signal.filtfilt(b, a, sig, axis=0)
-        # Save the passband gain (x2 due to double filtering)
+        # Save the passband gain (squared because filtfilt filters twice)
         self.filter_gain = (
-            get_filter_gain(b, a, np.mean([fc_low, fc_high]), self.fs) * 2
+            get_filter_gain(b, a, np.mean([fc_low, fc_high]), self.fs) ** 2
         )
 
     def _find_peaks(self, sig):
@@ -286,8 +286,8 @@ class XQRS:
 
         self.sig_i = signal.filtfilt(wavelet_filter, [1], self.sig_f, axis=0) ** 2
 
-        # Save the MWI gain (x2 due to double filtering) and the total
-        # gain from raw to MWI
+        # Save the MWI gain (squared because filtfilt filters twice) and the
+        # total gain from raw to MWI, before the MWI signal is squared
         self.mwi_gain = (
             get_filter_gain(
                 wavelet_filter,
@@ -295,11 +295,27 @@ class XQRS:
                 np.mean([self.fc_low, self.fc_high]),
                 self.fs,
             )
-            * 2
+            ** 2
         )
         self.transform_gain = self.filter_gain * self.mwi_gain
         self.peak_inds_i = self._find_peaks(self.sig_i)
         self.n_peaks_i = len(self.peak_inds_i)
+
+    def _mv_to_mwi(self, amplitude):
+        """Convert an ECG amplitude in mV to the scale of the squared MWI signal.
+
+        Parameters
+        ----------
+        amplitude : int, float
+            The amplitude in mV.
+
+        Returns
+        -------
+        float
+            The amplitude in the units of the MWI signal.
+
+        """
+        return (amplitude * self.transform_gain) ** 2
 
     def _learn_init_params(self, n_calib_beats=8):
         """Find consecutive beats and use them to initialize the detector.
@@ -455,7 +471,7 @@ class XQRS:
         # min threshold? Should print warning?
         self.qrs_thr = max(
             0.25 * self.qrs_amp_recent + 0.75 * self.noise_amp_recent,
-            self.qrs_thr_min * self.transform_gain,
+            self._mv_to_mwi(self.qrs_thr_min),
         )
         self.rr_recent = rr_recent
         self.last_qrs_ind = last_qrs_ind
@@ -483,10 +499,7 @@ class XQRS:
         """
         if self.verbose:
             print("Initializing using default parameters")
-        # Multiply the specified ECG thresholds by the filter and MWI gain
-        # factors
-        qrs_thr_init = self.qrs_thr_init * self.transform_gain
-        qrs_thr_min = self.qrs_thr_min * self.transform_gain
+        qrs_thr_init = self._mv_to_mwi(self.qrs_thr_init)
 
         qrs_amp = 27 / 40 * qrs_thr_init
         noise_amp = qrs_amp / 10
@@ -578,7 +591,7 @@ class XQRS:
 
         self.qrs_thr = max(
             (0.25 * self.qrs_amp_recent + 0.75 * self.noise_amp_recent),
-            self.qrs_thr_min,
+            self._mv_to_mwi(self.qrs_thr_min),
         )
 
         return
