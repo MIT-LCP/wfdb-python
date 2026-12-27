@@ -142,7 +142,9 @@ def average_beats(
         channel_fs = fs * spf
         centers = samples
         if channel_fs != ann_fs:
-            centers = _nearest_sample(samples * (channel_fs / ann_fs))
+            # Multiply first so a rounded frequency ratio cannot shift a
+            # half-sample position just below the rounding boundary.
+            centers = _nearest_sample(samples * channel_fs / ann_fs)
         first, last = _nearest_sample(np.array([start, stop]) * channel_fs)
         offsets = np.arange(first, last + 1)
         average, n_beats = _average_windows(values, centers, offsets)
