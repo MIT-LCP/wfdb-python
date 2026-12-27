@@ -305,6 +305,12 @@ The writers can write formats 80, 212, 16, 24, 32, 508, 516 and 524. A
 written and, for a multi-segment record, every segment agrees. Otherwise, pass
 ``formats="16"`` for every channel, or a list with one format per channel.
 
+Channels in the FLAC formats (508, 516 and 524) are written to files of at most
+8 channels, with the same ``samples_per_frame`` in each file when writing
+expanded signals. A single signal file is named ``name.dat``; when channels are
+split across several files, the writers name them ``name_0.dat``,
+``name_1.dat`` and so on.
+
 To change the calibration of physical values as they are written, pass
 ``adc_gain`` and ``baseline`` to ``write_record``, with one value per channel.
 Gains must be positive and finite, and baselines signed 32-bit integers. For
