@@ -979,7 +979,8 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
     with `rdrecord`.
 
     The attributes of the Record object give information about the record as
-    specified by: https://www.physionet.org/physiotools/wag/header-5.htm
+    specified by the WFDB specification:
+    https://github.com/wfdb/wfdb-spec/blob/v2.0.0/spec/encodings/header-files.md
 
     In addition, the d_signal and p_signal attributes store the digital and
     physical signals of WFDB records with at least one channel.
@@ -1049,8 +1050,8 @@ class Record(BaseRecord, _header.HeaderMixin, _signal.SignalMixin):
     fmt : list, optional
         A list of strings giving the WFDB format of each file used to store each
         channel. Accepted formats are: '80','212','16','24', and '32'. There are
-        other WFDB formats as specified by:
-        https://www.physionet.org/physiotools/wag/signal-5.htm
+        other WFDB formats as given by the WFDB specification:
+        https://github.com/wfdb/wfdb-spec/blob/v2.0.0/spec/encodings/signal-files.md
         but this library will not write (though it will read) those file types.
     formats : list of str, optional
         Readable alias for ``fmt``. Both names refer to the same per-channel
@@ -1914,7 +1915,8 @@ class MultiRecord(BaseRecord, _header.MultiHeaderMixin):
     input parameter set to False.
 
     The attributes of the MultiRecord object give information about the entire
-    record as specified by: https://www.physionet.org/physiotools/wag/header-5.htm
+    record as specified by the WFDB specification:
+    https://github.com/wfdb/wfdb-spec/blob/v2.0.0/spec/encodings/header-files.md
 
     In addition, the `segments` parameter is a list of Record objects
     representing each individual segment, or None representing empty segments,
@@ -6513,8 +6515,8 @@ def wrsamp(
     fmt : list, optional
         A list of strings giving the WFDB format of each file used to store each
         channel. Accepted formats are: '80','212','16','24', and '32'. There are
-        other WFDB formats as specified by:
-        https://www.physionet.org/physiotools/wag/signal-5.htm
+        other WFDB formats as given by the WFDB specification:
+        https://github.com/wfdb/wfdb-spec/blob/v2.0.0/spec/encodings/signal-files.md
         but this library will not write (though it will read) those file types.
     adc_gain : list, optional
         A list of numbers specifying the ADC gain.
