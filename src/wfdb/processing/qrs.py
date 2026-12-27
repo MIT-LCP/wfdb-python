@@ -65,12 +65,13 @@ class XQRS:
     >>> import wfdb
     >>> from wfdb import processing
 
-    >>> sig, fields = wfdb.rdsamp('100', pn_dir='mitdb', channels=[0],
-    ...                          sampto=10000)
-    >>> xqrs = processing.XQRS(signal=sig[:,0], fs=fields['fs'])
+    >>> record = wfdb.read_record("physionet://mitdb/1.0.0/100",
+    ...                           layout="uniform", channels=[0], stop=10000)
+    >>> signal = record.signals.values[:, 0]
+    >>> xqrs = processing.XQRS(signal=signal, fs=record.metadata.fs)
     >>> xqrs.detect(verbose=False)
 
-    >>> wfdb.plot_items(signal=sig, ann_samp=[xqrs.qrs_indices])
+    >>> wfdb.plot_items(signal=signal, ann_samp=[xqrs.qrs_indices])
 
     """
 
@@ -723,16 +724,20 @@ class XQRS:
         if self.verbose:
             print("QRS detection complete.")
 
-    def detect(self, sampfrom=0, sampto="end", learn=True, verbose=True):
+    @keyword_alias("sampfrom", "start")
+    @keyword_alias("sampto", "stop")
+    def detect(self, sampfrom=0, sampto=None, learn=True, verbose=True):
         """Detect QRS locations between two samples.
 
         Parameters
         ----------
-        sampfrom : int, optional
-            The starting sample number to run the detection on.
-        sampto : int, optional
-            The final sample number to run the detection on. Set as
-            'end' to run on the entire signal.
+        start : int, optional
+            The first sample to run the detection on. ``sampfrom`` remains
+            an alias.
+        stop : int, optional
+            The sample after the last one to run the detection on. By
+            default, or if ``"end"``, the end of the signal. ``sampto``
+            remains an alias.
         learn : bool, optional
             Whether to apply learning on the signal before running the
             main detection. If learning fails or is not conducted, the
@@ -749,13 +754,13 @@ class XQRS:
 
         """
         if sampfrom < 0:
-            raise ValueError("'sampfrom' cannot be negative")
+            raise ValueError("'start' cannot be negative")
         self.sampfrom = sampfrom
 
-        if sampto == "end":
+        if sampto is None or (isinstance(sampto, str) and sampto == "end"):
             sampto = self.sig_len
         elif sampto > self.sig_len:
-            raise ValueError("'sampto' cannot exceed the signal length")
+            raise ValueError("'stop' cannot exceed the signal length")
         self.sampto = sampto
         self.verbose = verbose
 
@@ -792,7 +797,9 @@ class XQRS:
 
 
 @keyword_alias("sig", "signal")
-def xqrs_detect(sig, fs, sampfrom=0, sampto="end", conf=None, learn=True, verbose=True):
+@keyword_alias("sampfrom", "start")
+@keyword_alias("sampto", "stop")
+def xqrs_detect(sig, fs, sampfrom=0, sampto=None, conf=None, learn=True, verbose=True):
     """Run the 'xqrs' QRS detection algorithm on a signal.
 
     See the docstring of the XQRS class for algorithm details.
@@ -804,11 +811,12 @@ def xqrs_detect(sig, fs, sampfrom=0, sampto="end", conf=None, learn=True, verbos
         (NaN) are skipped. ``sig`` remains an alias.
     fs : int, float
         The sampling frequency of the input signal.
-    sampfrom : int, optional
-        The starting sample number to run the detection on.
-    sampto : str
-        The final sample number to run the detection on. Set as 'end' to
-        run on the entire signal.
+    start : int, optional
+        The first sample to run the detection on. ``sampfrom`` remains an
+        alias.
+    stop : int, optional
+        The sample after the last one to run the detection on. By default,
+        or if ``"end"``, the end of the signal. ``sampto`` remains an alias.
     conf : XQRS.Conf object, optional
         The configuration object specifying signal configuration
         parameters. See the docstring of the XQRS.Conf class.
@@ -831,14 +839,16 @@ def xqrs_detect(sig, fs, sampfrom=0, sampto="end", conf=None, learn=True, verbos
     >>> import wfdb
     >>> from wfdb import processing
 
-    >>> sig, fields = wfdb.rdsamp('100', pn_dir='mitdb', channels=[0],
-    ...                          sampto=10000)
-    >>> qrs_indices = processing.xqrs_detect(signal=sig[:,0], fs=fields['fs'],
-    ...                                      verbose=False)
+    >>> record = wfdb.read_record("physionet://mitdb/1.0.0/100",
+    ...                           layout="uniform", channels=[0], stop=10000)
+    >>> qrs_indices = processing.xqrs_detect(
+    ...     signal=record.signals.values[:, 0], fs=record.metadata.fs,
+    ...     verbose=False,
+    ... )
 
     """
     xqrs = XQRS(signal=sig, fs=fs, conf=conf)
-    xqrs.detect(sampfrom=sampfrom, sampto=sampto, learn=learn, verbose=verbose)
+    xqrs.detect(start=sampfrom, stop=sampto, learn=learn, verbose=verbose)
     return xqrs.qrs_indices
 
 
@@ -1928,20 +1938,23 @@ def gqrs_detect(
     >>> from wfdb import processing
 
     >>> # Detect using a physical input signal
-    >>> record = wfdb.rdrecord('100', pn_dir='mitdb', channels=[0],
-    ...                        sampto=10000)
+    >>> record = wfdb.read_record("physionet://mitdb/1.0.0/100",
+    ...                           layout="uniform", channels=[0], stop=10000)
     >>> qrs_locs = processing.gqrs_detect(
-    ...     signal=record.p_signal[:,0], fs=record.fs
+    ...     signal=record.signals.values[:, 0], fs=record.metadata.fs
     ... )
 
     >>> # Detect using a digital input signal
-    >>> record_2 = wfdb.rdrecord('100', pn_dir='mitdb', channels=[0],
-    ...                          sampto=10000, physical=False)
+    >>> digital = wfdb.read_record("physionet://mitdb/1.0.0/100",
+    ...                            layout="uniform", channels=[0], stop=10000,
+    ...                            kind="digital")
+    >>> channel = digital.metadata.channels[0]
     >>> qrs_locs_2 = processing.gqrs_detect(
-    ...                                     digital_signal=record_2.d_signal[:,0],
-    ...                                     fs=record_2.fs,
-    ...                                     adc_gain=record_2.adc_gain[0],
-    ...                                     adc_zero=record_2.adc_zero[0])
+    ...     digital_signal=digital.signals.values[:, 0],
+    ...     fs=digital.metadata.fs,
+    ...     adc_gain=channel.logical.adc_gain,
+    ...     adc_zero=channel.storage.adc_zero,
+    ... )
 
     """
     # Perform adc if input signal is physical
