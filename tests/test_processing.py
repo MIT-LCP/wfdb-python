@@ -946,6 +946,34 @@ class TestQrs:
         assert comparator.sensitivity > 0.99
         assert comparator.positive_predictivity > 0.99
 
+    @pytest.mark.parametrize(("stop", "learned"), [(17975, False), (18000, True)])
+    def test_xqrs_learning_in_selected_range(self, stop, learned):
+        # The eighth calibration peak is near sample 17947. Only the longer
+        # window leaves a full QRS width (36 samples) to its right.
+        record = wfdb.read_record(
+            "sample-data/100", layout="uniform", stop=20000, channels=[0]
+        )
+        signal = record.signals.values[:, 0]
+        start = 15840
+        ranged = processing.XQRS(signal=signal, fs=360)
+        cropped = processing.XQRS(signal=signal[start:stop], fs=360)
+
+        ranged.detect(sampfrom=start, sampto=stop, verbose=False)
+        cropped.detect(verbose=False)
+
+        assert ranged.learned_init_params == learned
+        assert cropped.learned_init_params == learned
+        np.testing.assert_array_equal(ranged.qrs_indices, cropped.qrs_indices + start)
+
+    def test_xqrs_short_flat_range(self):
+        # The selected samples are flat and too short for the bandpass filter.
+        signal = np.zeros(10)
+        signal[[0, -1]] = 1
+        beats = processing.xqrs_detect(
+            signal=signal, fs=360, sampfrom=1, sampto=9, verbose=False
+        )
+        assert beats.size == 0
+
     def test_xqrs_backsearch_checks_each_peak_once(self):
         """Backsearch does not recheck rejected peaks in a gap (issue #352)."""
         sig, fields = wfdb.rdsamp("sample-data/100", channels=[0])
