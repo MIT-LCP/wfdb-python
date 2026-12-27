@@ -217,6 +217,15 @@ class XQRS:
         )
         sig = self.sig[self.sampfrom : self.sampto]
 
+        # Both filtfilt calls need more samples than their default padding.
+        # The integration wavelet has one tap per sample of the QRS width.
+        min_samples = 3 * max(len(a), len(b), self.qrs_width) + 1
+        if len(sig) < min_samples:
+            raise ValueError(
+                f"XQRS needs at least {min_samples} samples for filtering, "
+                f"but the selected range has {len(sig)}."
+            )
+
         # A single NaN would spread to the whole filtered signal, so draw a line
         # across missing samples first.
         missing = np.isnan(sig)
