@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import datetime
 from dataclasses import dataclass
 
 import numpy as np
+
+from wfdb.processing._signal_quality import _require_int, _require_real
 
 __all__ = ["SignalDelay", "signal_delay"]
 
@@ -89,7 +92,7 @@ def signal_delay(
     other_indices,
     fs: float,
     *,
-    window: float | None = 300.0,
+    window: float | datetime.timedelta | None = 300.0,
     delay_range: tuple[float, float] = (-10.0, 10.0),
     tolerance: float = 0.05,
     min_beats: int = 10,
@@ -114,9 +117,9 @@ def signal_delay(
     fs : float
         Sampling frequency of the sample numbers, in Hz. Both sets of beats
         must be numbered at this frequency.
-    window : float, optional
-        Length of each window in seconds, or None for one window that holds the
-        whole record.
+    window : float, datetime.timedelta, or None, optional
+        Length of each window in seconds or as a ``timedelta``, or None for one
+        window that holds the whole record.
     delay_range : tuple of float, optional
         Shortest and longest delay to look for, in seconds. A negative delay
         means that the other signal is earlier than the reference. A narrower
@@ -153,19 +156,17 @@ def signal_delay(
     """
     reference = _check_indices(reference_indices, "reference_indices")
     other = _check_indices(other_indices, "other_indices")
-    if isinstance(fs, bool) or not np.isfinite(fs) or fs <= 0:
-        raise ValueError(f"fs must be a positive finite sampling frequency, got {fs!r}")
-    if window is not None and not (np.isfinite(window) and window > 0):
-        raise ValueError(f"window must be a positive finite length, got {window!r}")
-    low, high = delay_range
-    if not (np.isfinite(low) and np.isfinite(high) and low < high):
-        raise ValueError(
-            f"delay_range must be a lower and a higher delay, got {delay_range!r}"
-        )
-    if not (np.isfinite(tolerance) and tolerance > 0):
-        raise ValueError(f"tolerance must be positive and finite, got {tolerance!r}")
-    if min_beats < 1:
-        raise ValueError("min_beats must be at least 1")
+    fs = _require_real(fs, "fs", True)
+    if isinstance(window, datetime.timedelta):
+        window = window.total_seconds()
+    if window is not None:
+        window = _require_real(window, "window", True)
+    low, high = (_require_real(value, "delay_range") for value in delay_range)
+    if not low < high:
+        raise ValueError(f"delay_range must be in increasing order: {delay_range!r}")
+    delay_range = (low, high)
+    tolerance = _require_real(tolerance, "tolerance", True)
+    min_beats = _require_int(min_beats, "min_beats", 1)
 
     reference = reference / fs
     other = other / fs

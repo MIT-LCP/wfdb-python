@@ -1,5 +1,7 @@
 """Tests of the delay between the beats of two signals."""
 
+import datetime
+
 import numpy as np
 import pytest
 
@@ -43,6 +45,17 @@ def test_a_shift_partway_through_shows():
     pulses[pulses > 600 * FS] += 2 * FS
     result = processing.signal_delay(beats, pulses, FS)
     np.testing.assert_allclose(result.delays, [0.2, 0.2, 2.2, 2.2], atol=0.01)
+
+
+def test_window_as_a_timedelta():
+    beats = _beats()
+    by_seconds = processing.signal_delay(beats, beats + 25, FS, window=60)
+    by_timedelta = processing.signal_delay(
+        beats, beats + 25, FS, window=datetime.timedelta(minutes=1)
+    )
+
+    np.testing.assert_array_equal(by_timedelta.times, by_seconds.times)
+    np.testing.assert_array_equal(by_timedelta.delays, by_seconds.delays)
 
 
 def test_one_window_for_the_whole_record():
