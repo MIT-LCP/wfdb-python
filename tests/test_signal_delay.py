@@ -5,6 +5,7 @@ import datetime
 import numpy as np
 import pytest
 
+import wfdb
 from wfdb import processing
 
 FS = 250
@@ -45,6 +46,18 @@ def test_a_shift_partway_through_shows():
     pulses[pulses > 600 * FS] += 2 * FS
     result = processing.signal_delay(beats, pulses, FS)
     np.testing.assert_allclose(result.delays, [0.2, 0.2, 2.2, 2.2], atol=0.01)
+
+
+@pytest.mark.parametrize("shift", [0.0, 3.0, -7.5])
+def test_recorded_ecg_and_blood_pressure(shift):
+    # Beats found by WFDB's wqrs in the ECG and by wabp in the blood pressure
+    ecg = wfdb.read_annotations("sample-data/12726.wqrs").sample
+    abp = wfdb.read_annotations("sample-data/12726.wabp").sample
+
+    result = processing.signal_delay(ecg, abp + round(shift * 250), 250, window=None)
+
+    np.testing.assert_allclose(result.delays, 0.22 + shift)
+    assert result.n_beats[0] > 0.98 * len(ecg)
 
 
 def test_window_as_a_timedelta():
