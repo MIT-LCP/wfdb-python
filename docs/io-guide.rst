@@ -146,7 +146,7 @@ record as its receiver.
 Before writing, it checks that ``n_sig`` (when set), the selected signal array,
 and retained per-channel header fields agree on the channel count. A mismatch
 raises ``ValueError`` listing every mismatched field and suggests using
-``rdrecord(..., channels=[...])`` for a mutable subset. ``byte_offset`` is cleared;
+``read_record(..., channels=[...])`` for a subset. ``byte_offset`` is cleared;
 ``init_value`` and ``checksum`` are regenerated from the selected values.
 When several arrays are loaded, ``kind`` and ``layout`` select the one whose
 channel count is checked. If ``n_sig`` is unset, the writer fills it on its
@@ -656,9 +656,9 @@ Writing a selected signal view
 ``RecordData.write(path)`` writes the selected frames, channels, and current
 signal values to a new record stem or local ``.wfdb`` archive. It has the same
 options and output as ``write_record(path, data)`` for that ``RecordData``.
-It accepts the same writable cloud destinations as ``Record.wrsamp`` for
-separate WFDB files; cloud ``.wfdb`` archives and ``physionet://`` writes are
-unsupported. The local parent directory must already exist. The destination
+It can write separate WFDB files to cloud storage (see
+:ref:`cloud-storage-access`); cloud ``.wfdb`` archives and ``physionet://``
+writes are unsupported. The local parent directory must already exist. The destination
 basename becomes the new record name. Signal files are renamed while keeping
 their channel grouping. Source byte offsets are dropped because the new files
 do not need the original padding. The source ``RecordData`` is unchanged.
@@ -676,8 +676,8 @@ one record. If any selected channel has nonzero skew, pass
 values, or ``signal_alignment="raw"`` for values retaining file skew (as
 from a raw read). The arrays inside ``RecordData`` remain mutable,
 so the writer cannot infer their current alignment from the original read.
-The supported writable signal formats are those of ``Record.wrsamp``: 80,
-212, 16, 24, 32, 508, 516, and 524. Other formats and invalid channel
+The supported writable signal formats are 80, 212, 16, 24, 32, 508, 516,
+and 524. Other formats and invalid channel
 groupings fail through the existing writer. Encoding can allocate converted
 arrays, so large writes may use substantial memory.
 
