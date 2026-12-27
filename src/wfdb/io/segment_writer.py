@@ -27,6 +27,9 @@ from wfdb.io.archive import WFDBArchive, is_archive_path
 from wfdb.io.record import _move_files_into_place, read_header
 from wfdb.io.signal_values import RecordData
 
+# Default gain used by WFDB when a signal header omits adc_gain or sets it to 0.
+_DEFAULT_GAIN = 200.0
+
 
 class SegmentedRecordWriter:
     """Write a multi-segment record from segments added one at a time.
@@ -79,7 +82,9 @@ class SegmentedRecordWriter:
         samples for the whole record convert each segment to this scale. By
         default, each signal uses the largest gain it has in any segment, so
         that the conversion loses no precision, with the baseline from that
-        segment. Only used with a variable layout.
+        segment. Uncalibrated segments use the WFDB default gain of 200 for
+        this comparison; a signal that is uncalibrated in every segment stays
+        uncalibrated in the layout header. Only used with a variable layout.
     comments : sequence of str, optional
         Comments for the master header.
     header_encoding : {"classic", "json"}, optional
@@ -523,7 +528,9 @@ class SegmentedRecordWriter:
         units, spf, calibrations = self._signals[name]
         if name in self._layout_calibration:
             gain, baseline = self._layout_calibration[name]
-            largest = max(segment_gain for segment_gain, _ in calibrations)
+            largest = max(
+                _effective_gain(segment_gain) for segment_gain, _ in calibrations
+            )
             if gain < largest:
                 warnings.warn(
                     f"The layout gain of {name!r} ({gain}) is smaller than its gain "
@@ -531,8 +538,16 @@ class SegmentedRecordWriter:
                     "layout scale loses precision",
                     stacklevel=_caller_stacklevel(),
                 )
+        elif all(segment_gain is None for segment_gain, _ in calibrations):
+            gain, baseline = 0, calibrations[0][1]
         else:
-            gain, baseline = max(calibrations, key=lambda item: item[0])
+            gain, baseline = max(
+                calibrations,
+                key=lambda item: (_effective_gain(item[0]), item[0] is not None),
+            )
+            if gain is None:
+                gain = _DEFAULT_GAIN
+        baseline = 0 if baseline is None else baseline
         return _layout_signal_line(name, gain, baseline, units, spf)
 
     def _record_fields(self, name, *, segments, frames):
@@ -586,6 +601,11 @@ class SegmentedRecordWriter:
         else:
             _warn_overwrites(self._directory, os.listdir(self._staging))
             _move_files_into_place(self._staging, self._directory)
+
+
+def _effective_gain(gain):
+    """Return the numeric gain WFDB uses when converting a signal's samples."""
+    return _DEFAULT_GAIN if gain is None else gain
 
 
 def _elapsed(later, earlier):
