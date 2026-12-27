@@ -67,6 +67,11 @@ class WFDBArchive:
     archive in write mode that is discarded without being closed is not
     saved, and its temporary file is removed.
 
+    To write a record to an archive, pass a ``.wfdb`` path to
+    ``wfdb.write_signals`` or ``wfdb.write_record``, which can also add the
+    record's annotations. Use this class to look inside an archive, or to
+    add other files to one.
+
     Parameters
     ----------
     path : str or os.PathLike
@@ -83,9 +88,11 @@ class WFDBArchive:
     >>> import wfdb
     >>> from wfdb.io.archive import WFDBArchive
     >>> signal = np.array([[0.0], [0.1]])
-    >>> with WFDBArchive("record.wfdb", mode="w") as archive:
-    ...     wfdb.wrsamp("record", fs=250, units=["mV"], sig_name=["I"],
-    ...                 p_signal=signal, fmt=["16"], wfdb_archive=archive)
+    >>> wfdb.write_signals("record.wfdb", signal, fs=250, kind="physical",
+    ...                    formats="16", channel_names=["I"], units=["mV"])
+    >>> with WFDBArchive("record.wfdb") as archive:
+    ...     archive.namelist()
+    ['record.hea', 'record.dat']
 
     """
 

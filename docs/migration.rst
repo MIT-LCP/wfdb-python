@@ -97,10 +97,9 @@ The older names keep working, so you can switch one call at a time. Calling a
 legacy function, such as ``rdrecord`` or ``Record.wrsamp``, emits a
 ``DeprecationWarning`` that names its replacement. Python shows these
 warnings in scripts, notebooks and test suites, but not by default when the
-call comes from another installed package. The legacy names will remain
-available in 6.0; their eventual removal has not been scheduled. Names whose
-replacement does not yet cover every
-use do not warn: ``rdheader``, the module-level ``wrsamp`` and ``wrann``,
+call comes from another installed package. The legacy names remain
+available, and their removal has not been scheduled. Names whose replacement
+does not yet cover every use do not warn: ``rdheader``, the module-level ``wrsamp`` and ``wrann``,
 ``mrgann``, ``dl_files`` and ``MultiRecord.wrsamp``. Nor do the legacy
 attribute and argument names. Legacy readers still accept ``pn_dir`` with a
 ``FutureWarning``; newer readers require a complete path or URI (see
