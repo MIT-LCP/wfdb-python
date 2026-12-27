@@ -831,6 +831,28 @@ class TestComputeHr:
 class TestCompareAnnotations:
     """Tests for compare_annotations."""
 
+    def test_repeated_reference_before_match(self):
+        """A test annotation beyond both windows can match a later reference."""
+        comparator = processing.compare_annotations(
+            np.array([10, 10, 100]), np.array([100]), window_width=5
+        )
+
+        assert comparator.matching_sample_nums.tolist() == [-1, -1, 0]
+        assert (comparator.tp, comparator.fp, comparator.fn) == (1, 0, 2)
+
+    def test_repeated_reference_before_contested_match(self):
+        """Earlier unmatched references should not change which reference wins."""
+        detected = np.array([100, 101])
+        baseline = processing.compare_annotations(
+            np.array([99, 100]), detected, window_width=2
+        )
+        result = processing.compare_annotations(
+            np.array([10, 10, 99, 100]), detected, window_width=2
+        )
+        np.testing.assert_array_equal(
+            result.matching_sample_nums[2:], baseline.matching_sample_nums
+        )
+
     def test_test_annotation_matched_once(self):
         """A test annotation isn't matched to two reference annotations."""
         comparator = processing.compare_annotations(
