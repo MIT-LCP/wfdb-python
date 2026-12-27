@@ -946,6 +946,48 @@ class TestQrs:
         assert comparator.sensitivity > 0.99
         assert comparator.positive_predictivity > 0.99
 
+    def test_xqrs_start_and_stop(self):
+        """start and stop select the same samples as sampfrom and sampto."""
+        record = wfdb.read_record(
+            "sample-data/100", layout="uniform", stop=20000, channels=[0]
+        )
+        signal = record.signals.values[:, 0]
+        new = processing.xqrs_detect(
+            signal=signal, fs=360, start=5000, stop=15000, verbose=False
+        )
+        old = processing.xqrs_detect(
+            signal=signal, fs=360, sampfrom=5000, sampto=15000, verbose=False
+        )
+        positional = processing.xqrs_detect(signal, 360, 5000, 15000, verbose=False)
+        np.testing.assert_array_equal(new, old)
+        np.testing.assert_array_equal(new, positional)
+        assert new.size and new.min() >= 5000 and new.max() < 15000
+
+        xqrs = processing.XQRS(signal=signal, fs=360)
+        xqrs.detect(start=5000, stop=15000, verbose=False)
+        np.testing.assert_array_equal(xqrs.qrs_indices, new)
+
+        whole = processing.xqrs_detect(signal=signal, fs=360, verbose=False)
+        for stop in (None, "end"):
+            np.testing.assert_array_equal(
+                processing.xqrs_detect(signal=signal, fs=360, stop=stop, verbose=False),
+                whole,
+            )
+
+    @pytest.mark.parametrize(
+        "kwargs", [{"start": 0, "sampfrom": 0}, {"stop": 10, "sampto": 10}]
+    )
+    def test_xqrs_rejects_both_spellings(self, kwargs):
+        with pytest.raises(TypeError, match="cannot specify both"):
+            processing.xqrs_detect(signal=np.zeros(10), fs=360, **kwargs)
+
+    def test_xqrs_range_errors_use_the_new_names(self):
+        xqrs = processing.XQRS(signal=np.arange(10.0), fs=360)
+        with pytest.raises(ValueError, match="'start' cannot be negative"):
+            xqrs.detect(start=-1, verbose=False)
+        with pytest.raises(ValueError, match="'stop' cannot exceed"):
+            xqrs.detect(stop=11, verbose=False)
+
     @pytest.mark.parametrize(("stop", "learned"), [(17975, False), (18000, True)])
     def test_xqrs_learning_in_selected_range(self, stop, learned):
         # The eighth calibration peak is near sample 17947. Only the longer
@@ -958,7 +1000,7 @@ class TestQrs:
         ranged = processing.XQRS(signal=signal, fs=360)
         cropped = processing.XQRS(signal=signal[start:stop], fs=360)
 
-        ranged.detect(sampfrom=start, sampto=stop, verbose=False)
+        ranged.detect(start=start, stop=stop, verbose=False)
         cropped.detect(verbose=False)
 
         assert ranged.learned_init_params == learned
@@ -970,9 +1012,15 @@ class TestQrs:
         signal = np.zeros(10)
         signal[[0, -1]] = 1
         beats = processing.xqrs_detect(
-            signal=signal, fs=360, sampfrom=1, sampto=9, verbose=False
+            signal=signal, fs=360, start=1, stop=9, verbose=False
         )
         assert beats.size == 0
+
+    def test_xqrs_empty_range(self, capsys):
+        detector = processing.XQRS(signal=np.arange(1000.0), fs=360)
+        detector.detect(start=500, stop=500)
+        assert detector.qrs_indices.size == 0
+        assert "No samples in the selected range" in capsys.readouterr().out
 
     def test_xqrs_backsearch_checks_each_peak_once(self):
         """Backsearch does not recheck rejected peaks in a gap (issue #352)."""
@@ -1042,7 +1090,7 @@ class TestXQRSDetect:
 
     def test_xqrs_detect_forwards_learn(self):
         """xqrs_detect forwards its learn argument to XQRS.detect (issue #473)."""
-        sig, fields = wfdb.rdsamp("sample-data/100", channels=[0])
+        record = wfdb.read_record("sample-data/100", layout="uniform", channels=[0])
 
         def fake_detect(self, *args, **kwargs):
             # Stand in for the real detector so xqrs_detect can return.
@@ -1051,7 +1099,9 @@ class TestXQRSDetect:
         with mock.patch.object(
             processing.XQRS, "detect", autospec=True, side_effect=fake_detect
         ) as mock_detect:
-            processing.xqrs_detect(sig=sig[:, 0], fs=fields["fs"], learn=False)
+            processing.xqrs_detect(
+                signal=record.signals.values[:, 0], fs=record.metadata.fs, learn=False
+            )
 
         assert mock_detect.call_count == 1
         assert mock_detect.call_args.kwargs["learn"] is False
