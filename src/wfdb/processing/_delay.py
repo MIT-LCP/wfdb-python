@@ -112,7 +112,8 @@ def signal_delay(
         Sample numbers of the same beats in the other signal, such as the
         pulses of a blood pressure or a plethysmogram.
     fs : float
-        Sampling frequency of the sample numbers, in Hz.
+        Sampling frequency of the sample numbers, in Hz. Both sets of beats
+        must be numbered at this frequency.
     window : float, optional
         Length of each window in seconds, or None for one window that holds the
         whole record.
@@ -152,15 +153,17 @@ def signal_delay(
     """
     reference = _check_indices(reference_indices, "reference_indices")
     other = _check_indices(other_indices, "other_indices")
-    if not fs > 0:
-        raise ValueError("fs must be positive")
-    if window is not None and not window > 0:
-        raise ValueError("window must be positive")
+    if isinstance(fs, bool) or not np.isfinite(fs) or fs <= 0:
+        raise ValueError(f"fs must be a positive finite sampling frequency, got {fs!r}")
+    if window is not None and not (np.isfinite(window) and window > 0):
+        raise ValueError(f"window must be a positive finite length, got {window!r}")
     low, high = delay_range
-    if not low < high:
-        raise ValueError("delay_range must be a lower and a higher delay")
-    if not tolerance > 0:
-        raise ValueError("tolerance must be positive")
+    if not (np.isfinite(low) and np.isfinite(high) and low < high):
+        raise ValueError(
+            f"delay_range must be a lower and a higher delay, got {delay_range!r}"
+        )
+    if not (np.isfinite(tolerance) and tolerance > 0):
+        raise ValueError(f"tolerance must be positive and finite, got {tolerance!r}")
     if min_beats < 1:
         raise ValueError("min_beats must be at least 1")
 
