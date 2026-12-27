@@ -1372,6 +1372,7 @@ class TestCsv2Ann:
             ("onset,duration,description\n0.5,,a\n,,b\n", "Row 2 .*no onset"),
             ("onset,description\n0.5,a\n,b\n", "Row 2 .*no onset"),
             ("onset,description\n0.5,a\n-0.5,b\n", "Row 2 .*negative onset"),
+            ("onset,description\n0.8,a\n-0.5,b\n-1.0,c\n", "Row 2 .*negative onset"),
             ("onset,duration,description\n-0.5,1,a\n", "Row 1 .*negative onset"),
         ],
     )
@@ -1435,6 +1436,182 @@ class TestCsv2Ann:
         out_dir.mkdir()
         csv2ann(str(data_dir / "x.csv"), fs=100, write_dir=str(out_dir))
         assert (out_dir / "x.atr").exists()
+
+    @staticmethod
+    def _assert_two_and_three_col_match(
+        two_col, three_col, fs, write_dir, expected_sample, expected_aux
+    ):
+        expected_symbol = ['"'] * len(expected_sample)
+
+        ann = csv2ann(str(two_col), fs=fs, record_only=True)
+        ann_3col = csv2ann(str(three_col), fs=fs, record_only=True)
+        assert ann.sample.tolist() == expected_sample
+        assert ann.symbol == expected_symbol
+        assert ann.aux_note == expected_aux
+        assert ann.sample.tolist() == ann_3col.sample.tolist()
+        assert ann.symbol == ann_3col.symbol
+        assert ann.aux_note == ann_3col.aux_note
+
+        csv2ann(str(two_col), fs=fs, write_dir=str(write_dir))
+        csv2ann(str(three_col), fs=fs, write_dir=str(write_dir))
+        written = wfdb.read_annotations(write_dir / f"{two_col.stem}.atr")
+        written_3col = wfdb.read_annotations(write_dir / f"{three_col.stem}.atr")
+        assert written.sample.tolist() == expected_sample
+        assert written.symbol == expected_symbol
+        assert written.aux_note == expected_aux
+        assert written.sample.tolist() == written_3col.sample.tolist()
+        assert written.symbol == written_3col.symbol
+        assert written.aux_note == written_3col.aux_note
+
+    def test_unsorted_two_column_time_onsets(self, tmp_path):
+        """Unsorted two-column time onsets sort stably and match three columns."""
+        two_col = tmp_path / "two_col.csv"
+        two_col.write_text(
+            "onset,description\n"
+            "1.0,late1\n"
+            "0.2,early1\n"
+            ",\n"
+            "1.0,late2\n"
+            "0.5,mid\n"
+            "0.2,early2\n"
+        )
+        three_col = tmp_path / "three_col.csv"
+        three_col.write_text(
+            "onset,duration,description\n"
+            "1.0,0,late1\n"
+            "0.2,0,early1\n"
+            ",,\n"
+            "1.0,0,late2\n"
+            "0.5,0,mid\n"
+            "0.2,0,early2\n"
+        )
+
+        self._assert_two_and_three_col_match(
+            two_col,
+            three_col,
+            100,
+            tmp_path,
+            [20, 20, 50, 100, 100],
+            ["early1", "early2", "mid", "late1", "late2"],
+        )
+
+    @pytest.mark.parametrize("header", [True, False])
+    def test_unsorted_two_column_sample_onsets(self, tmp_path, header):
+        """Unsorted two-column sample onsets sort stably with or without header."""
+        rows = "100,late1\n20,early1\n100,late2\n50,mid\n20,early2\n"
+        if header:
+            rows = "onset,description\n" + rows
+        csv_file = tmp_path / "samples.csv"
+        csv_file.write_text(rows)
+
+        expected_sample = [20, 20, 50, 100, 100]
+        expected_symbol = ['"'] * 5
+        expected_aux = ["early1", "early2", "mid", "late1", "late2"]
+
+        ann = csv2ann(str(csv_file), time_onset=False, header=header, record_only=True)
+        assert ann.sample.tolist() == expected_sample
+        assert ann.symbol == expected_symbol
+        assert ann.aux_note == expected_aux
+
+        csv2ann(
+            str(csv_file),
+            time_onset=False,
+            header=header,
+            write_dir=str(tmp_path),
+        )
+        written = wfdb.read_annotations(tmp_path / "samples.atr")
+        assert written.sample.tolist() == expected_sample
+        assert written.symbol == expected_symbol
+        assert written.aux_note == expected_aux
+
+    def test_unsorted_two_column_equal_onset_stability(self, tmp_path):
+        """Equal two-column onsets preserve their original CSV row order."""
+        # 30 equal onsets catch an unstable sort such as quicksort.
+        labels = [f"event_{i:02d}" for i in range(30)]
+        tied_csv = tmp_path / "tied.csv"
+        tied_csv.write_text(
+            "onset,description\n" + "".join(f"1.0,{label}\n" for label in labels)
+        )
+
+        tied_ann = csv2ann(str(tied_csv), fs=100, record_only=True)
+        assert tied_ann.sample.tolist() == [100] * 30
+        assert tied_ann.symbol == ['"'] * 30
+        assert tied_ann.aux_note == labels
+
+        csv2ann(str(tied_csv), fs=100, write_dir=str(tmp_path))
+        tied_written = wfdb.read_annotations(tmp_path / "tied.atr")
+        assert tied_written.sample.tolist() == [100] * 30
+        assert tied_written.symbol == ['"'] * 30
+        assert tied_written.aux_note == labels
+
+    @pytest.mark.parametrize(
+        "fs, rows, expected_sample, expected_aux",
+        [
+            pytest.param(
+                10,
+                [
+                    ("1.002", "t1002"),
+                    ("1.001", "t1001_first"),
+                    ("1.001", "t1001_second"),
+                ],
+                [10, 10, 10],
+                ["t1001_first", "t1001_second", "t1002"],
+                id="tie_fs10",
+            ),
+            pytest.param(
+                1,
+                [("1.001", "later"), ("0.999", "earlier")],
+                [1, 1],
+                ["earlier", "later"],
+                id="tie_fs1",
+            ),
+        ],
+    )
+    def test_unsorted_two_column_rounding_ties(
+        self, tmp_path, fs, rows, expected_sample, expected_aux
+    ):
+        """Onsets that round to the same sample follow sorted onset order."""
+        two_col = tmp_path / "two_col.csv"
+        two_col.write_text(
+            "onset,description\n" + "".join(f"{onset},{desc}\n" for onset, desc in rows)
+        )
+        three_col = tmp_path / "three_col.csv"
+        three_col.write_text(
+            "onset,duration,description\n"
+            + "".join(f"{onset},0,{desc}\n" for onset, desc in rows)
+        )
+
+        self._assert_two_and_three_col_match(
+            two_col, three_col, fs, tmp_path, expected_sample, expected_aux
+        )
+
+    @pytest.mark.parametrize(
+        "rows, time_onset, expected_sample, expected_aux_note",
+        [
+            ("onset,description\n", True, [], []),
+            ("onset,description\n", False, [], []),
+            ("onset,description\n0.5,only\n", True, [50], ["only"]),
+            ("onset,description\n50,only\n", False, [50], ["only"]),
+        ],
+    )
+    def test_two_column_empty_and_single_event(
+        self, tmp_path, rows, time_onset, expected_sample, expected_aux_note
+    ):
+        """Zero-event and single-event two-column CSV files convert without error."""
+        csv_file = tmp_path / "edge.csv"
+        csv_file.write_text(rows)
+        fs = 100 if time_onset else None
+
+        ann = csv2ann(str(csv_file), fs=fs, time_onset=time_onset, record_only=True)
+        assert ann.sample.tolist() == expected_sample
+        assert ann.symbol == ['"'] * len(expected_sample)
+        assert ann.aux_note == expected_aux_note
+
+        csv2ann(str(csv_file), fs=fs, time_onset=time_onset, write_dir=str(tmp_path))
+        written = wfdb.read_annotations(tmp_path / "edge.atr")
+        assert written.sample.tolist() == expected_sample
+        assert written.symbol == ['"'] * len(expected_sample)
+        assert written.aux_note == expected_aux_note
 
 
 class TestWfdbToWav:
