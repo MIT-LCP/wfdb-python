@@ -761,6 +761,12 @@ class XQRS:
         -------
         N/A
 
+        Raises
+        ------
+        ValueError
+            If ``start`` is negative, ``stop`` is past the end of the signal,
+            or the selected range is too short to filter.
+
         """
         if sampfrom < 0:
             raise ValueError("'start' cannot be negative")
@@ -848,6 +854,12 @@ def xqrs_detect(sig, fs, sampfrom=0, sampto=None, conf=None, learn=True, verbose
     -------
     qrs_indices : ndarray
         The indices of the detected QRS complexes.
+
+    Raises
+    ------
+    ValueError
+        If ``start`` is negative, ``stop`` is past the end of the signal, or
+        the selected range is too short to filter.
 
     Examples
     --------
