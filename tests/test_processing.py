@@ -931,6 +931,23 @@ class TestQrs:
         np.testing.assert_array_equal(result.ref_sample, beats)
         assert (result.tp, result.fp, result.fn) == counts
 
+    @pytest.mark.parametrize(
+        ("fs", "width", "minimum"),
+        [(360, 0.1, 109), (250, 0.08, 61), (125, 0.032, 16)],
+    )
+    def test_xqrs_minimum_filter_length(self, fs, width, minimum):
+        # The wavelet sets the limit in the first two cases, the bandpass
+        # filter in the last. Only the selected samples count.
+        signal = np.arange(1000.0)
+        conf = processing.XQRS.Conf(qrs_width=width)
+        detector = processing.XQRS(signal=signal, fs=fs, conf=conf)
+        start = 200
+        for length in (8, minimum - 1):
+            message = f"at least {minimum} samples.*selected range has {length}"
+            with pytest.raises(ValueError, match=message):
+                detector.detect(start=start, stop=start + length, verbose=False)
+        detector.detect(start=start, stop=start + minimum, verbose=False)
+
     def test_xqrs(self):
         """Run XQRS detector on record 100 and compare to reference annotations"""
         sig, fields = wfdb.rdsamp("sample-data/100", channels=[0])
