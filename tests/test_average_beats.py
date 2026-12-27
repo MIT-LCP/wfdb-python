@@ -125,6 +125,16 @@ def test_annotations_with_their_own_frequency(tmp_path, samples_per_frame):
     assert beat.average == [40 * spf]
 
 
+def test_annotation_halfway_between_samples(tmp_path):
+    # Sample 90 at 1000 Hz is sample 31.5 at 350 Hz. Rounding up puts the
+    # center just outside the record, but the preceding sample is still in it.
+    record = _record(tmp_path, [np.arange(32)], fs=350)
+    annotations = _annotations([90], fs=1000)
+    beat = average_beats(record, annotations, start=-1 / 350, stop=0)["s0"]
+    np.testing.assert_array_equal(beat.n_beats, [1, 0])
+    np.testing.assert_array_equal(beat.average, [31, np.nan])
+
+
 @pytest.mark.parametrize(
     ("labels", "expected"),
     [
