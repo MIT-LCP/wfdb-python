@@ -5457,16 +5457,85 @@ def _write_model_and_annotations(
             write_annotations(f"{stem}.{annotator}", annotation)
 
 
-def _destination_file_names(file_names, name: str, n_signals: int) -> list[str]:
-    """Keep signal file groups while assigning names at the destination."""
-    if file_names is None:
-        return [f"{name}.dat"] * n_signals
-    groups = list(dict.fromkeys(file for file in file_names if file != "~"))
-    if len(groups) == 1:
-        renamed = {groups[0]: f"{name}.dat"}
-    else:
-        renamed = {file: f"{name}_{index}.dat" for index, file in enumerate(groups)}
-    return ["~" if file == "~" else renamed[file] for file in file_names]
+_MAX_FLAC_CHANNELS = 8
+
+
+def _destination_file_names(
+    file_names,
+    name: str,
+    n_signals: int,
+    formats: Sequence[str | None] | None = None,
+    samps_per_frame: Sequence[int | None] | None = None,
+) -> list[str]:
+    """Keep signal file groups while assigning names at the destination.
+
+    Contiguous homogeneous FLAC groups are split so each output file has at
+    most eight channels and one samples-per-frame value.
+    """
+    raw_files = [f"{name}.dat"] * n_signals if file_names is None else list(file_names)
+    if not raw_files:
+        return []
+
+    can_split_flac = (
+        formats is not None
+        and len(formats) == len(raw_files)
+        and (samps_per_frame is None or len(samps_per_frame) == len(raw_files))
+        and util.is_monotonic(raw_files)
+    )
+    if not can_split_flac:
+        groups = list(dict.fromkeys(file for file in raw_files if file != "~"))
+        if len(groups) == 1:
+            renamed = {groups[0]: f"{name}.dat"}
+        else:
+            renamed = {file: f"{name}_{index}.dat" for index, file in enumerate(groups)}
+        return ["~" if file == "~" else renamed[file] for file in raw_files]
+
+    group_ids: list[int | None] = [None] * len(raw_files)
+    next_group = 0
+    index = 0
+    while index < len(raw_files):
+        raw_file = raw_files[index]
+        end = index + 1
+        while end < len(raw_files) and raw_files[end] == raw_file:
+            end += 1
+
+        if raw_file == "~":
+            index = end
+            continue
+
+        group_formats = {formats[channel] for channel in range(index, end)}
+        if (
+            len(group_formats) == 1
+            and next(iter(group_formats)) in _signal.COMPRESSED_FMTS
+        ):
+            run_count = 0
+            prev_spf = None
+            for channel in range(index, end):
+                spf = (
+                    1
+                    if samps_per_frame is None or samps_per_frame[channel] is None
+                    else samps_per_frame[channel]
+                )
+                if run_count == 0 or run_count >= _MAX_FLAC_CHANNELS or spf != prev_spf:
+                    current_group = next_group
+                    next_group += 1
+                    run_count = 0
+                group_ids[channel] = current_group
+                run_count += 1
+                prev_spf = spf
+        else:
+            current_group = next_group
+            next_group += 1
+            for channel in range(index, end):
+                group_ids[channel] = current_group
+
+        index = end
+
+    if next_group == 1:
+        return ["~" if group_id is None else f"{name}.dat" for group_id in group_ids]
+    return [
+        "~" if group_id is None else f"{name}_{group_id}.dat" for group_id in group_ids
+    ]
 
 
 def _select_signal_field_lists(record: Record, channels) -> None:
@@ -6081,6 +6150,13 @@ class _WriteModel:
         if derive_features or self.from_segments:
             self._prepare_defaults()
         self._validate_values_before_write(physical_checked=physical_checked)
+        self.file_name = _destination_file_names(
+            self.file_name,
+            name,
+            self.n_sig,
+            formats=self.fmt,
+            samps_per_frame=self.samps_per_frame if expanded else None,
+        )
         for field in ("init_value", "checksum"):
             values = getattr(self, field)
             if values is not None:
