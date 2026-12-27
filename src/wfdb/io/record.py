@@ -6299,8 +6299,8 @@ def write_record(
     The destination is a local record stem, a supported cloud URI, or a local
     ``.wfdb`` archive path. A selected or flattened record is written as its
     current in-memory view, rather than reconstructing the source file layout.
-    The caller's record is not changed. ``MultiRecord`` writing is not yet
-    supported by this function; use ``MultiRecord.wrsamp`` for that case.
+    The caller's record is not changed. To write a multi-segment record, read
+    it with ``read_segments`` and write it with ``write_segments``.
 
     Parameters
     ----------
@@ -6401,8 +6401,17 @@ def write_record(
         )
         return
     if isinstance(record, MultiRecord):
-        raise TypeError("write_record does not yet support MultiRecord")
+        raise TypeError(
+            "write_record does not write multi-segment records; read them with "
+            "read_segments and write them with write_segments"
+        )
     if not isinstance(record, Record):
+        from wfdb.io.segment_values import SegmentedRecordData
+
+        if isinstance(record, SegmentedRecordData):
+            raise TypeError(
+                "write_record does not write multi-segment records; use write_segments"
+            )
         raise TypeError("record must be a Record or RecordData")
     if adc_gain is not None or baseline is not None:
         raise TypeError(
