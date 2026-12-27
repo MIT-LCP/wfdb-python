@@ -5,8 +5,7 @@ Plotting needs Matplotlib, which is installed with the ``plot`` extra
 (``pip install "wfdb[plot]"``).
 
 ``RecordData.plot(...)`` plots the result of ``read_record`` directly, with
-optional annotations. ``plot_wfdb`` accepts both modern ``RecordData`` and
-legacy ``Record`` objects.
+optional annotations. ``plot_wfdb`` also accepts a ``RecordData``.
 
 ``SegmentedRecordData.plot(...)`` plots every loaded segment on one figure.
 Use ``read_segments(path, layout="uniform").plot()`` to show the original
