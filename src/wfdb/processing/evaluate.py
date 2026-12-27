@@ -238,13 +238,17 @@ class Comparator:
             # closer to the current reference, keep the test sample
             # for this reference sample.
             else:
-                # Assign the reference-test pair if close enough
+                test_samp_num = closest_samp_num + 1
                 if smallest_samp_diff < self.window_width:
                     self.matching_sample_nums[ref_samp_num] = closest_samp_num
                     last_matched_test_num = closest_samp_num
-                # Increment the starting test sample number to inspect
-                # for the next reference sample.
-                test_samp_num = closest_samp_num + 1
+                else:
+                    # A test annotation beyond the window can still match later,
+                    # even if the next reference is at the same sample as this one.
+                    ref = self.ref_sample[ref_samp_num]
+                    test = self.test_sample[closest_samp_num]
+                    if _sample_difference(ref, test) < 0:
+                        test_samp_num = closest_samp_num
 
             ref_samp_num += 1
 
