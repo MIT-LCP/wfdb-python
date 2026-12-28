@@ -1211,6 +1211,11 @@ def rdedfann(
     Else, this function will return either the WFDB Annotation format of the
     information of the file if `record_only` is set to True, or nothing if
     neither are set to True though a WFDB Annotation file will be created.
+
+    Onsets count from the first sample of the file. If the recording starts
+    partway through a second, the EDF+ file counts them from the whole second
+    before, and that fraction is subtracted.
+
     If `fs` differs from the WFDB frame rate, annotation sample numbers are not
     frame indexes in the Record returned by `read_edf`. Divide by the
     annotation rate to align their times; `plot_wfdb` does this conversion.
@@ -1349,6 +1354,7 @@ def rdedfann(
     sample_nums = []
     comments = []
     durations = []
+    start = None
     for tal in rec._edf_annotation_bytes.split(b"\x00"):
         if not tal:
             continue
@@ -1357,6 +1363,11 @@ def rdedfann(
             continue
         timestamp = fields[0].split(b"\x15", 1)
         onset = float(timestamp[0].decode("ascii"))
+        if start is None:
+            # The header gives the start to the whole second. The first TAL opens
+            # with an empty annotation at the exact start of the first data record.
+            start = onset if not fields[1] else 0.0
+        onset -= start
         duration = float(timestamp[1].decode("ascii")) if len(timestamp) == 2 else 0.0
         sign = "-" if onset < 0 else ""
         hours, rem = divmod(abs(onset), 3600)

@@ -209,6 +209,76 @@ class TestEdfToWfdb:
         annotation = rdedfann(str(edf_file), info_only=False, record_only=True)
         assert annotation.sample[0] == expected_sample
 
+    @pytest.mark.parametrize("has_signal", [True, False])
+    @pytest.mark.parametrize(
+        "first_tal, comments, onset_times, samples",
+        [
+            (b"+0.25\x14\x14\x00", ["Beat"], ["00:00:01.250"], [40]),
+            (
+                b"+0.25\x14\x14Start\x14\x00",
+                ["Start", "Beat"],
+                ["00:00:00.000", "00:00:01.250"],
+                [0, 40],
+            ),
+            # Without a time-keeping annotation, the start is unknown
+            (
+                b"+0.25\x14Event\x14\x00",
+                ["Event", "Beat"],
+                ["00:00:00.250", "00:00:01.500"],
+                [8, 48],
+            ),
+        ],
+    )
+    def test_rdedfann_subsecond_start(
+        self, tmp_path, has_signal, first_tal, comments, onset_times, samples
+    ):
+        """Onsets count from the first data record, not the whole second before."""
+        n_sig = 1 + has_signal
+        record_fields = [
+            ("0", 8),
+            ("", 80),
+            ("", 80),
+            ("01.01.00", 8),
+            ("00.00.00", 8),
+            (str(256 * (n_sig + 1)), 8),
+            ("EDF+C", 44),
+            ("2", 8),
+            ("1", 8),
+            (str(n_sig), 4),
+        ]
+        signal_fields = [
+            (["ECG", "EDF Annotations"], 16),
+            (["", ""], 80),
+            (["mV", ""], 8),
+            (["-32767", "-1"], 8),
+            (["32767", "1"], 8),
+            (["-32767", "-32768"], 8),
+            (["32767", "32767"], 8),
+            (["", ""], 80),
+            (["32", "32"], 8),
+            (["", ""], 32),
+        ]
+        header = "".join(value.ljust(width) for value, width in record_fields)
+        for values, width in signal_fields:
+            header += "".join(value.ljust(width) for value in values[-n_sig:])
+        # The beat is 1.25 s after the first sample
+        ecg = np.zeros((2, 32), dtype="<i2")
+        ecg[1, 8] = 1
+        tals = [first_tal, b"+1.25\x14\x14\x00+1.5\x14Beat\x14\x00"]
+        edf_file = tmp_path / "subsecond.edf"
+        with edf_file.open("wb") as f:
+            f.write(header.encode())
+            for ecg_block, tal in zip(ecg, tals):
+                f.write(ecg_block.tobytes() if has_signal else b"")
+                f.write(tal.ljust(64, b"\x00"))
+
+        info = rdedfann(str(edf_file), fs=32)
+        assert info["comment"] == comments
+        assert info["onset_time"] == onset_times
+        assert info["sample_num"] == samples
+        annotation = rdedfann(str(edf_file), info_only=False, record_only=True, fs=32)
+        np.testing.assert_array_equal(annotation.sample, samples)
+
     def test_rdedfann_annotation_only_requires_fs(self):
         """Annotation-only records have no implicit sample rate."""
         source = "sample-data/test_edfann.edf"
