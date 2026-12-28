@@ -60,6 +60,23 @@ def test_recorded_ecg_and_blood_pressure(shift):
     assert result.n_beats[0] > 0.98 * len(ecg)
 
 
+@pytest.mark.parametrize("offset", [0, 3, 12345678])
+@pytest.mark.parametrize(
+    ("samples", "delay_range"),
+    [(20, (0.2, 0.6)), (29, (0.0, 0.29)), (57, (0.57, 1.0))],
+)
+def test_a_delay_on_the_limit_of_the_range(offset, samples, delay_range):
+    # None of these limits, or the beat times in seconds, is exact in binary
+    beats = np.arange(10) * 100 + offset
+
+    result = processing.signal_delay(
+        beats, beats + samples, fs=100, delay_range=delay_range, tolerance=0.01
+    )
+
+    assert result.n_beats.sum() == 10
+    np.testing.assert_allclose(result.delays[~np.isnan(result.delays)], samples / 100)
+
+
 def test_window_as_a_timedelta():
     beats = _beats()
     by_seconds = processing.signal_delay(beats, beats + 25, FS, window=60)

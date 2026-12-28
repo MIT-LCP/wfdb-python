@@ -46,9 +46,19 @@ def _check_indices(indices, name):
     return np.sort(indices.astype(float))
 
 
+# Rounding slack, in samples, for limits given in seconds: 0.29 s at 100 Hz is
+# 28.999999999999996 samples.
+_SLACK = 1e-6
+
+
 def _window_delay(reference, other, delay_range, tolerance, min_beats):
-    """Return the delay, spread and number of pairs for one window, or None."""
-    low, high = delay_range
+    """Return the delay, spread and number of pairs for one window, or None.
+
+    The arguments and results are in samples, so that the differences between
+    beats are exact.
+    """
+    low, high = delay_range[0] - _SLACK, delay_range[1] + _SLACK
+    width = 2 * tolerance + _SLACK
     # Every difference between a beat of `other` and a reference beat that is
     # close enough before or after it
     first = np.searchsorted(reference, other - high, side="left")
@@ -63,7 +73,7 @@ def _window_delay(reference, other, delay_range, tolerance, min_beats):
 
     # The number of differences in the interval that starts at each one. With a
     # tolerance much shorter than a beat, a beat is counted once.
-    ends = np.searchsorted(differences, differences + 2 * tolerance, side="right")
+    ends = np.searchsorted(differences, differences + width, side="right")
     counts = ends - np.arange(differences.size)
     best = int(np.argmax(counts))
     count = int(counts[best])
@@ -71,14 +81,14 @@ def _window_delay(reference, other, delay_range, tolerance, min_beats):
     # Reference beats that could have a partner among these beats
     delay = differences[best]
     n_reference = np.count_nonzero(
-        (reference >= other[0] - delay - 2 * tolerance)
-        & (reference <= other[-1] - delay + 2 * tolerance)
+        (reference >= other[0] - delay - width)
+        & (reference <= other[-1] - delay + width)
     )
     if count < min_beats or count < 0.5 * max(n_reference, other.size):
         return None
     # A second delay that fits nearly as well means that the beats cannot tell
     # them apart, as with a very regular rhythm
-    apart = np.abs(differences - differences[best]) > 2 * tolerance
+    apart = np.abs(differences - differences[best]) > width
     if np.any(counts[apart] > 0.9 * count):
         return None
 
@@ -168,14 +178,16 @@ def signal_delay(
     tolerance = _require_real(tolerance, "tolerance", True)
     min_beats = _require_int(min_beats, "min_beats", 1)
 
-    reference = reference / fs
-    other = other / fs
+    delay_range = (low * fs, high * fs)
+    tolerance = tolerance * fs
+    if window is not None:
+        window_samples = window * fs
     if not other.size:
         numbers = np.zeros(0, dtype=int)
     elif window is None:
         numbers = np.zeros(1, dtype=int)
     else:
-        numbers = np.arange(int(other[-1] // window) + 1)
+        numbers = np.arange(int((other[-1] + _SLACK) // window_samples) + 1)
     delays = np.full(numbers.size, np.nan)
     spreads = np.full(numbers.size, np.nan)
     n_beats = np.zeros(numbers.size, dtype=int)
@@ -183,12 +195,14 @@ def signal_delay(
     for position, number in enumerate(numbers):
         beats = other
         if window is not None:
-            beats = other[(other >= number * window) & (other < (number + 1) * window)]
+            edges = (np.array([number, number + 1]) * window_samples) - _SLACK
+            beats = other[(other >= edges[0]) & (other < edges[1])]
         if not beats.size:
             continue
         found = _window_delay(reference, beats, delay_range, tolerance, min_beats)
         if found is not None:
-            delays[position], spreads[position], n_beats[position] = found
+            delay, spread, n_beats[position] = found
+            delays[position], spreads[position] = delay / fs, spread / fs
 
     times = numbers * (window or 0.0)
     return SignalDelay(times.astype(float), delays, spreads, n_beats)
