@@ -154,6 +154,21 @@ class TestProcessing:
         with pytest.raises(ValueError, match="input signal"):
             processing.resample_singlechan(np.zeros(701), ann, 700, 360)
 
+    @pytest.mark.parametrize(
+        "fs, fs_target", [(360, np.int16(250)), (np.float16(360), 250)]
+    )
+    def test_resample_numpy_rates(self, fs, fs_target):
+        # The intermediate product (360 * 250) exceeds both int16 and float16.
+        x = np.zeros(360)
+        x[180] = 1
+        ann = wfdb.Annotation("test", "atr", sample=np.array([180]))
+
+        y, result = processing.resample_singlechan(x, ann, fs, fs_target)
+
+        assert len(y) == 250
+        assert np.argmax(y) == 125
+        np.testing.assert_array_equal(result.sample, [125])
+
     def test_resample_no_output_samples(self):
         ann = wfdb.Annotation("test", "atr", sample=np.array([0]))
         with pytest.raises(ValueError, match="no samples"):

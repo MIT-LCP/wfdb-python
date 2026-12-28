@@ -82,6 +82,13 @@ def resample_sig(x, fs, fs_target):
     """
     t = np.arange(x.shape[0]).astype("float64")
 
+    # Use Python scalars so the length calculation cannot overflow a narrow
+    # NumPy rate or round the sample count to single precision.
+    if isinstance(fs, np.number):
+        fs = fs.item()
+    if isinstance(fs_target, np.number):
+        fs_target = fs_target.item()
+
     if fs == fs_target:
         return x, t
 
