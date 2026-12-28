@@ -536,7 +536,7 @@ def bxb(
     --------
     >>> import wfdb
     >>> from wfdb import processing
-    >>> ref = wfdb.rdann('100', 'atr', pn_dir='mitdb')
+    >>> ref = wfdb.read_annotations("physionet://mitdb/1.0.0/100.atr")
     >>> result = processing.bxb(ref, ref, n_frames=650000)
     >>> result.count('N', 'n')
     1872
