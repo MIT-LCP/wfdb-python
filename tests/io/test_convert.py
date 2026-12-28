@@ -211,14 +211,15 @@ class TestEdfToWfdb:
 
     @pytest.mark.parametrize("has_signal", [True, False])
     @pytest.mark.parametrize(
-        "first_tal, comments, onset_times, samples",
+        "first_tal, comments, onset_times, samples, microsecond",
         [
-            (b"+0.25\x14\x14\x00", ["Beat"], ["00:00:01.250"], [40]),
+            (b"+0.25\x14\x14\x00", ["Beat"], ["00:00:01.250"], [40], 250000),
             (
                 b"+0.25\x14\x14Start\x14\x00",
                 ["Start", "Beat"],
                 ["00:00:00.000", "00:00:01.250"],
                 [0, 40],
+                250000,
             ),
             # Without a time-keeping annotation, the start is unknown
             (
@@ -226,13 +227,21 @@ class TestEdfToWfdb:
                 ["Event", "Beat"],
                 ["00:00:00.250", "00:00:01.500"],
                 [8, 48],
+                0,
             ),
         ],
     )
-    def test_rdedfann_subsecond_start(
-        self, tmp_path, has_signal, first_tal, comments, onset_times, samples
+    def test_edf_subsecond_start(
+        self,
+        tmp_path,
+        has_signal,
+        first_tal,
+        comments,
+        onset_times,
+        samples,
+        microsecond,
     ):
-        """Onsets count from the first data record, not the whole second before."""
+        """The start time has the fraction, and onsets count from that start."""
         n_sig = 1 + has_signal
         record_fields = [
             ("0", 8),
@@ -278,6 +287,17 @@ class TestEdfToWfdb:
         assert info["sample_num"] == samples
         annotation = rdedfann(str(edf_file), info_only=False, record_only=True, fs=32)
         np.testing.assert_array_equal(annotation.sample, samples)
+
+        start = datetime.datetime(2000, 1, 1, 0, 0, 0, microsecond)
+        metadata = read_edf(str(edf_file), header_only=True)
+        assert metadata["base_date"] == start.date()
+        assert metadata["base_time"] == start.time()
+        if has_signal:
+            record = read_edf(str(edf_file))
+            assert record.base_datetime == start
+            record.wrsamp(write_dir=str(tmp_path))
+            header = wfdb.read_header(tmp_path / "subsecond.hea")
+            assert header.base_datetime == start
 
     def test_rdedfann_annotation_only_requires_fs(self):
         """Annotation-only records have no implicit sample rate."""

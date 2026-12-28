@@ -3,6 +3,7 @@ import functools
 import math
 import os
 import posixpath
+import re
 import struct
 
 import numpy as np
@@ -43,6 +44,27 @@ def _startdate_year(record_id):
         "The start date has the year 'yy', but the recording identification "
         "has no EDF+ Startdate with a four-digit year"
     )
+
+
+def _start_offset(annotation_bytes):
+    """Return the start of an EDF+ recording after the time in its header.
+
+    The header gives the start to the whole second. The first data record opens
+    with an empty annotation, whose onset is the rest of the start time.
+
+    Parameters
+    ----------
+    annotation_bytes : bytes
+        The content of the annotation channels in the first data record.
+
+    Returns
+    -------
+    float
+        The offset in seconds, or 0 if there is no such annotation.
+
+    """
+    match = re.match(rb"\x00*([+-]?\d+(?:\.\d*)?)\x14\x14", annotation_bytes)
+    return float(match[1]) if match else 0.0
 
 
 def _block_duration_field(block_frames, fs):
@@ -145,6 +167,9 @@ def read_edf(
     annotation-only file, `header_only=True` reports no signal rate and a full
     signal read raises ValueError; use `rdedfann` to read its annotations.
 
+    If an EDF+ recording starts partway through a second, `base_time` includes
+    the fraction, which the file gives in its first data record.
+
     Parameters
     ----------
     record_name : str
@@ -152,7 +177,8 @@ def read_edf(
         extension. This can also be a cloud URI, such as
         'physionet://chbmit/1.0.0/chb01/chb01_01.edf' or 's3://...', which
         is read without saving a copy of the file. With `header_only`,
-        only the header is read.
+        only the header is read, and the first data record if the file has
+        annotations.
     pn_dir : str, optional
         Option used to stream data from Physionet. The Physionet
         database directory from which to find the required record files.
@@ -512,6 +538,14 @@ def read_edf(
     adc_res = [int(span).bit_length() for span in (digital_max - digital_min)]
     adc_zero = [int(f) for f in ((digital_max + 1 + digital_min) / 2)]
     block_size = n_sig * [0]
+
+    # The first data record of an EDF+ file has the exact start time
+    block_bytes = 2 * sum(edf_samps_per_block) if annotation_channels else 0
+    first_block = edf_file.read(block_bytes)
+    edges = 2 * np.cumsum([0, *edf_samps_per_block])
+    start_offset = _start_offset(
+        b"".join(first_block[edges[i] : edges[i + 1]] for i in annotation_channels)
+    )
     base_datetime = datetime.datetime(
         start_year,
         start_month,
@@ -519,13 +553,9 @@ def read_edf(
         start_hour,
         start_minute,
         start_second,
-    )
-    base_time = datetime.time(
-        base_datetime.hour, base_datetime.minute, base_datetime.second
-    )
-    base_date = datetime.date(
-        base_datetime.year, base_datetime.month, base_datetime.day
-    )
+    ) + datetime.timedelta(seconds=start_offset)
+    base_time = base_datetime.time()
+    base_date = base_datetime.date()
 
     if header_only:
         edf_file.close()
@@ -544,7 +574,8 @@ def read_edf(
         edf_file.close()
         raise ValueError("EDF file has no signal channels; use rdedfann()")
 
-    # Read the rest of the file, ignoring a final odd byte
+    # Read all the data records, ignoring a final odd byte
+    edf_file.seek(-len(first_block), os.SEEK_CUR)
     data = edf_file.read()
     temp_sig_data = np.frombuffer(data, dtype="<i2", count=len(data) // 2)
     temp_sig_data = temp_sig_data.reshape((-1, sum(edf_samps_per_block)))
@@ -569,6 +600,7 @@ def read_edf(
             sig_name=[],
         )
         record._edf_annotation_bytes = annotation_bytes
+        record._edf_start_offset = start_offset
         return record
 
     temp_all_sigs = [temp_all_sigs[i] for i in signal_channels]
@@ -653,6 +685,7 @@ def read_edf(
 
     if rdedfann_flag:
         record._edf_annotation_bytes = annotation_bytes
+        record._edf_start_offset = start_offset
 
     return record
 
@@ -1198,7 +1231,7 @@ def rdedfann(
 
         {
             'onset_time': list of %H:%M:%S.fff strings denoting the annotation
-                          onset times,
+                          onset times from the first sample,
             'sample_num': list of annotation onset sample numbers using `fs`,
                           rounded to the nearest sample (half-sample ties to
                           even). For annotation-only files without `fs`,
@@ -1354,7 +1387,6 @@ def rdedfann(
     sample_nums = []
     comments = []
     durations = []
-    start = None
     for tal in rec._edf_annotation_bytes.split(b"\x00"):
         if not tal:
             continue
@@ -1362,12 +1394,7 @@ def rdedfann(
         if len(fields) < 2:
             continue
         timestamp = fields[0].split(b"\x15", 1)
-        onset = float(timestamp[0].decode("ascii"))
-        if start is None:
-            # The header gives the start to the whole second. The first TAL opens
-            # with an empty annotation at the exact start of the first data record.
-            start = onset if not fields[1] else 0.0
-        onset -= start
+        onset = float(timestamp[0].decode("ascii")) - rec._edf_start_offset
         duration = float(timestamp[1].decode("ascii")) if len(timestamp) == 2 else 0.0
         sign = "-" if onset < 0 else ""
         hours, rem = divmod(abs(onset), 3600)
