@@ -43,6 +43,7 @@ from wfdb.io.signal_values import RecordData
 
 if typing.TYPE_CHECKING:
     from wfdb.io.annotation import Annotation
+    from wfdb.io.segment_values import SegmentedRecordData
 
 # -------------- WFDB Signal Calibration and Classification ---------- #
 
@@ -6359,7 +6360,7 @@ def _require_signal_alignment(record: Record, alignment: str | None) -> None:
 
 def write_record(
     path: str | os.PathLike[str],
-    record: Record | RecordData,
+    record: "Record | RecordData | SegmentedRecordData",
     *,
     kind: str | None = None,
     layout: str | None = None,
@@ -6370,49 +6371,59 @@ def write_record(
     annotations: "Mapping[str, Annotation] | None" = None,
     header_encoding: str = "classic",
 ) -> None:
-    """Write the current values of a ``Record`` or ``RecordData`` to ``path``.
+    """Write a ``Record``, ``RecordData``, or ``SegmentedRecordData`` to ``path``.
 
     The destination is a local record stem, a supported cloud URI, or a local
     ``.wfdb`` archive path. A selected or flattened record is written as its
     current in-memory view, rather than reconstructing the source file layout.
-    The caller's record is not changed. To write a multi-segment record, read
-    it with ``read_segments`` and write it with ``write_segments``.
+    A ``SegmentedRecordData`` from ``read_segments`` is written as a
+    multi-segment record using the same writer as ``write_segments``,
+    preserving segment boundaries and gaps. The caller's record is not
+    changed. Legacy ``MultiRecord`` objects are not supported; read
+    multi-segment records with ``read_segments`` instead.
 
     Parameters
     ----------
     path : str or os.PathLike
         Output record stem without ``.hea`` or ``.dat``, or a local ``.wfdb``
         archive path.
-    record : Record or RecordData
+    record : Record, RecordData, or SegmentedRecordData
         The loaded record view to write. A ``RecordData`` uses the same
-        behavior as its ``write`` method.
+        behavior as its ``write`` method, and a ``SegmentedRecordData`` uses
+        the same writer as ``write_segments``.
     kind : {"physical", "digital"}, optional
         Signal kind to write when needed to select one loaded form of a
-        ``Record``. Not accepted for ``RecordData``.
+        ``Record``. Not accepted for ``RecordData`` or
+        ``SegmentedRecordData``.
     layout : {"uniform", "expanded"}, optional
         Signal layout to write when needed to select one loaded form of a
-        ``Record``. Not accepted for ``RecordData``.
+        ``Record``. Not accepted for ``RecordData`` or
+        ``SegmentedRecordData``.
     signal_alignment : {"aligned", "raw"}, optional
         Alignment of the selected values. Required when any channel has
         nonzero skew. This does not shift samples or change ``record``.
         Either value has no effect when the record has no skew.
     formats : str or sequence of str, optional
         Target storage format for all channels or one format per channel of
-        ``RecordData``. Not accepted for ``Record``; use its ``fmt`` field.
+        ``RecordData`` or ``SegmentedRecordData`` (in master order). Not
+        accepted for ``Record``; use its ``fmt`` field.
     adc_gain : sequence of float, optional
         Positive finite gain for each physical ``RecordData`` channel. Provide
-        together with ``baseline``. Not accepted for ``Record``.
+        together with ``baseline``. Not accepted for ``Record`` or
+        ``SegmentedRecordData``.
     baseline : sequence of int, optional
         Signed 32-bit baseline for each physical ``RecordData`` channel.
-        Provide together with ``adc_gain``. Not accepted for ``Record``.
+        Provide together with ``adc_gain``. Not accepted for ``Record`` or
+        ``SegmentedRecordData``.
     annotations : mapping of str to Annotation, optional
         Annotation files to write with the record, by annotator name, such as
         ``{"atr": annotation}``. Each is written as a file named after the
         record with the annotator as its extension, such as ``100.atr``: in
         the archive for a ``.wfdb`` path, or next to the header file
         otherwise. Every annotation is checked before any file is written.
-        Sample numbers must be relative to the start of the values written:
-        read the annotations of a selection with ``relative_samples=True``.
+        Sample numbers must be relative to the start of the values written
+        (including any leading gaps of a segmented record): read the
+        annotations of a selection with ``relative_samples=True``.
         An archive is saved only if everything is written; separate files
         are written one at a time, so a failure while writing them, such as
         a full disk, can leave the record without some of its annotations.
@@ -6476,19 +6487,39 @@ def write_record(
             header_encoding=header_encoding,
         )
         return
+    from wfdb.io.segment_values import SegmentedRecordData
+
+    if isinstance(record, SegmentedRecordData):
+        unsupported = [
+            name
+            for name, value in (
+                ("kind", kind),
+                ("layout", layout),
+                ("adc_gain", adc_gain),
+                ("baseline", baseline),
+            )
+            if value is not None
+        ]
+        if unsupported:
+            options = ", ".join(unsupported)
+            verb = "is" if len(unsupported) == 1 else "are"
+            raise ValueError(f"{options} {verb} not supported for SegmentedRecordData")
+        record.write(
+            path,
+            signal_alignment=signal_alignment,
+            formats=formats,
+            annotations=annotations,
+            header_encoding=header_encoding,
+        )
+        return
     if isinstance(record, MultiRecord):
         raise TypeError(
-            "write_record does not write multi-segment records; read them with "
-            "read_segments and write them with write_segments"
+            "write_record does not write MultiRecord; read multi-segment "
+            "records with read_segments and write them with write_record "
+            "or write_segments"
         )
     if not isinstance(record, Record):
-        from wfdb.io.segment_values import SegmentedRecordData
-
-        if isinstance(record, SegmentedRecordData):
-            raise TypeError(
-                "write_record does not write multi-segment records; use write_segments"
-            )
-        raise TypeError("record must be a Record or RecordData")
+        raise TypeError("record must be a Record, RecordData, or SegmentedRecordData")
     if adc_gain is not None or baseline is not None:
         raise TypeError(
             "adc_gain and baseline write options apply only to physical RecordData; "

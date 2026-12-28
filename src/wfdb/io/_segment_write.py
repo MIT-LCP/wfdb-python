@@ -6,7 +6,9 @@ import datetime
 import os
 import re
 import tempfile
+import typing
 import warnings
+from collections.abc import Mapping
 
 from wfdb._warnings import _caller_stacklevel
 from wfdb.io import _header
@@ -15,8 +17,15 @@ from wfdb.io._coreio import _fsspec_open, _join_path, _split_path
 from wfdb.io._read_model import _adjust_time
 from wfdb.io._record_data_edits import _replace_record_metadata
 from wfdb.io.archive import WFDBArchive, is_archive_path
-from wfdb.io.record import _move_files_into_place
+from wfdb.io.record import (
+    _check_annotation_positions,
+    _check_annotations_to_write,
+    _move_files_into_place,
+)
 from wfdb.io.segment_values import SegmentedRecordData
+
+if typing.TYPE_CHECKING:
+    from wfdb.io.annotation import Annotation
 
 
 def _validate_selected_segments(data: SegmentedRecordData) -> None:
@@ -233,9 +242,20 @@ def _write_master_header(staging, name, data, segments, date, time, header_encod
 
 
 def _write_staged_files(
-    staging, name, data, signal_alignment, formats, header_encoding
+    staging,
+    name,
+    data,
+    signal_alignment,
+    formats,
+    header_encoding,
+    checked_annotations=(),
 ):
-    """Encode every segment, then its layout and master headers in staging."""
+    """Encode annotations, segments, then layout and master headers in staging."""
+    if checked_annotations:
+        from wfdb.io.annotation import write_annotations
+
+        for annotator, annotation in checked_annotations:
+            write_annotations(os.path.join(staging, f"{name}.{annotator}"), annotation)
     date, time = _selected_master_time(data)
     width = max(4, len(str(len(data.segments))))
     output_segments = []
@@ -295,12 +315,13 @@ def _warn_overwrites(directory, names):
 
 
 def write_segments(
-    path,
+    path: str | os.PathLike[str],
     data: SegmentedRecordData,
     *,
-    signal_alignment=None,
-    formats=None,
-    header_encoding="classic",
+    signal_alignment: str | None = None,
+    formats: str | tuple[str, ...] | list[str] | None = None,
+    annotations: Mapping[str, Annotation] | None = None,
+    header_encoding: str = "classic",
 ) -> None:
     """Write a selected segmented view under a new multi-segment record name.
 
@@ -323,6 +344,15 @@ def write_segments(
         channel in master order. Each segment receives the formats of the
         channels it contains. Required when a source format cannot be
         written or loaded segments do not establish one format.
+    annotations : mapping of str to Annotation, optional
+        Annotation files to write with the record, by annotator name, such as
+        ``{"atr": annotation}``. Each is written as a file named after the
+        record with the annotator as its extension, such as ``100.atr``: in
+        the archive for a ``.wfdb`` path, or next to the master header
+        otherwise. Sample numbers must be relative to the start of the
+        written record (the window's start for a selected window, including
+        any leading gaps): read the annotations of a selection with
+        ``relative_samples=True``.
     header_encoding : {"classic", "json"}, optional
         The encoding of every header file written.
 
@@ -339,6 +369,7 @@ def write_segments(
     _header._check_header_encoding(header_encoding)
     _validate_selected_segments(data)
     formats = _master_formats(data, formats)
+    checked_annotations = _check_annotations_to_write(annotations)
     destination = os.fspath(path)
     archive = is_archive_path(destination)
     if archive and is_cloud_path(destination):
@@ -352,10 +383,18 @@ def write_segments(
             "and underscores"
         )
     check_cloud_write(directory, destination if archive else None)
+    if checked_annotations:
+        _check_annotation_positions(checked_annotations, data.n_frames)
     if archive:
         with tempfile.TemporaryDirectory(prefix="wfdb-segments-") as staging:
             _write_staged_files(
-                staging, name, data, signal_alignment, formats, header_encoding
+                staging,
+                name,
+                data,
+                signal_alignment,
+                formats,
+                header_encoding,
+                checked_annotations,
             )
             if os.path.exists(destination):
                 warnings.warn(
@@ -369,7 +408,13 @@ def write_segments(
     elif is_cloud_path(directory):
         with staged_cloud_write(directory, f"{name}.hea") as staging:
             _write_staged_files(
-                staging, name, data, signal_alignment, formats, header_encoding
+                staging,
+                name,
+                data,
+                signal_alignment,
+                formats,
+                header_encoding,
+                checked_annotations,
             )
             _warn_overwrites(directory, os.listdir(staging))
     else:
@@ -378,7 +423,13 @@ def write_segments(
             dir=directory, prefix=".wfdb-segments-"
         ) as staging:
             _write_staged_files(
-                staging, name, data, signal_alignment, formats, header_encoding
+                staging,
+                name,
+                data,
+                signal_alignment,
+                formats,
+                header_encoding,
+                checked_annotations,
             )
             _warn_overwrites(directory, os.listdir(staging))
             _move_files_into_place(staging, directory)

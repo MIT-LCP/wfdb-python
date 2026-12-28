@@ -494,12 +494,13 @@ The three ways of listing segments count frames differently:
 Writing
 ~~~~~~~
 
-``write_segments(path, segments)``, or ``segments.write(path)``, writes a
-``SegmentedRecordData`` as a new multi-segment record, keeping its segment
-boundaries and gaps. The segments are named after the record, as
-``record_0001`` and so on, and the record starts at frame 0. A segment with
-none of the selected channels becomes a gap. Pass ``formats`` when a source
-format cannot be written or the segments do not agree on one:
+``write_record(path, segments)``, ``write_segments(path, segments)``, or
+``segments.write(path)`` writes a ``SegmentedRecordData`` as a new
+multi-segment record, keeping its segment boundaries and gaps. The segments are
+named after the record, as ``record_0001`` and so on, and the record starts at
+frame 0. A segment with none of the selected channels becomes a gap. Pass
+``formats`` when a source format cannot be written or the segments do not agree
+on one, and ``annotations`` to write annotation files alongside the record:
 
 .. code-block:: python
 
@@ -791,29 +792,19 @@ archive, so the archive's name is the record name with the ``.wfdb``
 extension.
 
 For a multi-segment record, the archive contains the main header together with
-the header and signal files of each segment. ``write_segments`` writes them
-all when the path ends in ``.wfdb``. It names the segments after the record,
-as ``v102s_0001`` and so on. ``write_segments`` cannot yet write annotation
-files. To put a multi-segment record and its annotations in one archive, write
-them to a directory, then collect the files with ``create_archive``.
+the header and signal files of each segment. ``write_record`` and
+``write_segments`` write them all when the path ends in ``.wfdb``, naming the
+segments after the record, as ``v102s_0001`` and so on. Pass ``annotations``
+to include annotation files in the same archive.
 
 .. code-block:: python
-
-    import glob
-
-    from wfdb.io.archive import create_archive
 
     segments = wfdb.read_segments("sample-data/multi-segment/fixed1/v102s",
                                   layout="uniform")
 
-    # Write the record and all its segments into v102s.wfdb
-    wfdb.write_segments("output/v102s.wfdb", segments)
-
-    # Or write the record and an annotation file, then archive them
-    Path("output/v102s").mkdir(exist_ok=True)
-    wfdb.write_segments("output/v102s/v102s", segments)
-    wfdb.write_annotations("output/v102s/v102s.atr", annotation)
-    create_archive(sorted(glob.glob("output/v102s/v102s*")), "output/v102s.wfdb")
+    # Write the record, its segments, and an annotation file into v102s.wfdb
+    wfdb.write_record("output/v102s.wfdb", segments,
+                      annotations={"atr": annotation})
 
     # Read the record as one combined record, or as its segments
     record = wfdb.read_record("output/v102s.wfdb", layout="uniform")
