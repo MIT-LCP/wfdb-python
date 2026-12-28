@@ -6119,10 +6119,6 @@ class _WriteModel:
             self._prepare_calibration()
 
         if self.from_segments:
-            if derive_features:
-                # The modern Record writer defaults the selected header
-                # before adapting flattened segments to their target format.
-                self._prepare_defaults()
             _apply_flattened_write_fields(
                 self, expanded, formats_explicit=formats_explicit
             )
@@ -6147,9 +6143,9 @@ class _WriteModel:
             # Selected read values may have been edited since decoding.
             # Derive sample-dependent header fields from the values written.
             self._prepare_digital_features(expanded=expanded)
+        self._validate_values_before_write(physical_checked=physical_checked)
         if derive_features or self.from_segments:
             self._prepare_defaults()
-        self._validate_values_before_write(physical_checked=physical_checked)
         self.file_name = _destination_file_names(
             self.file_name,
             name,
