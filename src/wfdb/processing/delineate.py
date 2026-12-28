@@ -4,6 +4,7 @@ from fractions import Fraction
 
 import numpy as np
 from scipy import signal as sps
+from scipy.ndimage import minimum_filter1d
 
 from wfdb.io.annotation import Annotation
 
@@ -14,6 +15,9 @@ _FS = 250
 # filters of the algorithme a trous
 _LOWPASS = (1 / 8, 3 / 8, 3 / 8, 1 / 8)
 _HIGHPASS = (2.0, -2.0)
+
+# A mark this close (s) to a sample that is not missing is kept
+_GAP_EDGE = 0.01
 
 # Values of ``num`` for wave onsets and ends, as written by ecgpuwave
 _NUM_P, _NUM_QRS, _NUM_T = 0, 1, 2
@@ -31,7 +35,9 @@ def delineate(sig, fs, qrs_inds, record_name="delineate", extension="dln"):
     Parameters
     ----------
     sig : ndarray
-        The 1d ECG signal, from a single lead.
+        The 1d ECG signal, from a single lead. Missing samples (NaN) are
+        interpolated, and a wave with its peak or a boundary more than 10 ms
+        inside a gap is left out.
     fs : int, float
         The sampling frequency of the signal.
     qrs_inds : array_like
@@ -127,20 +133,36 @@ def _delineate(sig, fs, qrs_inds, record_name, extension, params=None):
     qrs_inds = np.unique(np.asarray(qrs_inds, dtype=np.int64))
     qrs_inds = qrs_inds[(qrs_inds >= 0) & (qrs_inds < len(sig))]
 
-    if len(sig) == 0:
+    missing = ~np.isfinite(sig)
+    if missing.all():
         # Nothing to delineate, and the wavelet transform cannot pad an
         # empty signal
         waves, ratio = [], 1.0
     else:
-        x, ratio = _resample(np.nan_to_num(sig), fs)
+        if missing.any():
+            # Draw a line across each gap. A fixed value would put a step at
+            # its ends, which looks like a wave.
+            sig = sig.copy()
+            sig[missing] = np.interp(
+                np.flatnonzero(missing), np.flatnonzero(~missing), sig[~missing]
+            )
+        x, ratio = _resample(sig, fs)
         beats = np.unique(np.round(qrs_inds * ratio).astype(np.int64))
         beats = beats[beats < len(x)]
         waves = _Delineator(x, params).run(beats)
 
+    if missing.any():
+        # Leave out waves with a boundary or peak in a gap, away from its ends
+        in_gap = minimum_filter1d(missing, 2 * int(round(_GAP_EDGE * fs)) + 1)
+        waves = [
+            wave
+            for wave in waves
+            if not any(in_gap[_original_sample(m[0], ratio, len(sig))] for m in wave)
+        ]
+
     samples, symbols, nums = [], [], []
-    for sample, symbol, num in sorted(waves):
-        sample = min(int(round(sample / ratio)), len(sig) - 1)
-        samples.append(sample)
+    for sample, symbol, num in sorted(mark for wave in waves for mark in wave):
+        samples.append(_original_sample(sample, ratio, len(sig)))
         symbols.append(symbol)
         nums.append(num)
 
@@ -152,6 +174,11 @@ def _delineate(sig, fs, qrs_inds, record_name, extension, params=None):
         num=np.array(nums, dtype=np.int64),
         fs=fs,
     )
+
+
+def _original_sample(sample, ratio, sig_len):
+    """Convert a sample index at 250 Hz to one of the original signal."""
+    return min(int(round(sample / ratio)), sig_len - 1)
 
 
 def _resample(sig, fs):
@@ -296,6 +323,7 @@ class _Delineator:
         self.p = dict(_PARAMS, **(params or {}))
 
     def run(self, beats):
+        """Return the waves, each a list of (sample, symbol, num) marks."""
         waves = []
         n = len(self.x)
         prev_end = 0
@@ -323,16 +351,20 @@ class _Delineator:
             p = self.p_wave(on, rr, prev_end, levels)
             if p is not None:
                 p_on, p_peak, p_end = p
-                waves += [(p_on, "(", _NUM_P), (p_peak, "p", 0), (p_end, ")", _NUM_P)]
-            waves += [(on, "(", _NUM_QRS), (peak, "N", 0), (end, ")", _NUM_QRS)]
+                waves.append(
+                    [(p_on, "(", _NUM_P), (p_peak, "p", 0), (p_end, ")", _NUM_P)]
+                )
+            waves.append([(on, "(", _NUM_QRS), (peak, "N", 0), (end, ")", _NUM_QRS)])
 
             t = self.t_wave(r, end, rr, next_on, levels)
             prev_end = end
             if t is not None:
                 t_on, t_peaks, t_end, t_num = t
-                waves.append((t_on, "(", _NUM_T))
-                waves += [(tp, "t", t_num) for tp in t_peaks]
-                waves.append((t_end, ")", _NUM_T))
+                waves.append(
+                    [(t_on, "(", _NUM_T)]
+                    + [(tp, "t", t_num) for tp in t_peaks]
+                    + [(t_end, ")", _NUM_T)]
+                )
                 prev_end = t_end
         return waves
 

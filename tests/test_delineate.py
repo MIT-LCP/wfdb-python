@@ -183,6 +183,48 @@ def test_empty_signal_gives_empty_annotation():
     assert len(ann.sample) == 0
 
 
+@pytest.mark.parametrize("fs", [250, 360, 500])
+@pytest.mark.parametrize("offset", [0, 1, -5])
+def test_gap_between_waves_does_not_move_them(fs, offset):
+    """A gap where the ECG is flat gives the same waves, at any baseline."""
+    ecg, beats = make_ecg(fs)
+    expected = processing.delineate(ecg, fs, beats)
+    sig = ecg + offset
+    # Between the QRS complex and the T wave
+    start = beats[10] + int(0.12 * fs)
+    sig[start : start + int(0.05 * fs)] = np.nan
+    given = sig.copy()
+    ann = processing.delineate(sig, fs, beats)
+    assert ann.symbol == expected.symbol
+    np.testing.assert_allclose(ann.sample, expected.sample, atol=0.012 * fs)
+    np.testing.assert_array_equal(sig, given)
+
+
+@pytest.mark.parametrize("fs", [250, 360, 500])
+@pytest.mark.parametrize("offset", [0, 1, -5])
+def test_wave_in_a_gap_is_left_out(fs, offset):
+    """No wave is marked where there is no signal."""
+    ecg, beats = make_ecg(fs)
+    expected = waves_by_beat(processing.delineate(ecg, fs, beats), beats, fs)
+    sig = ecg + offset
+    # The whole T wave
+    start, stop = beats[10] + int(0.15 * fs), beats[10] + int(0.45 * fs)
+    sig[start:stop] = np.nan
+    ann = processing.delineate(sig, fs, beats)
+    assert not np.any((ann.sample >= start) & (ann.sample < stop))
+    waves = waves_by_beat(ann, beats, fs)
+    assert ("peak", "T") not in waves[10]
+    assert ("peak", "QRS") in waves[10]
+    for i in (8, 9, 12, 13):
+        assert waves[i] == expected[i]
+
+
+@pytest.mark.parametrize("fs", [250, 360])
+def test_all_samples_missing_gives_empty_annotation(fs):
+    ann = processing.delineate(np.full(10 * fs, np.nan), fs, [fs, 2 * fs])
+    assert len(ann.sample) == 0
+
+
 def test_beats_at_the_edges_and_out_of_range():
     ecg, beats = make_ecg(250)
     qrs = np.concatenate([[-5, 0, 3], beats, [len(ecg) - 1, len(ecg) + 10]])
