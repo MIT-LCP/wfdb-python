@@ -423,9 +423,10 @@ def correct_beats(signal, beat_indices, fs, fill_missed=False):
     --------
     >>> import wfdb
     >>> from wfdb import processing
-    >>> signal, fields = wfdb.rdsamp("sample-data/100", channels=[0])
-    >>> beats = processing.xqrs_detect(signal[:, 0], fields["fs"], verbose=False)
-    >>> corrected = processing.correct_beats(signal[:, 0], beats, fields["fs"])
+    >>> record = wfdb.read_record("sample-data/100", layout="uniform", channels=[0])
+    >>> signal, fs = record.signals.values[:, 0], record.metadata.fs
+    >>> beats = processing.xqrs_detect(signal, fs, verbose=False)
+    >>> corrected = processing.correct_beats(signal, beats, fs)
 
     """
     signal = np.asarray(signal)

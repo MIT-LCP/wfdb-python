@@ -41,16 +41,19 @@ class Comparator:
     >>> import wfdb
     >>> from wfdb import processing
 
-    >>> sig, fields = wfdb.rdsamp('100', pn_dir='mitdb', channels=[0],
-    ...                          sampto=10000)
-    >>> ann_ref = wfdb.rdann('100', 'atr', pn_dir='mitdb', sampto=10000)
-    >>> xqrs = processing.XQRS(sig=sig[:, 0], fs=fields['fs'])
+    >>> record = wfdb.read_record("physionet://mitdb/1.0.0/100",
+    ...                           layout="uniform", channels=[0], stop=10000)
+    >>> signal = record.signals.values[:, 0]
+    >>> fs = record.metadata.fs
+    >>> ann_ref = wfdb.read_annotations("physionet://mitdb/1.0.0/100.atr",
+    ...                                 stop=10000)
+    >>> xqrs = processing.XQRS(signal=signal, fs=fs)
     >>> xqrs.detect(verbose=False)
 
     >>> comparator = processing.Comparator(ann_ref.sample[1:],
-    ...                                    xqrs.qrs_inds,
-    ...                                    int(0.1 * fields['fs']),
-    ...                                    sig[:, 0])
+    ...                                    xqrs.qrs_indices,
+    ...                                    int(0.1 * fs),
+    ...                                    signal)
     >>> comparator.compare()
     >>> comparator.print_summary()
     35 reference annotations, 34 test annotations
@@ -468,16 +471,19 @@ def compare_annotations(ref_sample, test_sample, window_width, signal=None):
     >>> import wfdb
     >>> from wfdb import processing
 
-    >>> sig, fields = wfdb.rdsamp('100', pn_dir='mitdb', channels=[0],
-    ...                          sampto=10000)
-    >>> ann_ref = wfdb.rdann('100', 'atr', pn_dir='mitdb', sampto=10000)
-    >>> xqrs = processing.XQRS(sig=sig[:, 0], fs=fields['fs'])
+    >>> record = wfdb.read_record("physionet://mitdb/1.0.0/100",
+    ...                           layout="uniform", channels=[0], stop=10000)
+    >>> signal = record.signals.values[:, 0]
+    >>> fs = record.metadata.fs
+    >>> ann_ref = wfdb.read_annotations("physionet://mitdb/1.0.0/100.atr",
+    ...                                 stop=10000)
+    >>> xqrs = processing.XQRS(signal=signal, fs=fs)
     >>> xqrs.detect(verbose=False)
 
     >>> comparator = processing.compare_annotations(ann_ref.sample[1:],
-    ...                                             xqrs.qrs_inds,
-    ...                                             int(0.1 * fields['fs']),
-    ...                                             sig[:, 0])
+    ...                                             xqrs.qrs_indices,
+    ...                                             int(0.1 * fs),
+    ...                                             signal)
     >>> comparator.plot()
 
     """

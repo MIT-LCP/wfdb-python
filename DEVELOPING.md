@@ -5,6 +5,7 @@
 We welcome community contributions in the form of pull requests. When contributing code, please ensure:
 
 - Documentation is provided. New functions and classes should have numpy/scipy style [docstrings](https://github.com/numpy/numpy/blob/master/doc/HOWTO_DOCUMENT.rst.txt). Start the docstring on the line of the opening quotes, with a summary that fits on a single line (the documentation build fails on warnings, so check it with `uv run --only-group docs make -C docs html SPHINXOPTS="-W --keep-going"`).
+- New code, tests and examples use the current API, such as `read_record`, `read_annotations`, `write_signals` and `write_record`, rather than the legacy names like `rdrecord`, `rdann` and `wrsamp`. The [migration guide](https://wfdb.readthedocs.io/en/latest/migration.html) lists the replacement for each legacy name. Only tests of the legacy API itself should use the legacy names. Ruff flags calls to the legacy functions, and `tests/test_docstring_examples.py` checks the examples in the API reference.
 - Unit tests are written for new features that are not covered by [existing tests](https://github.com/MIT-LCP/wfdb-python/tree/main/tests).
 - The code style is consistent with the project's formating standards.
 

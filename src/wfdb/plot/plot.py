@@ -232,12 +232,14 @@ def plot_items(
     Examples
     --------
     >>> import wfdb
-    >>> record = wfdb.rdrecord('100', pn_dir='mitdb', sampto=3000)
-    >>> ann = wfdb.rdann('100', 'atr', pn_dir='mitdb', sampto=3000)
+    >>> record = wfdb.read_record("physionet://mitdb/1.0.0/100",
+    ...                           layout="uniform", stop=3000)
+    >>> ann = wfdb.read_annotations("physionet://mitdb/1.0.0/100.atr", stop=3000)
 
-    >>> wfdb.plot_items(signal=record.p_signal,
+    >>> units = [channel.logical.units for channel in record.metadata.channels]
+    >>> wfdb.plot_items(signal=record.signals.values,
     ...                 ann_samp=[ann.sample, ann.sample],
-    ...                 fs=record.fs, sig_units=record.units,
+    ...                 fs=record.metadata.fs, sig_units=units,
     ...                 title='MIT-BIH Record 100', time_units='seconds',
     ...                 figsize=(10, 4), ecg_grids='all')
 
@@ -952,8 +954,10 @@ def plot_wfdb(
     Examples
     --------
     >>> import wfdb
-    >>> record = wfdb.rdrecord('100', pn_dir='mitdb', sampto=3000)
-    >>> annotation = wfdb.rdann('100', 'atr', pn_dir='mitdb', sampto=3000)
+    >>> record = wfdb.read_record("physionet://mitdb/1.0.0/100",
+    ...                           layout="uniform", stop=3000)
+    >>> annotation = wfdb.read_annotations("physionet://mitdb/1.0.0/100.atr",
+    ...                                    stop=3000)
 
     >>> wfdb.plot_wfdb(record=record, annotation=annotation, plot_sym=True,
     ...                time_units='seconds', title='MIT-BIH Record 100',

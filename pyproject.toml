@@ -86,7 +86,7 @@ target-version = "py311"
 extend-exclude = ["*.ipynb"]
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "UP", "B"]
+select = ["E", "F", "W", "I", "UP", "B", "TID251"]
 # Existing violations (other than E501), to be cleaned up separately
 ignore = [
     "E501",  # handled by the formatter
@@ -107,9 +107,117 @@ ignore = [
 # Wrap docstrings and comments at the same width as the code
 max-doc-length = 88
 
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+# New tests and examples use the current API. Tests of the legacy API itself
+# can use these names with "# noqa: TID251".
+"wfdb.rdrecord".msg = "Legacy name. Use wfdb.read_record."
+"wfdb.io.rdrecord".msg = "Legacy name. Use wfdb.read_record."
+"wfdb.io.record.rdrecord".msg = "Legacy name. Use wfdb.read_record."
+"wfdb.rdsamp".msg = "Legacy name. Use wfdb.read_record."
+"wfdb.io.rdsamp".msg = "Legacy name. Use wfdb.read_record."
+"wfdb.io.record.rdsamp".msg = "Legacy name. Use wfdb.read_record."
+"wfdb.rdheader".msg = "Legacy name. Use wfdb.read_header."
+"wfdb.io.rdheader".msg = "Legacy name. Use wfdb.read_header."
+"wfdb.io.record.rdheader".msg = "Legacy name. Use wfdb.read_header."
+"wfdb.wrsamp".msg = "Legacy name. Use wfdb.write_signals or wfdb.write_record."
+"wfdb.io.wrsamp".msg = "Legacy name. Use wfdb.write_signals or wfdb.write_record."
+"wfdb.io.record.wrsamp".msg = "Legacy name. Use wfdb.write_signals or wfdb.write_record."
+"wfdb.dl_database".msg = "Legacy name. Use wfdb.download_records."
+"wfdb.io.dl_database".msg = "Legacy name. Use wfdb.download_records."
+"wfdb.io.record.dl_database".msg = "Legacy name. Use wfdb.download_records."
+"wfdb.rdann".msg = "Legacy name. Use wfdb.read_annotations."
+"wfdb.io.rdann".msg = "Legacy name. Use wfdb.read_annotations."
+"wfdb.io.annotation.rdann".msg = "Legacy name. Use wfdb.read_annotations."
+"wfdb.wrann".msg = "Legacy name. Use wfdb.write_annotations."
+"wfdb.io.wrann".msg = "Legacy name. Use wfdb.write_annotations."
+"wfdb.io.annotation.wrann".msg = "Legacy name. Use wfdb.write_annotations."
+"wfdb.show_ann_classes".msg = "Legacy name. Use wfdb.show_annotation_classes."
+"wfdb.io.show_ann_classes".msg = "Legacy name. Use wfdb.show_annotation_classes."
+"wfdb.io.annotation.show_ann_classes".msg = "Legacy name. Use wfdb.show_annotation_classes."
+"wfdb.show_ann_labels".msg = "Legacy name. Use wfdb.show_annotation_labels."
+"wfdb.io.show_ann_labels".msg = "Legacy name. Use wfdb.show_annotation_labels."
+"wfdb.io.annotation.show_ann_labels".msg = "Legacy name. Use wfdb.show_annotation_labels."
+"wfdb.get_dbs".msg = "Legacy name. Use wfdb.list_databases."
+"wfdb.io.get_dbs".msg = "Legacy name. Use wfdb.list_databases."
+"wfdb.io.download.get_dbs".msg = "Legacy name. Use wfdb.list_databases."
+"wfdb.get_record_list".msg = "Legacy name. Use wfdb.list_records."
+"wfdb.io.get_record_list".msg = "Legacy name. Use wfdb.list_records."
+"wfdb.io.download.get_record_list".msg = "Legacy name. Use wfdb.list_records."
+"wfdb.processing.sigavg".msg = "Legacy name. Use wfdb.processing.average_beats."
+"wfdb.processing.filter.sigavg".msg = "Legacy name. Use wfdb.processing.average_beats."
+
 [tool.ruff.lint.per-file-ignores]
 # Re-exports
 "__init__.py" = ["F401"]
+# The package implements and wraps the legacy names.
+"src/**" = ["TID251"]
+# Tests that used the legacy names before they were banned. Remove a file from
+# this list once it uses only the current API, or marks its legacy calls with
+# "# noqa: TID251".
+"tests/_legacy_reader.py" = ["TID251"]
+"tests/io/test_convert.py" = ["TID251"]
+"tests/test_annotation.py" = ["TID251"]
+"tests/test_archive.py" = ["TID251"]
+"tests/test_beat_comparison.py" = ["TID251"]
+"tests/test_correct_beats.py" = ["TID251"]
+"tests/test_correct_peaks_integer_indices.py" = ["TID251"]
+"tests/test_dataframe_chunks.py" = ["TID251"]
+"tests/test_digital_frame_rounding.py" = ["TID251"]
+"tests/test_flattened_signal_precedence.py" = ["TID251"]
+"tests/test_format0_reads.py" = ["TID251"]
+"tests/test_format8_skew_tail.py" = ["TID251"]
+"tests/test_format8_window.py" = ["TID251"]
+"tests/test_header_field_order.py" = ["TID251"]
+"tests/test_header_scalar_types.py" = ["TID251"]
+"tests/test_header_write_snapshot.py" = ["TID251"]
+"tests/test_hr.py" = ["TID251"]
+"tests/test_http_record_paths.py" = ["TID251"]
+"tests/test_io_compatibility.py" = ["TID251"]
+"tests/test_json_header.py" = ["TID251"]
+"tests/test_legacy_deprecations.py" = ["TID251"]
+"tests/test_markerless_missing.py" = ["TID251"]
+"tests/test_memory.py" = ["TID251"]
+"tests/test_mrgann_paths.py" = ["TID251"]
+"tests/test_multi_read_model.py" = ["TID251"]
+"tests/test_multi_record.py" = ["TID251"]
+"tests/test_normalize_bound.py" = ["TID251"]
+"tests/test_nullable_dataframes.py" = ["TID251"]
+"tests/test_physical_calibration.py" = ["TID251"]
+"tests/test_physical_recorddata_write_calibration.py" = ["TID251"]
+"tests/test_physionet_uri.py" = ["TID251"]
+"tests/test_plot.py" = ["TID251"]
+"tests/test_private_record_helpers.py" = ["TID251"]
+"tests/test_processing.py" = ["TID251"]
+"tests/test_read_annotations.py" = ["TID251"]
+"tests/test_read_header.py" = ["TID251"]
+"tests/test_read_record.py" = ["TID251"]
+"tests/test_read_record_values.py" = ["TID251"]
+"tests/test_record.py" = ["TID251"]
+"tests/test_record_channel_selection.py" = ["TID251"]
+"tests/test_record_equality.py" = ["TID251"]
+"tests/test_record_frame_count.py" = ["TID251"]
+"tests/test_record_metadata.py" = ["TID251"]
+"tests/test_record_signal_count.py" = ["TID251"]
+"tests/test_record_signal_modes.py" = ["TID251"]
+"tests/test_record_signal_precedence.py" = ["TID251"]
+"tests/test_record_source_header.py" = ["TID251"]
+"tests/test_recorddata_written_declarations.py" = ["TID251"]
+"tests/test_segment_views.py" = ["TID251"]
+"tests/test_sigavg_boundaries.py" = ["TID251"]
+"tests/test_sigavg_selection.py" = ["TID251"]
+"tests/test_sigavg_window.py" = ["TID251"]
+"tests/test_signal_quality.py" = ["TID251"]
+"tests/test_signal_roundtrip.py" = ["TID251"]
+"tests/test_signal_values.py" = ["TID251"]
+"tests/test_signal_writer_snapshot.py" = ["TID251"]
+"tests/test_skew_after_declared_length.py" = ["TID251"]
+"tests/test_source_provenance.py" = ["TID251"]
+"tests/test_uncalibrated_modern_metadata.py" = ["TID251"]
+"tests/test_write_annotations.py" = ["TID251"]
+"tests/test_write_model_features.py" = ["TID251"]
+"tests/test_writer_byte_fixtures.py" = ["TID251"]
+"tests/test_writer_spec_rules.py" = ["TID251"]
+"tests/test_xqrs_learning_rates.py" = ["TID251"]
 
 [tool.pytest.ini_options]
 addopts = "-r s"
