@@ -343,7 +343,13 @@ class SegmentedRecordData:
         )
 
     def write(
-        self, path, *, signal_alignment=None, formats=None, header_encoding="classic"
+        self,
+        path,
+        *,
+        signal_alignment=None,
+        formats=None,
+        annotations=None,
+        header_encoding="classic",
     ) -> None:
         """Write the selected segments as a multi-segment WFDB record.
 
@@ -363,6 +369,10 @@ class SegmentedRecordData:
         formats : str or sequence of str, optional
             Target storage format for every channel, or one format per
             selected channel in master order, as for ``write_segments``.
+        annotations : mapping of str to Annotation, optional
+            Annotation files to write with the record, by annotator name,
+            such as ``{"atr": annotation}``. Sample numbers must be relative
+            to the start of the written record, including any leading gaps.
         header_encoding : {"classic", "json"}, optional
             The encoding of every header file written.
         """
@@ -373,6 +383,7 @@ class SegmentedRecordData:
             self,
             signal_alignment=signal_alignment,
             formats=formats,
+            annotations=annotations,
             header_encoding=header_encoding,
         )
 
