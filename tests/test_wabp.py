@@ -64,13 +64,26 @@ def test_missing_samples_hold_the_last_value(detect, abp):
 def test_leading_missing_samples_are_not_a_pulse(detect, abp):
     signal = abp.copy()
     signal[:100] = np.nan
-    held = abp.copy()
-    held[:100] = abp[100]
 
     onsets = detect(signal)
 
-    np.testing.assert_array_equal(onsets, detect(held))
+    np.testing.assert_array_equal(onsets, detect(abp[100:]) + 100)
     assert 100 not in onsets
+
+
+@pytest.mark.parametrize("gap", [2000, 15000])
+def test_a_long_gap_at_the_start_does_not_disturb_learning(detect, abp, gap):
+    # 8 seconds or more: all of the learning period
+    signal = np.concatenate([np.full(gap, np.nan), abp])
+
+    np.testing.assert_array_equal(detect(signal), detect(abp) + gap)
+
+
+@pytest.mark.parametrize(("fs", "enough"), [(62.5, 1100), (50, 1100), (250, 2100)])
+def test_how_long_a_signal_must_be(abp, fs, enough):
+    # 8 seconds, and 1000 samples where those take longer
+    assert wabp_detect(abp[: enough - 200], fs).size == 0
+    assert wabp_detect(abp[:enough], fs).size > 0
 
 
 @pytest.mark.parametrize("fs", [0.01, 0.05, 1 / 16.1])
@@ -111,7 +124,9 @@ def test_no_pulses(signal):
     [
         ({"signal": np.zeros((10, 1)), "fs": 125}, "1d"),
         ({"signal": np.zeros(10), "fs": 0}, "fs"),
+        ({"signal": np.zeros(10), "fs": np.inf}, "fs"),
         ({"signal": np.zeros(10), "fs": 125, "adc_gain": 0}, "adc_gain"),
+        ({"signal": np.zeros(10), "fs": 125, "adc_gain": np.inf}, "adc_gain"),
     ],
 )
 def test_invalid_arguments(arguments, message):

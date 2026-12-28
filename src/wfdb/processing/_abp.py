@@ -9,6 +9,8 @@ detect onset of arterial blood pressure pulses", Computers in Cardiology
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
+from wfdb.processing._signal_quality import _require_real
+
 # Constants of wabp.c. Times are in seconds, the learning period in samples.
 _EYE_CLOSING = 0.25
 _LEARNING_SAMPLES = 1000
@@ -28,14 +30,14 @@ def _cdiv(numerator, denominator):
 
 
 def _digitize(signal, adc_gain):
-    """Return the signal in ADC units, holding the last value over gaps."""
-    valid = np.isfinite(signal)
-    if not valid.any():
-        return np.zeros(0, dtype=np.int64)
-    # Index of the latest valid sample at or before each position. Samples
-    # before the first valid one take its value.
-    last = np.maximum.accumulate(np.where(valid, np.arange(signal.size), 0))
-    last = np.maximum(last, np.argmax(valid))
+    """Return the signal in ADC units, holding the last value over gaps.
+
+    The first sample must not be missing.
+    """
+    # Index of the latest valid sample at or before each position
+    last = np.maximum.accumulate(
+        np.where(np.isfinite(signal), np.arange(signal.size), 0)
+    )
     return np.round(signal[last] * adc_gain).astype(np.int64)
 
 
@@ -53,8 +55,8 @@ def wabp_detect(
     ----------
     signal : array_like
         One blood pressure signal in mmHg. Missing samples (NaN) take the
-        last value before them, or the first value at the start of the
-        signal.
+        last value before them. Those at the start of the signal are skipped,
+        so that detection begins at the first sample present.
     fs : int, float
         Sampling frequency in Hz.
     adc_gain : float, optional
@@ -70,7 +72,8 @@ def wabp_detect(
     Notes
     -----
     As in ``wabp``, the detector first learns its threshold from the start of
-    the signal, and finds no onsets in a signal shorter than 8 seconds.
+    the signal. It finds no onsets in a signal shorter than 8 seconds, or
+    than 1000 samples, which is longer than 8 seconds below 125 Hz.
 
     Unlike ``wabp -R``, this function does not resample the signal. ``wabp``
     works best at 125 Hz, so for another rate, resample the signal first with
@@ -78,13 +81,15 @@ def wabp_detect(
     returns::
 
         resampled, locations = processing.resample_sig(signal, fs, 125)
-        onsets = locations[processing.wabp_detect(resampled, 125)].astype(int)
+        found = processing.wabp_detect(resampled, 125, adc_gain=adc_gain)
+        onsets = np.round(locations[found]).astype(int)
 
     The onsets are those of ``wabp`` (WFDB 10.7.0), except that:
 
     - the minimum detection threshold is always 5 mmHg, where ``wabp`` adds
       the record's ADC baseline to it;
-    - missing samples at the start of a signal do not look like a pulse;
+    - missing samples at the start of a signal are skipped, so they neither
+      look like a pulse nor take up the learning period;
     - sampling frequencies above 512 Hz, where ``wabp`` stops with "slpsamp
       buffer too short", work;
     - if no pulse is found while learning, the quiet-period timer starts at
@@ -108,21 +113,22 @@ def wabp_detect(
     signal = np.asarray(signal, dtype=np.float64)
     if signal.ndim != 1:
         raise ValueError("signal must be a 1d array")
-    if not fs > 0:
-        raise ValueError("fs must be positive")
+    fs = _require_real(fs, "fs", True)
     if adc_gain is None:
         adc_gain = _DEFAULT_ADC_GAIN
-    elif not adc_gain > 0:
-        raise ValueError("adc_gain must be positive")
+    else:
+        adc_gain = _require_real(adc_gain, "adc_gain", True)
 
     # wabp holds the sampling frequency in single precision
     sps = float(np.float32(fs))
     eye_closing = int(sps * _EYE_CLOSING)
     expect_period = int(sps * _QUIET_PERIOD)
     window = int(sps * _SLOPE_WINDOW)
-    learning_end = int(_INITIAL_AVERAGE * float(fs) + 0.5)
+    learning_end = int(_INITIAL_AVERAGE * fs + 0.5)
 
-    x = _digitize(signal, adc_gain)
+    present = np.flatnonzero(np.isfinite(signal))
+    first = present[0] if present.size else signal.size
+    x = _digitize(signal[first:], adc_gain)
     n = x.size
     # Below 1/16 Hz the initial average covers no samples
     if n == 0 or learning_end == 0:
@@ -203,4 +209,4 @@ def wabp_detect(
                 t1 = _cdiv(ta, 3)
         t += 1
 
-    return np.array(onsets, dtype=int)
+    return np.array(onsets, dtype=int) + first
