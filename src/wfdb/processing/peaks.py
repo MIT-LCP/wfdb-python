@@ -1,3 +1,5 @@
+import operator
+
 import numpy as np
 import pandas as pd
 from scipy.ndimage import median_filter
@@ -95,6 +97,10 @@ def find_local_peaks(sig, radius):
     min_value, max_value = np.min(sig), np.max(sig)
     if min_value == max_value:
         return np.empty(0)
+
+    # Use Python integers for window bounds, even for unsigned NumPy radii.
+    # A wider radius cannot include more samples or select a second peak.
+    radius = min(operator.index(radius), len(sig))
 
     # maximum_filter1d uses doubles internally, losing small differences in
     # 64-bit integers outside the exact integer range of a double.

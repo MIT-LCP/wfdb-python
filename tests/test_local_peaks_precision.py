@@ -33,3 +33,23 @@ def test_large_integer_local_peaks_preserve_small_differences(
 def test_local_peaks_small_values_unchanged(dtype):
     signal = np.array([0, 1, 0, 2, 0], dtype=dtype)
     np.testing.assert_array_equal(processing.find_local_peaks(signal, 1), [1, 3])
+
+
+@pytest.mark.parametrize("offset", [0, 2**60])
+def test_unsigned_radius_at_start_of_signal(offset):
+    # Exercise both the maximum filter and the scan for large integers.
+    signal = np.array([0, 2, 0, 0, 3, 0]) + offset
+    peaks = processing.find_local_peaks(signal, radius=np.uint64(2))
+    np.testing.assert_array_equal(peaks, [1, 4])
+
+
+def test_radius_narrower_than_signal_indices():
+    signal = np.arange(1000)
+    peaks = processing.find_local_peaks(signal, radius=np.int8(64))
+    np.testing.assert_array_equal(peaks, [999])
+
+
+def test_radius_larger_than_signal():
+    # Only the first of the two equal maxima should be selected.
+    peaks = processing.find_local_peaks([3, 0, 3], radius=2**64)
+    np.testing.assert_array_equal(peaks, [0])
