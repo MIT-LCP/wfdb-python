@@ -295,7 +295,7 @@ class TestEdfToWfdb:
         if has_signal:
             record = read_edf(str(edf_file))
             assert record.base_datetime == start
-            record.wrsamp(write_dir=str(tmp_path))
+            wfdb.write_record(tmp_path / "subsecond", record)
             header = wfdb.read_header(tmp_path / "subsecond.hea")
             assert header.base_datetime == start
 
