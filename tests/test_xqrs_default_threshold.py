@@ -18,17 +18,18 @@ def ecg(fs, amplitude):
 @pytest.mark.parametrize("lead", ["i", "avl"])
 def test_xqrs_detects_beats_when_learning_fails(lead):
     """Leads that the detector cannot learn from still have their beats found."""
-    record = wfdb.rdrecord("sample-data/s0010_re")
-    signals = dict(zip(record.sig_name, record.p_signal.T))
-    expected = processing.xqrs_detect(signals["v2"], record.fs, verbose=False)
+    record = wfdb.read_record("sample-data/s0010_re", layout="uniform")
+    names = [channel.logical.name for channel in record.metadata.channels]
+    signals = dict(zip(names, record.signals.values.T))
+    fs = record.metadata.fs
+    expected = processing.xqrs_detect(signals["v2"], fs, verbose=False)
 
-    detector = processing.XQRS(signal=signals[lead], fs=record.fs)
+    detector = processing.XQRS(signal=signals[lead], fs=fs)
     detector.detect(verbose=False)
 
     assert not detector.learned_init_params
     assert len(detector.qrs_indices) == len(expected) == 52
-    tolerance = 0.05 * record.fs
-    np.testing.assert_allclose(detector.qrs_indices, expected, atol=tolerance)
+    np.testing.assert_allclose(detector.qrs_indices, expected, atol=0.05 * fs)
 
 
 @pytest.mark.parametrize("fs", [125, 250, 360, 500, 1000, 2000])
