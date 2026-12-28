@@ -7,6 +7,137 @@ This page lists recent changes in the `wfdb` package (since version 4.0.0) that 
 
 .. towncrier release notes start
 
+Version 7.1.0 (Dec 2026)
+------------------------
+
+This release adds two processing functions: ``wabp_detect``, a port of
+WFDB's ``wabp`` that finds the onset of each pulse in an arterial blood
+pressure signal, and ``signal_delay``, which measures the delay between the
+beats of two signals. ``write_record`` can now write multi-segment records,
+the modern writers split FLAC signal files as needed, and ``XQRS`` detects
+beats at high sampling frequencies when learning fails. EDF+ recordings that
+start partway through a second get the right start time and annotation
+positions.
+
+If you set ``qrs_thr_init`` or ``qrs_thr_min`` for ``XQRS`` yourself, the
+same value now gives a different effective threshold (see below).
+
+**Write archives with the current API in the WFDBArchive example**
+  The ``WFDBArchive`` example writes the record with ``write_signals`` instead
+  of ``wrsamp``, and lists the archive's files. The class description says
+  that ``write_signals`` and ``write_record`` write records to archives.
+
+**Fix annotation rounding in average_beats**
+  ``average_beats`` could center a window one sample too early when an
+  annotation fell halfway between samples at a different sampling frequency.
+
+**Keep later matches after repeated reference annotations**
+  ``compare_annotations`` no longer discards a test annotation that falls
+  after the matching window when multiple reference annotations share a
+  sample. It can now match a later reference annotation.
+
+**Delineate ECGs with missing samples**
+  ``delineate`` replaced missing samples with zeros. Unless the signal around
+  a gap was close to zero, that put a step at each end of the gap, which could
+  be marked as a wave or move the boundaries of the waves next to it. Gaps are
+  now interpolated, and waves with a peak or boundary inside one are left out.
+
+**Describe only the current API in the I/O guide**
+  The I/O guide now describes the current functions only, organized by task,
+  and has a new section on JSON header files. Notes on the older functions and
+  the mutable ``Record`` objects are in the migration guide, and the older
+  functions and classes have their own page in the API reference. A new quick
+  start page and a reordered front page lead into the guide.
+
+**Use the current API in more examples**
+  The examples for ``compare_annotations``, ``Comparator``, ``bxb``,
+  ``correct_beats``, ``plot_items`` and ``plot_wfdb`` read their data with
+  ``read_record`` and ``read_annotations`` instead of ``rdsamp``, ``rdrecord``
+  and ``rdann``.
+
+**Split FLAC signal files automatically in modern writers**
+  ``write_signals``, ``write_record``, ``Record.write``, ``RecordData.write``,
+  ``write_segments`` and ``SegmentedRecordWriter`` now split FLAC signal groups
+  (formats 508, 516 and 524) into multiple ``.dat`` files when a group has more
+  than 8 channels or channels with different ``samples_per_frame`` in expanded
+  layout. Previously, these writes failed with a FLAC channel limit or sampling
+  rate error.
+
+**Fix writing flattened records with missing channels**
+  ``write_record`` and ``Record.write`` no longer fail with ``KeyError`` when
+  writing a flattened ``Record`` whose channels have missing formats, such as
+  absent channels in variable-layout multi-segment records. Header defaults for
+  ``adc_res`` now match the resolved output format, and invalid formats on
+  digital ``Record`` objects raise ``ValueError`` before writing files.
+
+**Handle NumPy integer radii in local peak searches**
+  ``find_local_peaks`` now avoids overflow when computing window bounds
+  with unsigned or narrow integer radii. A radius larger than the signal
+  no longer requires a correspondingly large filter.
+
+**Align EDF+ annotations when a recording starts partway through a second**
+  ``rdedfann`` now counts onsets from the first sample of the file. When an
+  EDF+ recording started partway through a second, its annotations were placed
+  up to a second too late.
+
+**Keep the fraction of a second in the start time of EDF+ recordings**
+  ``read_edf`` now includes it in ``base_time``. When an EDF+ recording started
+  partway through a second, its start time was up to a second too early.
+
+**Keep resampled signals at the expected length**
+  When a sampling frequency is a NumPy scalar such as ``int16`` or
+  ``float32``, ``resample_sig`` could return the wrong number of samples.
+  This also affected annotation positions in ``resample_singlechan`` and
+  ``resample_multichan``.
+
+**Measure the delay between two signals**
+  ``wfdb.processing.signal_delay`` takes the beats detected in two signals,
+  such as an ECG and a blood pressure, and reports the delay between them in
+  each window of the record. It finds delays longer than a beat, and reports
+  none where the beats cannot tell two delays apart.
+
+**Detect pulse onsets in arterial blood pressure**
+  ``wfdb.processing.wabp_detect`` is a port of WFDB's ``wabp``, by Wei Zong.
+  It finds the onset of each pulse in an arterial blood pressure signal.
+
+**Write segmented records with write_record**
+  ``write_record`` accepts the ``SegmentedRecordData`` that ``read_segments``
+  returns, and writes it as a multi-segment record. ``write_record``,
+  ``write_segments`` and ``SegmentedRecordData.write`` can write the record's
+  annotations with it, including into a ``.wfdb`` archive. A legacy
+  ``MultiRecord`` is still not accepted; the error suggests ``read_segments``.
+
+**Suggest read_record for a channel subset in write_record errors**
+  When ``write_record`` rejects a ``Record`` whose channel fields disagree,
+  or whose skew no longer matches its source channels, the error now
+  suggests ``read_record(..., channels=[...])`` instead of ``rdrecord``.
+
+**Detect beats with XQRS when learning fails**
+  ``XQRS`` converted its default and minimum thresholds from mV to the wrong
+  scale, which made them far too high at high sampling frequencies. When
+  learning failed or was turned off, a 1000 Hz ECG could give no beats at all.
+  ``qrs_thr_init`` and ``qrs_thr_min`` now mean about the same amplitude at
+  every sampling frequency. If you set either of them yourself, the same value
+  now gives a different effective threshold.
+
+**Report the minimum signal length for XQRS filtering**
+  When a selected range is too short to filter, ``XQRS.detect`` and
+  ``xqrs_detect`` now report how many samples the filters need and how
+  many were selected. The error remains a ``ValueError``.
+
+**Select the samples for XQRS with start and stop**
+  ``XQRS.detect`` and ``xqrs_detect`` accept ``start`` and ``stop``, as the
+  readers do, for the range of samples to detect beats in. ``sampfrom`` and
+  ``sampto`` remain aliases, and ``stop=None``, the new default, is the end of
+  the signal, as ``sampto="end"`` is.
+
+**Learn from the selected range in XQRS**
+  ``XQRS.detect`` and ``xqrs_detect`` with ``start`` and ``stop`` now give
+  the same beats as detection on that part of the signal alone. Learning
+  compared the peaks in the range with the length of the whole signal, and
+  skipped the last peak it could use. The check for a flat signal also now
+  looks only at the selected range.
+
 Version 7.0.0 (Dec 2026)
 ------------------------
 
