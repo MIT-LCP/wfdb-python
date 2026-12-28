@@ -1,5 +1,6 @@
 from wfdb.processing._abp import wabp_detect
 from wfdb.processing._average_beats import AverageBeat, average_beats
+from wfdb.processing._delay import SignalDelay, signal_delay
 from wfdb.processing._signal_quality import (
     QualityInterval,
     SignalQuality,

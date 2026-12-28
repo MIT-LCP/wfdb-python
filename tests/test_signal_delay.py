@@ -1,0 +1,215 @@
+"""Tests of the delay between the beats of two signals."""
+
+import datetime
+
+import numpy as np
+import pytest
+
+import wfdb
+from wfdb import processing
+
+FS = 250
+
+
+def _beats(n=1450, variation=0.05, seed=0):
+    """Return beats about 0.8 s apart, with the given variation in seconds."""
+    rng = np.random.default_rng(seed)
+    intervals = rng.normal(0.8, variation, n)
+    return np.round(np.cumsum(intervals) * FS).astype(int)
+
+
+@pytest.mark.parametrize("delay", [0.0, 0.3, -4.2, 7.6])
+def test_delays_shorter_and_longer_than_a_beat(delay):
+    beats = _beats()
+    result = processing.signal_delay(beats, beats + round(delay * FS), FS)
+    # A shift to before sample 0 adds a window there with too few beats
+    found = ~np.isnan(result.delays)
+    assert result.times[found].tolist() == [0, 300, 600, 900]
+    np.testing.assert_allclose(result.delays[found], delay, atol=1 / FS)
+    np.testing.assert_allclose(result.spreads[found], 0, atol=1 / FS)
+    assert result.n_beats.sum() > 1350
+
+
+def test_missed_extra_and_jittered_beats():
+    rng = np.random.default_rng(1)
+    beats = _beats()
+    pulses = beats + round(0.25 * FS) + rng.integers(-3, 4, beats.size)
+    pulses = np.concatenate(
+        [pulses[rng.random(pulses.size) > 0.2], rng.integers(0, pulses[-1], 100)]
+    )
+    result = processing.signal_delay(beats, pulses, FS)
+    np.testing.assert_allclose(result.delays, 0.25, atol=0.02)
+    assert np.all(result.spreads < 0.04)
+
+
+def test_a_shift_partway_through_shows():
+    beats = _beats()
+    pulses = beats + round(0.2 * FS)
+    pulses[pulses > 600 * FS] += 2 * FS
+    result = processing.signal_delay(beats, pulses, FS)
+    np.testing.assert_allclose(result.delays, [0.2, 0.2, 2.2, 2.2], atol=0.01)
+
+
+@pytest.mark.parametrize("shift", [0.0, 3.0, -7.5])
+def test_recorded_ecg_and_blood_pressure(shift):
+    # Beats found by WFDB's wqrs in the ECG and by wabp in the blood pressure
+    ecg = wfdb.read_annotations("sample-data/12726.wqrs").sample
+    abp = wfdb.read_annotations("sample-data/12726.wabp").sample
+
+    result = processing.signal_delay(ecg, abp + round(shift * 250), 250, window=None)
+
+    np.testing.assert_allclose(result.delays, 0.22 + shift)
+    assert result.n_beats[0] > 0.98 * len(ecg)
+
+
+@pytest.mark.parametrize("offset", [0, 3, 12345678])
+@pytest.mark.parametrize(
+    ("samples", "delay_range"),
+    [(20, (0.2, 0.6)), (29, (0.0, 0.29)), (57, (0.57, 1.0))],
+)
+def test_a_delay_on_the_limit_of_the_range(offset, samples, delay_range):
+    # None of these limits, or the beat times in seconds, is exact in binary
+    beats = np.arange(10) * 100 + offset
+
+    result = processing.signal_delay(
+        beats, beats + samples, fs=100, delay_range=delay_range, tolerance=0.01
+    )
+
+    assert result.n_beats.sum() == 10
+    np.testing.assert_allclose(result.delays[~np.isnan(result.delays)], samples / 100)
+
+
+@pytest.mark.parametrize("delay_range", [(0.0, 0.6), (0.6, 1.2), (0.0, 1.2)])
+def test_scattered_delays_around_a_limit_of_the_range(delay_range):
+    # Cutting the range off at 0.6 s used to give the median of half the beats
+    rng = np.random.default_rng(0)
+    beats = np.cumsum(rng.integers(70, 110, 1000))
+    pulses = beats + 60 + rng.integers(-4, 5, beats.size)
+
+    result = processing.signal_delay(
+        beats, pulses, fs=100, window=None, delay_range=delay_range
+    )
+
+    assert result.delays.tolist() == [0.6]
+    assert result.n_beats.tolist() == [1000]
+
+
+@pytest.mark.parametrize("delay_range", [(0.0, 0.58), (0.62, 1.2)])
+def test_a_delay_just_outside_the_range(delay_range):
+    rng = np.random.default_rng(0)
+    beats = np.cumsum(rng.integers(70, 110, 1000))
+    pulses = beats + 60 + rng.integers(-4, 5, beats.size)
+
+    result = processing.signal_delay(
+        beats, pulses, fs=100, window=None, delay_range=delay_range
+    )
+
+    assert np.isnan(result.delays).all()
+
+
+def test_no_beat_is_counted_twice():
+    beats = _beats(n=100)
+    # A tolerance that reaches the next beat
+    wide = processing.signal_delay(beats, beats + 50, FS, window=None, tolerance=0.5)
+    assert wide.n_beats[0] <= 100
+    # Each reference beat listed twice
+    twice = processing.signal_delay(
+        np.repeat(beats[:6], 2), beats[:6] + 50, FS, window=None
+    )
+    assert np.isnan(twice.delays).all()
+
+
+@pytest.mark.parametrize("n", [2, 10, 11])
+def test_a_few_beats_of_a_regular_rhythm_do_not_show_a_delay(n):
+    beats = np.arange(1, n + 1) * 200
+
+    result = processing.signal_delay(beats, beats + 50, FS, window=None, min_beats=2)
+
+    assert np.isnan(result.delays).all()
+
+
+def test_beats_before_sample_zero_are_not_dropped():
+    beats = _beats()
+    pulses = beats + 25 - 600 * FS
+
+    result = processing.signal_delay(beats, pulses, FS, delay_range=(-601, 0))
+
+    assert result.times[0] == -600
+    np.testing.assert_allclose(result.delays[~np.isnan(result.delays)], -599.9)
+    assert result.n_beats.sum() == beats.size
+
+
+def test_window_as_a_timedelta():
+    beats = _beats()
+    by_seconds = processing.signal_delay(beats, beats + 25, FS, window=60)
+    by_timedelta = processing.signal_delay(
+        beats, beats + 25, FS, window=datetime.timedelta(minutes=1)
+    )
+
+    np.testing.assert_array_equal(by_timedelta.times, by_seconds.times)
+    np.testing.assert_array_equal(by_timedelta.delays, by_seconds.delays)
+
+
+def test_one_window_for_the_whole_record():
+    beats = _beats()
+    result = processing.signal_delay(beats, beats + 50, FS, window=None)
+    assert result.times.tolist() == [0]
+    np.testing.assert_allclose(result.delays, 0.2)
+
+
+def test_a_regular_rhythm_does_not_show_a_delay_over_a_wide_range():
+    beats = np.arange(1, 500) * 200
+    pulses = beats + 50
+    result = processing.signal_delay(beats, pulses, FS)
+    assert np.all(np.isnan(result.delays))
+    assert np.all(result.n_beats == 0)
+    # A range shorter than a beat settles it
+    result = processing.signal_delay(beats, pulses, FS, delay_range=(0, 0.6))
+    np.testing.assert_allclose(result.delays, 0.2)
+
+
+def test_a_fairly_regular_rhythm_needs_a_narrow_range():
+    # Intervals that vary by 2%, as documented in the Notes
+    beats = _beats(variation=0.016)
+    pulses = beats + round(0.2 * FS)
+    result = processing.signal_delay(beats, pulses, FS)
+    assert np.all(np.isnan(result.delays))
+    result = processing.signal_delay(beats, pulses, FS, delay_range=(0, 0.6))
+    np.testing.assert_allclose(result.delays, 0.2)
+
+
+def test_unrelated_beats_do_not_show_a_delay():
+    result = processing.signal_delay(_beats(seed=2), _beats(seed=3), FS)
+    assert np.all(np.isnan(result.delays))
+
+
+def test_windows_without_enough_beats():
+    beats = _beats(n=8)
+    result = processing.signal_delay(beats, beats + 10, FS)
+    assert np.isnan(result.delays).all()
+    assert processing.signal_delay(beats, [], FS).delays.size == 0
+    assert np.isnan(processing.signal_delay([], beats, FS).delays).all()
+
+
+@pytest.mark.parametrize(
+    ("arguments", "message"),
+    [
+        ({"fs": 0}, "fs"),
+        ({"fs": np.inf}, "fs"),
+        ({"fs": True}, "fs"),
+        ({"window": 0}, "window"),
+        ({"window": np.inf}, "window"),
+        ({"delay_range": (1, -1)}, "delay_range"),
+        ({"delay_range": (-np.inf, 1)}, "delay_range"),
+        ({"tolerance": 0}, "tolerance"),
+        ({"tolerance": np.inf}, "tolerance"),
+        ({"min_beats": 0}, "min_beats"),
+        ({"reference_indices": [[1, 2]]}, "reference_indices"),
+        ({"other_indices": [1, np.nan]}, "other_indices"),
+    ],
+)
+def test_invalid_arguments(arguments, message):
+    kwargs = {"reference_indices": [1, 2], "other_indices": [2, 3], "fs": FS}
+    kwargs.update(arguments)
+    with pytest.raises(ValueError, match=message):
+        processing.signal_delay(**kwargs)
