@@ -171,6 +171,14 @@ def signal_delay(
     A delay between an ECG and a pulse includes the time that the pulse takes
     to arrive, typically a few tenths of a second.
 
+    A fairly regular rhythm fits several delays, one beat apart, so the default
+    ``delay_range`` often gives ``NaN`` for it. With the default ``tolerance``
+    this happens when the intervals between beats vary by about 3% or less.
+    Where the delay is known to be shorter than a beat, narrow the range, for
+    example to ``(0, 0.6)``. Only do so when the delay is known to lie in the
+    range: if it does not, the beats can match the wrong neighbors and give a
+    wrong delay instead of ``NaN``.
+
     Examples
     --------
     >>> import numpy as np

@@ -168,6 +168,16 @@ def test_a_regular_rhythm_does_not_show_a_delay_over_a_wide_range():
     np.testing.assert_allclose(result.delays, 0.2)
 
 
+def test_a_fairly_regular_rhythm_needs_a_narrow_range():
+    # Intervals that vary by 2%, as documented in the Notes
+    beats = _beats(variation=0.016)
+    pulses = beats + round(0.2 * FS)
+    result = processing.signal_delay(beats, pulses, FS)
+    assert np.all(np.isnan(result.delays))
+    result = processing.signal_delay(beats, pulses, FS, delay_range=(0, 0.6))
+    np.testing.assert_allclose(result.delays, 0.2)
+
+
 def test_unrelated_beats_do_not_show_a_delay():
     result = processing.signal_delay(_beats(seed=2), _beats(seed=3), FS)
     assert np.all(np.isnan(result.delays))
