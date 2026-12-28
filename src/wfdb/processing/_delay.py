@@ -28,7 +28,8 @@ class SignalDelay:
         Interquartile range of the delays of the matched beats, in seconds, or
         ``NaN`` where ``delays`` is.
     n_beats : ndarray of int
-        Number of matched pairs of beats, or 0 where ``delays`` is ``NaN``.
+        Number of beats matched with one of the other signal, or 0 where
+        ``delays`` is ``NaN``.
     """
 
     times: np.ndarray
@@ -43,7 +44,8 @@ def _check_indices(indices, name):
         raise ValueError(f"{name} must be one-dimensional")
     if indices.size and not np.all(np.isfinite(indices)):
         raise ValueError(f"{name} must be finite")
-    return np.sort(indices.astype(float))
+    # Sorted, with a beat that is listed twice kept once
+    return np.unique(indices.astype(float))
 
 
 # Rounding slack, in samples, for limits given in seconds: 0.29 s at 100 Hz is
@@ -59,24 +61,38 @@ def _window_delay(reference, other, delay_range, tolerance, min_beats):
     """
     low, high = delay_range[0] - _SLACK, delay_range[1] + _SLACK
     width = 2 * tolerance + _SLACK
-    # Every difference between a beat of `other` and a reference beat that is
-    # close enough before or after it
-    first = np.searchsorted(reference, other - high, side="left")
-    last = np.searchsorted(reference, other - low, side="right")
-    differences = np.sort(
-        np.concatenate(
-            [b - reference[i:j] for b, i, j in zip(other, first, last, strict=True)]
-        )
+    # Every difference between a beat of `other` and a reference beat that is in
+    # the range, or close enough to it to be matched with one that is
+    first = np.searchsorted(reference, other - high - width, side="left")
+    last = np.searchsorted(reference, other - low + width, side="right")
+    other_beat = np.repeat(np.arange(other.size), last - first)
+    reference_beat = np.concatenate(
+        [np.arange(i, j) for i, j in zip(first, last, strict=True)]
     )
+    differences = other[other_beat] - reference[reference_beat]
     if not differences.size:
         return None
+    order = np.argsort(differences, kind="stable")
+    differences = differences[order]
 
-    # The number of differences in the interval that starts at each one. With a
-    # tolerance much shorter than a beat, a beat is counted once.
+    # The number and the median of the differences in the interval that starts
+    # at each one
+    starts = np.arange(differences.size)
     ends = np.searchsorted(differences, differences + width, side="right")
-    counts = ends - np.arange(differences.size)
-    best = int(np.argmax(counts))
-    count = int(counts[best])
+    counts = ends - starts
+    medians = (
+        differences[starts + (counts - 1) // 2] + differences[starts + counts // 2]
+    ) / 2
+    inside = (medians >= low) & (medians <= high)
+    # The fullest interval, taking one in the range if another is as full
+    best = int(np.argmax(counts + 0.5 * inside))
+    if not inside[best]:
+        return None
+    # A beat is counted once, even if the tolerance lets it match two
+    pairs = order[best : ends[best]]
+    count = min(
+        np.unique(other_beat[pairs]).size, np.unique(reference_beat[pairs]).size
+    )
 
     # Reference beats that could have a partner among these beats
     delay = differences[best]
@@ -88,8 +104,9 @@ def _window_delay(reference, other, delay_range, tolerance, min_beats):
         return None
     # A second delay that fits nearly as well means that the beats cannot tell
     # them apart, as with a very regular rhythm
-    apart = np.abs(differences - differences[best]) > width
-    if np.any(counts[apart] > 0.9 * count):
+    apart = inside & (np.abs(differences - differences[best]) > width)
+    nearly = counts[best] - max(1, 0.1 * counts[best])
+    if np.any(counts[apart] >= nearly):
         return None
 
     matched = differences[best : ends[best]]
@@ -144,9 +161,10 @@ def signal_delay(
     Returns
     -------
     SignalDelay
-        The delay, its spread and the number of matched pairs in each window.
-        The delay is ``NaN`` where fewer than ``min_beats`` pairs or less than
-        half of the beats match, and where another delay matches nearly as many.
+        The delay, its spread and the number of matched beats in each window.
+        The delay is ``NaN`` where fewer than ``min_beats`` or less than half of
+        the beats match, where another delay matches nearly as many, and where
+        the delay lies outside ``delay_range``.
 
     Notes
     -----
@@ -187,7 +205,10 @@ def signal_delay(
     elif window is None:
         numbers = np.zeros(1, dtype=int)
     else:
-        numbers = np.arange(int((other[-1] + _SLACK) // window_samples) + 1)
+        # Windows are counted from sample 0. A shifted signal can have beats
+        # before it, which get windows of their own.
+        first = min(0, int((other[0] + _SLACK) // window_samples))
+        numbers = np.arange(first, int((other[-1] + _SLACK) // window_samples) + 1)
     delays = np.full(numbers.size, np.nan)
     spreads = np.full(numbers.size, np.nan)
     n_beats = np.zeros(numbers.size, dtype=int)

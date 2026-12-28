@@ -22,9 +22,11 @@ def _beats(n=1450, variation=0.05, seed=0):
 def test_delays_shorter_and_longer_than_a_beat(delay):
     beats = _beats()
     result = processing.signal_delay(beats, beats + round(delay * FS), FS)
-    assert result.times.tolist() == [0, 300, 600, 900]
-    np.testing.assert_allclose(result.delays, delay, atol=1 / FS)
-    np.testing.assert_allclose(result.spreads, 0, atol=1 / FS)
+    # A shift to before sample 0 adds a window there with too few beats
+    found = ~np.isnan(result.delays)
+    assert result.times[found].tolist() == [0, 300, 600, 900]
+    np.testing.assert_allclose(result.delays[found], delay, atol=1 / FS)
+    np.testing.assert_allclose(result.spreads[found], 0, atol=1 / FS)
     assert result.n_beats.sum() > 1350
 
 
@@ -75,6 +77,66 @@ def test_a_delay_on_the_limit_of_the_range(offset, samples, delay_range):
 
     assert result.n_beats.sum() == 10
     np.testing.assert_allclose(result.delays[~np.isnan(result.delays)], samples / 100)
+
+
+@pytest.mark.parametrize("delay_range", [(0.0, 0.6), (0.6, 1.2), (0.0, 1.2)])
+def test_scattered_delays_around_a_limit_of_the_range(delay_range):
+    # Cutting the range off at 0.6 s used to give the median of half the beats
+    rng = np.random.default_rng(0)
+    beats = np.cumsum(rng.integers(70, 110, 1000))
+    pulses = beats + 60 + rng.integers(-4, 5, beats.size)
+
+    result = processing.signal_delay(
+        beats, pulses, fs=100, window=None, delay_range=delay_range
+    )
+
+    assert result.delays.tolist() == [0.6]
+    assert result.n_beats.tolist() == [1000]
+
+
+@pytest.mark.parametrize("delay_range", [(0.0, 0.58), (0.62, 1.2)])
+def test_a_delay_just_outside_the_range(delay_range):
+    rng = np.random.default_rng(0)
+    beats = np.cumsum(rng.integers(70, 110, 1000))
+    pulses = beats + 60 + rng.integers(-4, 5, beats.size)
+
+    result = processing.signal_delay(
+        beats, pulses, fs=100, window=None, delay_range=delay_range
+    )
+
+    assert np.isnan(result.delays).all()
+
+
+def test_no_beat_is_counted_twice():
+    beats = _beats(n=100)
+    # A tolerance that reaches the next beat
+    wide = processing.signal_delay(beats, beats + 50, FS, window=None, tolerance=0.5)
+    assert wide.n_beats[0] <= 100
+    # Each reference beat listed twice
+    twice = processing.signal_delay(
+        np.repeat(beats[:6], 2), beats[:6] + 50, FS, window=None
+    )
+    assert np.isnan(twice.delays).all()
+
+
+@pytest.mark.parametrize("n", [2, 10, 11])
+def test_a_few_beats_of_a_regular_rhythm_do_not_show_a_delay(n):
+    beats = np.arange(1, n + 1) * 200
+
+    result = processing.signal_delay(beats, beats + 50, FS, window=None, min_beats=2)
+
+    assert np.isnan(result.delays).all()
+
+
+def test_beats_before_sample_zero_are_not_dropped():
+    beats = _beats()
+    pulses = beats + 25 - 600 * FS
+
+    result = processing.signal_delay(beats, pulses, FS, delay_range=(-601, 0))
+
+    assert result.times[0] == -600
+    np.testing.assert_allclose(result.delays[~np.isnan(result.delays)], -599.9)
+    assert result.n_beats.sum() == beats.size
 
 
 def test_window_as_a_timedelta():
