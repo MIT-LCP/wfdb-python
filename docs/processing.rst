@@ -75,6 +75,12 @@ QRS Detectors
 .. autofunction:: gqrs_detect
 
 
+Blood Pressure Pulse Detectors
+------------------------------
+
+.. autofunction:: wabp_detect
+
+
 Annotation Evaluators
 ---------------------
 
