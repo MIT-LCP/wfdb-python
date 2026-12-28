@@ -1,9 +1,12 @@
 """Pulse onset detection in arterial blood pressure (ABP) signals.
 
-A port of WFDB's ``wabp``, written by Wei Zong. The algorithm is described in
-W. Zong, T. Heldt, G. B. Moody and R. G. Mark, "An open-source algorithm to
-detect onset of arterial blood pressure pulses", Computers in Cardiology
-2003;30:259-262.
+A port of ``wabp`` from the WFDB Software Package, written by Wei Zong
+(Copyright (C) 1998-2010 Wei Zong). It is included in WFDB Python under the
+MIT license with the permission of the author, given on 28 December 2026.
+
+The algorithm is described in W. Zong, T. Heldt, G. B. Moody and R. G. Mark,
+"An open-source algorithm to detect onset of arterial blood pressure pulses",
+Computers in Cardiology 2003;30:259-262.
 """
 
 import numpy as np
