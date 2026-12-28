@@ -624,3 +624,115 @@ def test_digital_values_require_calibration(tmp_path):
         ValueError, match="Digital values require fmt, adc_gain, baseline"
     ):
         wfdb.write_record(tmp_path / "x", source)
+
+
+@pytest.mark.parametrize("writer", ["function", "method"])
+@pytest.mark.parametrize("expanded", [False, True])
+@pytest.mark.parametrize(
+    ("fmt", "pattern"),
+    [
+        (["16", None], r"digital channel 1 needs a writable format"),
+        ([None, None], r"digital channel 0 needs a writable format"),
+        (["16", "999"], r"only supports writing.*\(unsupported: 999\)"),
+        (["16", "8"], r"only supports writing.*\(unsupported: 8\)"),
+        (["16", 16], r"only supports writing.*\(unsupported: 16\)"),
+    ],
+)
+def test_digital_non_flattened_invalid_format_raises_value_error(
+    tmp_path, writer, expanded, fmt, pattern
+):
+    """Non-flattened digital records reject bad formats before writing files."""
+    signals = (
+        {
+            "e_d_signal": [
+                np.array([1, 3], dtype=np.int16),
+                np.array([2, 4], dtype=np.int16),
+            ],
+            "samps_per_frame": [1, 1],
+        }
+        if expanded
+        else {"d_signal": np.array([[1, 2], [3, 4]], dtype=np.int16)}
+    )
+    record = wfdb.Record(
+        fs=100,
+        n_sig=2,
+        sig_len=2,
+        sig_name=["I", "II"],
+        units=["mV", "mV"],
+        fmt=fmt,
+        adc_gain=[200.0, 200.0],
+        baseline=[0, 0],
+        adc_res=None,
+        **signals,
+    )
+    destination = tmp_path / "out"
+
+    with pytest.raises(ValueError, match=pattern):
+        if writer == "function":
+            wfdb.write_record(destination, record)
+        else:
+            record.write(destination)
+
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize("writer", ["function", "method"])
+@pytest.mark.parametrize("expanded", [False, True])
+@pytest.mark.parametrize(
+    ("fmt", "expected_error", "pattern"),
+    [
+        (
+            ["16", None],
+            TypeError,
+            r"Channel 1 of field `fmt` must be one of the following types",
+        ),
+        (
+            [None, None],
+            TypeError,
+            r"Channel 0 of field `fmt` must be one of the following types",
+        ),
+        (
+            ["16", 16],
+            TypeError,
+            r"Channel 1 of field `fmt` must be one of the following types",
+        ),
+        (["16", "999"], ValueError, r"File formats must be valid WFDB dat formats"),
+        (["16", "8"], ValueError, r"only supports writing.*\(unsupported: 8\)"),
+    ],
+)
+def test_physical_non_flattened_invalid_format_fails_without_files(
+    tmp_path, writer, expanded, fmt, expected_error, pattern
+):
+    """Non-flattened physical records reject bad formats before writing files."""
+    signals = (
+        {
+            "e_p_signal": [
+                np.array([0.1, 0.3], dtype=np.float64),
+                np.array([0.2, 0.4], dtype=np.float64),
+            ],
+            "samps_per_frame": [1, 1],
+        }
+        if expanded
+        else {"p_signal": np.array([[0.1, 0.2], [0.3, 0.4]], dtype=np.float64)}
+    )
+    record = wfdb.Record(
+        fs=100,
+        n_sig=2,
+        sig_len=2,
+        sig_name=["I", "II"],
+        units=["mV", "mV"],
+        fmt=fmt,
+        adc_gain=[200.0, 200.0],
+        baseline=[0, 0],
+        adc_res=None,
+        **signals,
+    )
+    destination = tmp_path / "out"
+
+    with pytest.raises(expected_error, match=pattern):
+        if writer == "function":
+            wfdb.write_record(destination, record)
+        else:
+            record.write(destination)
+
+    assert list(tmp_path.iterdir()) == []
