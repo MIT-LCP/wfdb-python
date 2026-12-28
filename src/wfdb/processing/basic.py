@@ -320,6 +320,12 @@ def smooth(sig, window_size):
         within half a window of either end toward zero.
 
     """
+    if isinstance(window_size, bool) or not isinstance(
+        window_size, (int, np.integer)
+    ):
+        raise TypeError("window_size must be an integer")
+    if window_size < 1:
+        raise ValueError("window_size must be positive")
     box = np.ones(window_size) / window_size
     return signal.convolve(sig, box, mode="same", method="direct")
 
