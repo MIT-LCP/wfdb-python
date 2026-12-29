@@ -183,7 +183,7 @@ def _original_sample(sample, ratio, sig_len):
 
 def _resample(sig, fs):
     """Resample a signal to 250 Hz, and return it with the rate ratio."""
-    ratio = Fraction(_FS) / Fraction(fs).limit_denominator(1000)
+    ratio = Fraction(_FS) / Fraction(float(fs)).limit_denominator(1000)
     if ratio == 1 or len(sig) < 2:
         return sig, float(ratio)
     up, down = ratio.numerator, ratio.denominator
