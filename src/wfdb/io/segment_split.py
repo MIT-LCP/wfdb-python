@@ -469,6 +469,11 @@ def _seconds(times):
         if zone is not None:
             origin = _Zoned(origin.replace(tzinfo=datetime.UTC), zone)
         return origin, offsets, True
+    # NumPy treats timedelta64 as numeric, but a float cast drops its unit.
+    if np.issubdtype(array.dtype, np.timedelta64):
+        raise ValueError(
+            "times must be datetimes or numbers in seconds, not timedelta64"
+        )
     if not np.issubdtype(array.dtype, np.number):
         raise ValueError("times must be datetimes or numbers")
     array = array.astype(np.float64)

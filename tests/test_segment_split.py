@@ -261,6 +261,20 @@ def test_invalid_times(times):
         wfdb.split_segments(times, fs=10)
 
 
+def test_timedelta_times():
+    """A float cast would treat each four-millisecond interval as four seconds."""
+    times = np.array([0, 4, 8], dtype="timedelta64[ms]")
+    with pytest.raises(ValueError, match="timedelta64"):
+        wfdb.split_segments(times, fs=250)
+
+
+def test_timedelta_times_with_sequence():
+    """Sequence numbers determine frames, but the first time still sets the origin."""
+    times = np.array([1000, 1004, 1008], dtype="timedelta64[ms]")
+    with pytest.raises(ValueError, match="timedelta64"):
+        wfdb.split_segments(times, fs=250, sequence=[0, 1, 2], sequence_fs=250)
+
+
 # --- Sequence numbers ---------------------------------------------------
 
 
