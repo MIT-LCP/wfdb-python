@@ -93,6 +93,20 @@ def test_results_agree_across_sampling_frequencies():
     np.testing.assert_allclose(a.sample / 250, b.sample / 500, atol=0.009)
 
 
+@pytest.mark.parametrize("fs", [250, 360, 500])
+@pytest.mark.parametrize("offset", [-5, 5, 100])
+def test_offset_does_not_change_the_annotations(fs, offset):
+    ecg, beats = make_ecg(fs)
+    # Start in the first P wave and end in the last T wave
+    start, stop = beats[0] - int(0.15 * fs), beats[-1] + int(0.32 * fs)
+    ecg, beats = ecg[start:stop], beats - start
+    expected = processing.delineate(ecg, fs, beats)
+    ann = processing.delineate(ecg + offset, fs, beats)
+    assert ann.symbol == expected.symbol
+    np.testing.assert_array_equal(ann.sample, expected.sample)
+    np.testing.assert_array_equal(ann.num, expected.num)
+
+
 def test_inverted_t_wave():
     ecg, beats = make_ecg(250, t_sign=-1)
     ann = processing.delineate(ecg, 250, beats)
