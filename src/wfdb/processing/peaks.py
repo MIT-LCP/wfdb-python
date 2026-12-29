@@ -232,8 +232,10 @@ def correct_peaks(
     if np.isnan(sig).any():
         filled = pd.Series(sig).interpolate(limit_direction="both").values
 
-    # Subtract the smoothed signal from the original
-    sig = sig - smooth(sig=filled, window_size=smooth_window_size)
+    # Subtract the smoothed signal from the original. Near the ends, average only
+    # the samples inside the signal, so that an offset does not look like a peak.
+    inside = smooth(sig=np.ones(sig_len), window_size=smooth_window_size)
+    sig = sig - smooth(sig=filled, window_size=smooth_window_size) / inside
 
     # Shift peaks to local maxima
     if peak_dir == "up":
