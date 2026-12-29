@@ -224,6 +224,8 @@ def split_segments(
         or fs <= 0
     ):
         raise ValueError("fs must be a positive finite number")
+    # A NumPy float32 can round frame / fs to a different frame on long records.
+    fs = float(fs)
     origin, seconds, as_datetime = _seconds(times)
     n_samples = len(seconds)
     max_gap = _duration(max_gap, "max_gap")
@@ -391,8 +393,10 @@ def _sequence_frames(sequence, sequence_fs, fs, n_samples):
     if sequence.shape != (n_samples,) or not np.issubdtype(sequence.dtype, np.integer):
         raise ValueError("sequence must have one integer for each sample")
     ticks = sequence.astype(np.int64) - np.int64(sequence[0])
-    _check_increasing(np.diff(ticks) * (fs / sequence_fs), "sequence numbers")
-    frames = np.floor(ticks * (fs / sequence_fs) + 0.5).astype(np.int64)
+    # Multiply before dividing. Rounding the rate ratio first can move an
+    # exact half-frame just below the boundary or accumulate drift over time.
+    _check_increasing(np.diff(ticks) * fs / sequence_fs, "sequence numbers")
+    frames = np.floor(ticks * fs / sequence_fs + 0.5).astype(np.int64)
     same = np.flatnonzero(np.diff(frames) < 1)
     if same.size:
         index = int(same[0]) + 1
