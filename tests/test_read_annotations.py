@@ -184,3 +184,21 @@ def test_positional_options_are_rejected():
     """Only the source path is positional in the new API."""
     with pytest.raises(TypeError):
         wfdb.read_annotations("sample-data/100.atr", 10)
+
+
+def test_read_notes_before_stop(tmp_path):
+    """Keep a trailing NUL in the note but skip its padding and the stop sample."""
+    path = tmp_path / "notes.atr"
+    path.write_bytes(
+        b"\x0a\x04"  # N at sample 10
+        b"\x03\xfc\xe9\xff\x00\x00"  # Three note bytes and one padding byte
+        b"\x0a\x14"  # V at sample 20
+        b"\x02\xfcAB"  # Even length, no padding
+        b"\x0a\x04"  # N at sample 30
+        b"\x00\x00"
+    )
+
+    ann = wfdb.read_annotations(path, stop=30)
+    assert ann.sample_indices.tolist() == [10, 20]
+    assert ann.symbols == ["N", "V"]
+    assert ann.notes == ["éÿ\x00", "AB"]

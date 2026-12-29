@@ -2770,8 +2770,9 @@ def proc_ann_bytes(filebytes, sampto):
     # Total number of sample from beginning of record. Annotation bytes
     # only store sample_diff
     sample_total = 0
-    # Python ints are much faster to index one at a time than NumPy scalars.
-    pairs = filebytes.tolist()
+    # A byte view yields Python ints without building a list for every pair,
+    # including the pairs beyond the requested stop sample.
+    pairs = memoryview(filebytes)
     # Byte pair index
     bpi = 0
 
@@ -2800,7 +2801,7 @@ def proc_ann_bytes(filebytes, sampto):
             update = {"subtype": True, "chan": True, "num": True, "aux_note": True}
             # Get the next label store value - it may indicate additional
             # fields for this annotation, or the values of the next annotation.
-            current_label_store = pairs[bpi][1] >> 2
+            current_label_store = pairs[bpi, 1] >> 2
 
             while current_label_store > 59:
                 subtype, chan, num, aux_note, update, bpi = proc_extra_field(
@@ -2814,7 +2815,7 @@ def proc_ann_bytes(filebytes, sampto):
                     update,
                 )
 
-                current_label_store = pairs[bpi][1] >> 2
+                current_label_store = pairs[bpi, 1] >> 2
 
             # Set defaults or carry over previous values if necessary
             subtype, chan, num, aux_note = update_extra_fields(
@@ -2842,8 +2843,8 @@ def proc_core_fields(filebytes, bpi):
 
     Parameters
     ----------
-    filebytes : list
-        The input filestream as a list of N pairs of unsigned bytes.
+    filebytes : memoryview
+        An N by 2 view of the unsigned bytes in the annotation file.
     bpi : int
         The index to start the conversion.
 
@@ -2863,13 +2864,13 @@ def proc_core_fields(filebytes, bpi):
 
     # The current byte pair will contain either the actual d_sample + annotation store
     # value, or 0 + SKIP.
-    while filebytes[bpi][1] >> 2 == 59:
+    while filebytes[bpi, 1] >> 2 == 59:
         # 4 bytes storing dt
         skip_diff = (
-            (filebytes[bpi + 1][0] << 16)
-            + (filebytes[bpi + 1][1] << 24)
-            + filebytes[bpi + 2][0]
-            + (filebytes[bpi + 2][1] << 8)
+            (filebytes[bpi + 1, 0] << 16)
+            + (filebytes[bpi + 1, 1] << 24)
+            + filebytes[bpi + 2, 0]
+            + (filebytes[bpi + 2, 1] << 8)
         )
 
         # Data type is long integer (stored in two's complement).
@@ -2881,7 +2882,7 @@ def proc_core_fields(filebytes, bpi):
         bpi = bpi + 3
 
     # Not a skip - it is the actual sample number + annotation type store value
-    byte0, byte1 = filebytes[bpi]
+    byte0, byte1 = filebytes[bpi, 0], filebytes[bpi, 1]
     label_store = byte1 >> 2
     sample_diff += byte0 + 256 * (byte1 & 3)
     bpi = bpi + 1
@@ -2900,8 +2901,8 @@ def proc_extra_field(label_store, filebytes, bpi, subtype, chan, num, aux_note, 
         A numpy array containing the integer values used to store the
         annotation labels. If this field is present, `symbol` must not be
         present.
-    filebytes : list
-        The input filestream as a list of N pairs of unsigned bytes.
+    filebytes : memoryview
+        An N by 2 view of the unsigned bytes in the annotation file.
     bpi : int
         The index to start the conversion.
     subtype : ndarray
@@ -2943,31 +2944,29 @@ def proc_extra_field(label_store, filebytes, bpi, subtype, chan, num, aux_note, 
     # SUB
     if label_store == 61:
         # sub is interpreted as signed char.
-        subtype.append(_to_signed_char(filebytes[bpi][0]))
+        subtype.append(_to_signed_char(filebytes[bpi, 0]))
         update["subtype"] = False
         bpi = bpi + 1
     # CHAN
     elif label_store == 62:
         # chan is interpreted as un_signed char
-        chan.append(filebytes[bpi][0])
+        chan.append(filebytes[bpi, 0])
         update["chan"] = False
         bpi = bpi + 1
     # NUM
     elif label_store == 60:
         # num is interpreted as signed char
-        num.append(_to_signed_char(filebytes[bpi][0]))
+        num.append(_to_signed_char(filebytes[bpi, 0]))
         update["num"] = False
         bpi = bpi + 1
     # aux_note
     elif label_store == 63:
         # length of aux_note string. Max 256? No need to check other bits of
         # second byte?
-        aux_notelen = filebytes[bpi][0]
+        aux_notelen = filebytes[bpi, 0]
         npairs = (aux_notelen + 1) // 2
-        aux_notebytes = bytes(
-            b for pair in filebytes[bpi + 1 : bpi + 1 + npairs] for b in pair
-        )
-        # The aux_note string, one character per byte
+        # The note occupies whole byte pairs, with padding for an odd length.
+        aux_notebytes = filebytes[bpi + 1 : bpi + 1 + npairs].tobytes()
         aux_note.append(aux_notebytes[:aux_notelen].decode("latin-1"))
         update["aux_note"] = False
         bpi = bpi + 1 + npairs
