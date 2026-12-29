@@ -177,7 +177,6 @@ max-doc-length = 88
 "tests/test_legacy_deprecations.py" = ["TID251"]
 "tests/test_markerless_missing.py" = ["TID251"]
 "tests/test_memory.py" = ["TID251"]
-"tests/test_mrgann_order.py" = ["TID251"]
 "tests/test_mrgann_paths.py" = ["TID251"]
 "tests/test_multi_read_model.py" = ["TID251"]
 "tests/test_multi_record.py" = ["TID251"]

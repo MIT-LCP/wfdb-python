@@ -37,7 +37,7 @@ def paths(tmp_path):
 )
 def test_mrgann_keeps_order_of_simultaneous_annotations(paths, options, expected):
     """Ties keep their order in each file, and the first file goes first."""
-    merged = wfdb.mrgann(*paths, **options)
+    merged = wfdb.mrgann(*paths, **options)  # noqa: TID251
 
     np.testing.assert_array_equal(merged.sample, np.full(len(expected), 100))
     np.testing.assert_array_equal(merged.num, expected)
@@ -47,7 +47,7 @@ def test_mrgann_keeps_order_of_simultaneous_annotations(paths, options, expected
 
 def test_mrgann_combine_matches_merge_annotations(paths):
     """The legacy function orders ties like its replacement."""
-    merged = wfdb.mrgann(*paths)
+    merged = wfdb.mrgann(*paths)  # noqa: TID251
     expected = wfdb.merge_annotations(*map(wfdb.read_annotations, paths))
 
     np.testing.assert_array_equal(merged.sample, expected.sample)
