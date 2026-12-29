@@ -187,7 +187,9 @@ def _resample(sig, fs):
     if ratio == 1 or len(sig) < 2:
         return sig, float(ratio)
     up, down = ratio.numerator, ratio.denominator
-    return sps.resample_poly(sig, up, down), float(ratio)
+    # Resample around the mean. By default, the signal is taken to be 0 beyond its
+    # ends, so an offset would put a step there, which looks like a wave.
+    return sps.resample_poly(sig, up, down, padtype="mean"), float(ratio)
 
 
 def _wavelet_transform(x, n_scales=5):
