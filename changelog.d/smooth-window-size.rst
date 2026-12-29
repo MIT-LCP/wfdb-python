@@ -1,2 +1,3 @@
-``smooth()`` now validates ``window_size``: it must be an integer >= 1, otherwise ``ValueError`` is raised.
-
+**Validate smooth window size**
+  ``smooth`` now requires a positive integer ``window_size``. Booleans,
+  non-integers and non-positive values raise ``ValueError``.
