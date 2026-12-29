@@ -65,13 +65,16 @@ def _window_delay(reference, other, delay_range, tolerance, min_beats):
     # the range, or close enough to it to be matched with one that is
     first = np.searchsorted(reference, other - high - width, side="left")
     last = np.searchsorted(reference, other - low + width, side="right")
-    other_beat = np.repeat(np.arange(other.size), last - first)
-    reference_beat = np.concatenate(
-        [np.arange(i, j) for i, j in zip(first, last, strict=True)]
-    )
-    differences = other[other_beat] - reference[reference_beat]
-    if not differences.size:
+    lengths = last - first
+    other_beat = np.repeat(np.arange(other.size), lengths)
+    if not other_beat.size:
         return None
+    # Expand the ranges [first, last) without a separate array per beat.
+    # Each range ends at cumsum(lengths) in the flat array and at last in
+    # the reference, so their difference shifts every index in that range.
+    offsets = last - np.cumsum(lengths)
+    reference_beat = np.arange(other_beat.size) + offsets[other_beat]
+    differences = other[other_beat] - reference[reference_beat]
     order = np.argsort(differences, kind="stable")
     differences = differences[order]
 
@@ -96,10 +99,9 @@ def _window_delay(reference, other, delay_range, tolerance, min_beats):
 
     # Reference beats that could have a partner among these beats
     delay = differences[best]
-    n_reference = np.count_nonzero(
-        (reference >= other[0] - delay - width)
-        & (reference <= other[-1] - delay + width)
-    )
+    left = reference.searchsorted(other[0] - delay - width)
+    right = reference.searchsorted(other[-1] - delay + width, side="right")
+    n_reference = right - left
     if count < min_beats or count < 0.5 * max(n_reference, other.size):
         return None
     # A second delay that fits nearly as well means that the beats cannot tell
@@ -225,8 +227,9 @@ def signal_delay(
         beats = other
         if window is not None:
             edges = (np.array([number, number + 1]) * window_samples) - _SLACK
-            beats = other[(other >= edges[0]) & (other < edges[1])]
-        if not beats.size:
+            start, stop = other.searchsorted(edges)
+            beats = other[start:stop]
+        if beats.size < min_beats:
             continue
         found = _window_delay(reference, beats, delay_range, tolerance, min_beats)
         if found is not None:
