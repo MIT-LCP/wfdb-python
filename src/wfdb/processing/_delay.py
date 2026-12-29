@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import datetime
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 import numpy as np
 
@@ -32,26 +32,18 @@ class SignalDelay:
         ``delays`` is ``NaN``.
     reasons : ndarray of str
         Why no delay is reported in each window, or ``""`` where one is:
-        ``"too_few_beats"`` where the window holds fewer than ``min_beats``
-        beats of the second signal, there are no reference beats, or fewer than
-        ``min_beats`` beats match; ``"too_few_matched"`` where less than half of
-        the beats that could match do, as when the two sets of beats are
-        unrelated or many beats were missed or invented by a detector;
-        ``"outside_range"`` where the delay that fits best lies outside
-        ``delay_range``, or no pair of beats lies in it; and ``"ambiguous"``
-        where another delay matches nearly as many beats, as with a very regular
-        rhythm. The remedies differ: a longer window or a smaller ``min_beats``
-        for ``"too_few_beats"``, checking the detections for
-        ``"too_few_matched"``, a wider ``delay_range`` for ``"outside_range"``,
-        and a narrower one, where the delay is known to lie in it, for
-        ``"ambiguous"``.
+        ``"too_few_beats"`` where the window holds too few beats, or too few
+        match, ``"too_few_matched"`` where less than half of the beats that
+        could match do, ``"outside_range"`` where the delay that fits best
+        lies outside ``delay_range``, and ``"ambiguous"`` where another delay
+        matches nearly as many beats.
     """
 
     times: np.ndarray
     delays: np.ndarray
     spreads: np.ndarray
     n_beats: np.ndarray
-    reasons: np.ndarray = field(default_factory=lambda: np.zeros(0, dtype=object))
+    reasons: np.ndarray
 
 
 def _check_indices(indices, name):
@@ -202,6 +194,11 @@ def signal_delay(
     example to ``(0, 0.6)``. Only do so when the delay is known to lie in the
     range: if it does not, the beats can match the wrong neighbors and give a
     wrong delay instead of ``NaN``.
+
+    The other ``reasons`` for a ``NaN`` call for different remedies: a longer
+    window or a smaller ``min_beats`` for ``"too_few_beats"``, checking the
+    detections for missed or invented beats for ``"too_few_matched"``, and a
+    wider ``delay_range`` for ``"outside_range"``.
 
     Examples
     --------
