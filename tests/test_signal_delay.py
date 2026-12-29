@@ -241,3 +241,40 @@ def test_beats_with_different_numbers_of_candidates():
     np.testing.assert_array_equal(result.n_beats, [4])
     np.testing.assert_allclose(result.delays, [0.2])
     np.testing.assert_array_equal(result.spreads, [0])
+
+
+def test_reasons_say_why_no_delay_is_reported():
+    beats = _beats()
+    # A known delay is found, so there is no reason to report
+    found = processing.signal_delay(beats, beats + 62, FS, window=None)
+    np.testing.assert_allclose(found.delays, 62 / FS)
+    assert found.reasons.tolist() == [""]
+
+    # A regular rhythm fits several delays over a wide range, and narrowing
+    # the range to where the delay is known to lie settles it
+    regular = np.arange(1, 500) * 200
+    ambiguous = processing.signal_delay(regular, regular + 50, FS)
+    assert np.all(np.isnan(ambiguous.delays))
+    assert set(ambiguous.reasons.tolist()) == {"ambiguous"}
+    settled = processing.signal_delay(regular, regular + 50, FS, delay_range=(0, 0.6))
+    np.testing.assert_allclose(settled.delays, 0.2)
+    assert set(settled.reasons.tolist()) == {""}
+
+    # The delay that fits best is outside the range that was searched
+    outside = processing.signal_delay(
+        beats, beats + 62, FS, window=None, delay_range=(0, 0.2)
+    )
+    assert np.isnan(outside.delays).all()
+    assert outside.reasons.tolist() == ["outside_range"]
+
+    # Unrelated beats match too seldom for a delay to be reported
+    unrelated = processing.signal_delay(_beats(seed=2), _beats(seed=3), FS)
+    assert np.all(np.isnan(unrelated.delays))
+    assert set(unrelated.reasons.tolist()) == {"too_few_matched"}
+
+    # Too few beats in the window, and no reference beats at all
+    few = processing.signal_delay(beats[:8], beats[:8] + 10, FS)
+    assert few.reasons.tolist() == ["too_few_beats"]
+    none = processing.signal_delay([], beats, FS)
+    assert set(none.reasons.tolist()) == {"too_few_beats"}
+    assert processing.signal_delay(beats, [], FS).reasons.size == 0

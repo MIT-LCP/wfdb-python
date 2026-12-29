@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import datetime
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 
@@ -30,12 +30,28 @@ class SignalDelay:
     n_beats : ndarray of int
         Number of beats matched with one of the other signal, or 0 where
         ``delays`` is ``NaN``.
+    reasons : ndarray of str
+        Why no delay is reported in each window, or ``""`` where one is:
+        ``"too_few_beats"`` where the window holds fewer than ``min_beats``
+        beats of the second signal, there are no reference beats, or fewer than
+        ``min_beats`` beats match; ``"too_few_matched"`` where less than half of
+        the beats that could match do, as when the two sets of beats are
+        unrelated or many beats were missed or invented by a detector;
+        ``"outside_range"`` where the delay that fits best lies outside
+        ``delay_range``, or no pair of beats lies in it; and ``"ambiguous"``
+        where another delay matches nearly as many beats, as with a very regular
+        rhythm. The remedies differ: a longer window or a smaller ``min_beats``
+        for ``"too_few_beats"``, checking the detections for
+        ``"too_few_matched"``, a wider ``delay_range`` for ``"outside_range"``,
+        and a narrower one, where the delay is known to lie in it, for
+        ``"ambiguous"``.
     """
 
     times: np.ndarray
     delays: np.ndarray
     spreads: np.ndarray
     n_beats: np.ndarray
+    reasons: np.ndarray = field(default_factory=lambda: np.zeros(0, dtype=object))
 
 
 def _check_indices(indices, name):
@@ -54,10 +70,11 @@ _SLACK = 1e-6
 
 
 def _window_delay(reference, other, delay_range, tolerance, min_beats):
-    """Return the delay, spread and number of pairs for one window, or None.
+    """Return the delay, spread and number of pairs for one window.
 
-    The arguments and results are in samples, so that the differences between
-    beats are exact.
+    Where no delay is reported, the first three results are ``None`` and the
+    fourth says why, as in `SignalDelay.reasons`. The arguments and results
+    are in samples, so that the differences between beats are exact.
     """
     low, high = delay_range[0] - _SLACK, delay_range[1] + _SLACK
     width = 2 * tolerance + _SLACK
@@ -68,7 +85,9 @@ def _window_delay(reference, other, delay_range, tolerance, min_beats):
     lengths = last - first
     other_beat = np.repeat(np.arange(other.size), lengths)
     if not other_beat.size:
-        return None
+        if not reference.size:
+            return None, None, None, "too_few_beats"
+        return None, None, None, "outside_range"
     # Expand the ranges [first, last) without a separate array per beat.
     # Each range ends at cumsum(lengths) in the flat array and at last in
     # the reference, so their difference shifts every index in that range.
@@ -90,7 +109,7 @@ def _window_delay(reference, other, delay_range, tolerance, min_beats):
     # The fullest interval, taking one in the range if another is as full
     best = int(np.argmax(counts + 0.5 * inside))
     if not inside[best]:
-        return None
+        return None, None, None, "outside_range"
     # A beat is counted once, even if the tolerance lets it match two
     pairs = order[best : ends[best]]
     count = min(
@@ -102,18 +121,20 @@ def _window_delay(reference, other, delay_range, tolerance, min_beats):
     left = reference.searchsorted(other[0] - delay - width)
     right = reference.searchsorted(other[-1] - delay + width, side="right")
     n_reference = right - left
-    if count < min_beats or count < 0.5 * max(n_reference, other.size):
-        return None
+    if count < min_beats:
+        return None, None, None, "too_few_beats"
+    if count < 0.5 * max(n_reference, other.size):
+        return None, None, None, "too_few_matched"
     # A second delay that fits nearly as well means that the beats cannot tell
     # them apart, as with a very regular rhythm
     apart = inside & (np.abs(differences - differences[best]) > width)
     nearly = counts[best] - max(1, 0.1 * counts[best])
     if np.any(counts[apart] >= nearly):
-        return None
+        return None, None, None, "ambiguous"
 
     matched = differences[best : ends[best]]
     lower, median, upper = np.percentile(matched, [25, 50, 75])
-    return median, upper - lower, count
+    return median, upper - lower, count, ""
 
 
 def signal_delay(
@@ -166,7 +187,8 @@ def signal_delay(
         The delay, its spread and the number of matched beats in each window.
         The delay is ``NaN`` where fewer than ``min_beats`` or less than half of
         the beats match, where another delay matches nearly as many, and where
-        the delay lies outside ``delay_range``.
+        the delay lies outside ``delay_range``. ``reasons`` says which of
+        these happened in each window.
 
     Notes
     -----
@@ -222,6 +244,7 @@ def signal_delay(
     delays = np.full(numbers.size, np.nan)
     spreads = np.full(numbers.size, np.nan)
     n_beats = np.zeros(numbers.size, dtype=int)
+    reasons = np.full(numbers.size, "", dtype=object)
 
     for position, number in enumerate(numbers):
         beats = other
@@ -230,11 +253,15 @@ def signal_delay(
             start, stop = other.searchsorted(edges)
             beats = other[start:stop]
         if beats.size < min_beats:
+            reasons[position] = "too_few_beats"
             continue
-        found = _window_delay(reference, beats, delay_range, tolerance, min_beats)
-        if found is not None:
-            delay, spread, n_beats[position] = found
+        delay, spread, count, reason = _window_delay(
+            reference, beats, delay_range, tolerance, min_beats
+        )
+        reasons[position] = reason
+        if delay is not None:
+            n_beats[position] = count
             delays[position], spreads[position] = delay / fs, spread / fs
 
     times = numbers * (window or 0.0)
-    return SignalDelay(times.astype(float), delays, spreads, n_beats)
+    return SignalDelay(times.astype(float), delays, spreads, n_beats, reasons)
