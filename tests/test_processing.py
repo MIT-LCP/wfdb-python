@@ -1000,6 +1000,30 @@ class TestQrs:
         assert comparator.sensitivity > 0.99
         assert comparator.positive_predictivity > 0.99
 
+    @pytest.mark.parametrize("amplitude, expected", [(1.0, [200, 275]), (0.4, [200])])
+    def test_xqrs_t_wave_slopes(self, amplitude, expected):
+        # The second pulse falls outside the refractory period but inside
+        # the T-wave inspection period. Reject it only at the lower amplitude.
+        pulse = np.exp(-0.5 * ((np.arange(500) - 200) / 2) ** 2)
+        signal = pulse + amplitude * np.roll(pulse, 75)
+        conf = processing.XQRS.Conf(t_inspect_period=0.36)
+
+        for gain in (1, -1, 4):
+            beats = processing.xqrs_detect(
+                signal=gain * signal, fs=250, conf=conf, learn=False, verbose=False
+            )
+            np.testing.assert_array_equal(beats, expected)
+
+    def test_xqrs_t_wave_short_window(self):
+        # A one-sample half-width gives no slope to compare.
+        signal = np.zeros(200)
+        signal[[80, 110]] = 1
+        conf = processing.XQRS.Conf(qrs_width=0.03, t_inspect_period=0.36)
+        beats = processing.xqrs_detect(
+            signal=signal, fs=100, conf=conf, learn=False, verbose=False
+        )
+        assert len(beats) == 2
+
     def test_xqrs_start_and_stop(self):
         """start and stop select the same samples as sampfrom and sampto."""
         record = wfdb.read_record(

@@ -599,8 +599,8 @@ class XQRS:
     def _is_twave(self, peak_num):
         """Check whether a segment is a T-wave.
 
-        Compare the maximum gradient of the filtered signal segment with that of the
-        previous QRS segment.
+        Classify a peak as a T-wave if its maximum absolute slope in the
+        filtered signal is less than half that of the previous QRS.
 
         Parameters
         ----------
@@ -615,26 +615,20 @@ class XQRS:
         """
         i = self.peak_inds_i[peak_num]
 
-        # Due to initialization parameters, last_qrs_ind may be negative.
-        # No way to check in this instance.
-        if self.last_qrs_ind - self.qrs_radius < 0:
+        # Each slope needs at least two samples. The initial QRS may be
+        # too close to the start of the signal or even before it.
+        if self.qrs_radius < 2 or self.last_qrs_ind < self.qrs_radius:
             return False
 
-        # Get half the QRS width of the signal to the left.
-        # Should this be squared?
-        sig_segment = normalize(self.sig_f[i - self.qrs_radius : i])
+        # Keep both windows on the same amplitude scale, regardless of polarity.
+        sig_segment = self.sig_f[i - self.qrs_radius : i]
         last_qrs_segment = self.sig_f[
             self.last_qrs_ind - self.qrs_radius : self.last_qrs_ind
         ]
 
-        segment_slope = np.diff(sig_segment)
-        last_qrs_slope = np.diff(last_qrs_segment)
-
-        # Should we be using absolute values?
-        if max(segment_slope) < 0.5 * max(abs(last_qrs_slope)):
-            return True
-        else:
-            return False
+        segment_slope = np.max(np.abs(np.diff(sig_segment)))
+        last_qrs_slope = np.max(np.abs(np.diff(last_qrs_segment)))
+        return bool(segment_slope < 0.5 * last_qrs_slope)
 
     def _update_noise(self, peak_num):
         """Update live noise parameters.
