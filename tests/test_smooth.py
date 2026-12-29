@@ -42,3 +42,21 @@ def test_correct_peaks_with_signal_shorter_than_window():
         peak_dir="up",
     )
     np.testing.assert_array_equal(peaks, [40])
+
+
+
+@pytest.mark.parametrize(
+    "window_size", [True, False, 1.5, "3", None, 0, -1]
+)
+def test_smooth_rejects_invalid_window_size(window_size):
+    sig = np.arange(5.0)
+    with pytest.raises(
+        ValueError, match="window_size must be an integer >= 1"
+    ):
+        smooth(sig, window_size)
+
+
+@pytest.mark.parametrize("window_size", [1, 3, np.int64(3)])
+def test_smooth_accepts_integer_window_size(window_size):
+    sig = np.arange(5.0)
+    assert smooth(sig, window_size).shape == (5,)
