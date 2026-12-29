@@ -69,3 +69,25 @@ def test_shift_peaks_skips_missing_samples(peak_up, expected):
     peaks = processing.peaks.shift_peaks(signal, np.array([10]), 5, peak_up)
 
     np.testing.assert_array_equal(peaks, [expected])
+
+
+@pytest.mark.parametrize(
+    ("peak_up", "expected"),
+    [(True, [9, 1, 5, 9, 12, 1]), (False, [8, 0, 5, 8, 11, 2])],
+)
+def test_shift_peaks_across_batches(monkeypatch, peak_up, expected):
+    # Two complete windows per batch, interleaved with clipped windows.
+    monkeypatch.setattr(processing.peaks, "_PEAK_BLOCK_SIZE", 6)
+    signal = np.array([0, 4, -2, 1, np.nan, np.nan, np.nan, 0, -3, 5, 5, -1, 2])
+    signal.flags.writeable = False
+    guesses = np.array([9, 0, 5, 9, 12, 1], dtype=np.uint16)
+
+    peaks = processing.peaks.shift_peaks(signal, guesses, 1, peak_up)
+
+    np.testing.assert_array_equal(peaks, expected)
+
+
+def test_shift_peaks_window_wider_than_signal():
+    signal = np.array([0, 2, 2, np.nan, 1])
+    peaks = processing.peaks.shift_peaks(signal, [4, 0, 2], 10, True)
+    np.testing.assert_array_equal(peaks, [1, 1, 1])
