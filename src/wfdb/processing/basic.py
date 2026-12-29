@@ -361,7 +361,8 @@ def get_filter_gain(b, a, f_gain, fs):
         The passband gain at the desired frequency.
 
     """
-    w_gain = f_gain * 2 * np.pi / fs
+    # Avoid overflow when doubling a narrow integer and rounding in single precision.
+    w_gain = float(f_gain) * 2 * np.pi / float(fs)
     _, h = signal.freqz(b, a, worN=[w_gain])
     return abs(h[0])
 
