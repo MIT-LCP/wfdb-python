@@ -213,3 +213,31 @@ def test_invalid_arguments(arguments, message):
     kwargs.update(arguments)
     with pytest.raises(ValueError, match=message):
         processing.signal_delay(**kwargs)
+
+
+def test_beats_at_window_edges_with_a_gap():
+    pulses = np.array([-100, -50, 0, 50, 200, 250])
+    result = processing.signal_delay(
+        pulses - 10, pulses, fs=100, window=1, delay_range=(0, 0.2), min_beats=2
+    )
+
+    np.testing.assert_array_equal(result.times, [-1, 0, 1, 2])
+    np.testing.assert_array_equal(result.n_beats, [2, 2, 0, 2])
+    np.testing.assert_allclose(result.delays, [0.1, 0.1, np.nan, 0.1])
+
+
+def test_beats_with_different_numbers_of_candidates():
+    # The pulse at 100 has two candidates, the one at 170 has none,
+    # and each remaining pulse has one.
+    result = processing.signal_delay(
+        [0, 80, 95, 200, 400],
+        [20, 100, 170, 220, 420],
+        fs=100,
+        delay_range=(0, 0.3),
+        tolerance=0.01,
+        min_beats=4,
+    )
+
+    np.testing.assert_array_equal(result.n_beats, [4])
+    np.testing.assert_allclose(result.delays, [0.2])
+    np.testing.assert_array_equal(result.spreads, [0])
