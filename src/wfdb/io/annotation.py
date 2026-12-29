@@ -3457,11 +3457,13 @@ def mrgann(
     merge_method : string, optional
         The method used to merge the two annotation files. The default is
         'combine' which simply combines the two files along every attribute;
-        duplicates will be preserved. The other options are 'replace1' which
-        replaces attributes of the first annotation file with attributes of
-        the second for the desired time range, 'replace2' which does the
-        same thing except switched (first file replaces second), and 'delete'
-        which deletes all of the annotations in the desired time range.
+        duplicates will be preserved. Simultaneous annotations keep their
+        original order, with those from the first file before those from the
+        second. The other options are 'replace1' which replaces attributes of
+        the first annotation file with attributes of the second for the
+        desired time range, 'replace2' which does the same thing except
+        switched (first file replaces second), and 'delete' which deletes all
+        of the annotations in the desired time range.
     chan1 : int, optional
         Sets the value of `chan` for the first annotation file. The default is
         -1 which means to keep it the same.
@@ -3586,9 +3588,9 @@ def mrgann(
         # The sample should never be empty but others can (though they
         # shouldn't be)
         both_sample = np.concatenate([ann1.sample, ann2.sample]).astype(np.int64)
-        # Generate a list of sorted indices then sort the array
-        sort_indices = np.argsort(both_sample)
-        both_sample = np.sort(both_sample)
+        # Sort by sample, keeping the original order of simultaneous annotations
+        sort_indices = np.argsort(both_sample, kind="stable")
+        both_sample = both_sample[sort_indices]
         # Find where to filter the array
         if merge_method == "combine":
             sample_range = (both_sample >= start_sample) & (both_sample <= end_sample)
@@ -3663,9 +3665,9 @@ def mrgann(
         both_sample = np.concatenate([keep_ann_sample, remove_ann_sample]).astype(
             np.int64
         )
-        # Generate a list of sorted indices then sort the array
-        sort_indices = np.argsort(both_sample)
-        both_sample = np.sort(both_sample)
+        # Sort by sample, keeping the original order of simultaneous annotations
+        sort_indices = np.argsort(both_sample, kind="stable")
+        both_sample = both_sample[sort_indices]
         # Combine both annotation attributes
         ann_attr = {}
         blank_array = np.array([], dtype=np.int64)
