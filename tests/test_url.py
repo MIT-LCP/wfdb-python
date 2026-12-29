@@ -479,6 +479,60 @@ def test_explicit_http_record_path_uses_uncompressed_byte_ranges():
     assert any(value is not None for value in server.ranges)
 
 
+@pytest.mark.parametrize("window", [{}, {"start": 100, "stop": 200}])
+def test_explicit_http_record_path_reads_flac_files(window):
+    """FLAC signal files are read from a URL like those of other formats."""
+    pytest.importorskip("aiohttp")
+    pytest.importorskip("soundfile")
+    files = {
+        f"/db/{path.name}": path.read_bytes()
+        for path in Path("sample-data").glob("flacformats.*")
+    }
+    with DummyHTTPServer(files, allow_gzip=False) as server:
+        record = wfdb.read_record(
+            server.url("db/flacformats"), layout="uniform", kind="digital", **window
+        )
+
+    local = wfdb.read_record(
+        "sample-data/flacformats", layout="uniform", kind="digital", **window
+    )
+    np.testing.assert_array_equal(record.signals.values, local.signals.values)
+
+
+def test_explicit_http_record_path_names_a_file_that_is_not_flac():
+    """The error for a bad FLAC file names its URL."""
+    pytest.importorskip("aiohttp")
+    pytest.importorskip("soundfile")
+    files = {
+        "/db/flacformats.hea": Path("sample-data/flacformats.hea").read_bytes(),
+        **{f"/db/flacformats.d{i}": b"not FLAC" for i in range(3)},
+    }
+    with (
+        DummyHTTPServer(files, allow_gzip=False) as server,
+        pytest.raises(ValueError, match=r"http://.*flacformats\.d\d is not a FLAC"),
+    ):
+        wfdb.read_record(server.url("db/flacformats"), layout="uniform")
+
+
+def test_pn_dir_on_another_server_names_a_file_that_is_not_flac():
+    """The error for a bad FLAC file names its URL on that server."""
+    pytest.importorskip("soundfile")
+    files = {
+        "/db/1.0/flacformats.hea": Path("sample-data/flacformats.hea").read_bytes(),
+        **{f"/db/1.0/flacformats.d{i}": b"not FLAC" for i in range(3)},
+    }
+    with DummyHTTPServer(files, allow_gzip=False) as server:
+        wfdb.io.download.set_db_index_url(server.url(""))
+        try:
+            with (
+                pytest.warns(FutureWarning, match="pn_dir is deprecated"),
+                pytest.raises(ValueError, match=r"http://.*\.d\d is not a FLAC"),
+            ):
+                wfdb.rdrecord("flacformats", pn_dir="db/1.0")  # noqa: TID251
+        finally:
+            wfdb.io.download.set_db_index_url()
+
+
 def test_explicit_http_multi_segment_header_follows_relative_references():
     """A segment header named in an HTTP master stays on the same server."""
     pytest.importorskip("aiohttp")

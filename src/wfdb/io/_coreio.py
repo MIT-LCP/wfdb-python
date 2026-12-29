@@ -251,7 +251,8 @@ def _open_file(
         The standard I/O mode for the file ("r" by default).  If `pn_dir`
         is not None, this must be "r", "rt", or "rb".
     buffering : int, optional
-        Buffering policy.
+        Buffering policy for a file in `pn_dir`. Other files use the buffering
+        of their fsspec filesystem, which can reject this argument.
     encoding : str, optional
         Name of character encoding used in text mode.
     errors : str, optional
@@ -267,7 +268,6 @@ def _open_file(
         return _fsspec_open(
             file_name,
             mode,
-            buffering=buffering,
             encoding=encoding,
             errors=errors,
             newline=newline,
