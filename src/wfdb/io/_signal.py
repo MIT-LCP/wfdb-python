@@ -1926,7 +1926,7 @@ def _rd_compressed_file(
     with open_file as fp:
         signature = fp.read(4)
         if signature != b"fLaC":
-            raise ValueError(f"{fp.name} is not a FLAC file")
+            raise ValueError(f"{file_name} is not a FLAC file")
         fp.seek(0)
 
         with soundfile.SoundFile(fp) as sf:
@@ -1943,18 +1943,18 @@ def _rd_compressed_file(
                 format_bits = 24
                 read_dtype = "int32"
             else:
-                raise ValueError(f"unknown subtype in {fp.name} ({sf.subtype})")
+                raise ValueError(f"unknown subtype in {file_name} ({sf.subtype})")
 
             max_bits = int(fmt) - 500
             if format_bits > max_bits:
                 raise ValueError(
-                    f"wrong resolution in {fp.name} "
+                    f"wrong resolution in {file_name} "
                     f"({format_bits}, expected <= {max_bits})"
                 )
 
             if sf.channels != n_sig:
                 raise ValueError(
-                    f"wrong number of channels in {fp.name} "
+                    f"wrong number of channels in {file_name} "
                     f"({sf.channels}, expected {n_sig})"
                 )
 
