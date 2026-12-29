@@ -48,6 +48,20 @@ def waves_by_beat(ann, beats, fs):
     return out
 
 
+@pytest.mark.parametrize(
+    "fs",
+    [250, 250.0, np.float32(250.0), np.float16(250.0), np.int64(250)],
+    ids=["int", "float", "float32", "float16", "int64"],
+)
+def test_fs_type_does_not_change_the_annotations(fs):
+    ecg, beats = make_ecg(250)
+    expected = processing.delineate(ecg, 250, beats)
+    ann = processing.delineate(ecg, fs, beats)
+    assert np.array_equal(ann.sample, expected.sample)
+    assert np.array_equal(ann.symbol, expected.symbol)
+    assert np.array_equal(ann.num, expected.num)
+
+
 @pytest.mark.parametrize("fs", [250, 360, 500])
 def test_synthetic_waves_are_found(fs):
     ecg, beats = make_ecg(fs)
