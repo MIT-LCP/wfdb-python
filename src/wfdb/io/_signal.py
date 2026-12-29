@@ -1924,9 +1924,11 @@ def _rd_compressed_file(
         open_file = _coreio._open_file(pn_dir, file_name, "rb")
 
     with open_file as fp:
+        # Files opened by some fsspec filesystems have no name
+        name = getattr(fp, "name", file_name)
         signature = fp.read(4)
         if signature != b"fLaC":
-            raise ValueError(f"{file_name} is not a FLAC file")
+            raise ValueError(f"{name} is not a FLAC file")
         fp.seek(0)
 
         with soundfile.SoundFile(fp) as sf:
@@ -1943,18 +1945,18 @@ def _rd_compressed_file(
                 format_bits = 24
                 read_dtype = "int32"
             else:
-                raise ValueError(f"unknown subtype in {file_name} ({sf.subtype})")
+                raise ValueError(f"unknown subtype in {name} ({sf.subtype})")
 
             max_bits = int(fmt) - 500
             if format_bits > max_bits:
                 raise ValueError(
-                    f"wrong resolution in {file_name} "
+                    f"wrong resolution in {name} "
                     f"({format_bits}, expected <= {max_bits})"
                 )
 
             if sf.channels != n_sig:
                 raise ValueError(
-                    f"wrong number of channels in {file_name} "
+                    f"wrong number of channels in {name} "
                     f"({sf.channels}, expected {n_sig})"
                 )
 
