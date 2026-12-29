@@ -8,6 +8,12 @@ from typing import Literal
 
 import numpy as np
 
+# Rounding slack, in frames, for half-frame boundaries. An interval of
+# exactly half a frame can land either side of 0.5 in floating point,
+# depending on the magnitude of the times: [2.001, 2.002] at 500 Hz is
+# 0.49999999999994493 frames, while [0.0, 0.001] is exactly 0.5.
+_SLACK = 1e-6
+
 
 @dataclass(frozen=True)
 class TimedSegment:
@@ -342,7 +348,7 @@ def _check_increasing(intervals, name):
             f"The {name} must be increasing, but sample {index} is not after "
             f"sample {index - 1}"
         )
-    close = np.flatnonzero(intervals < 0.5)
+    close = np.flatnonzero(intervals < 0.5 - _SLACK)
     if close.size:
         index = int(close[0]) + 1
         raise ValueError(
@@ -355,10 +361,12 @@ def _frames_from_times(elapsed, fs, max_gap, user_breaks=None):
     # Frames from one sample to the next, and where a segment must end.
     diffs = np.diff(elapsed)
     intervals = diffs * fs
-    steps = np.where(intervals > 1.5, np.floor(intervals + 0.5), 1).astype(np.int64)
+    steps = np.where(
+        intervals > 1.5 + _SLACK, np.floor(intervals + 0.5 + _SLACK), 1
+    ).astype(np.int64)
     gap_frames = steps - 1
     gap_seconds = diffs - 1 / fs
-    gap_breaks = intervals > 1.5
+    gap_breaks = intervals > 1.5 + _SLACK
     if max_gap is not None:
         gap_breaks &= gap_seconds > max_gap + 1e-9
 
@@ -372,7 +380,7 @@ def _frames_from_times(elapsed, fs, max_gap, user_breaks=None):
     block_stops = np.r_[block_starts[1:], elapsed.size]
     end = 0
     for block_start, block_stop in zip(block_starts.tolist(), block_stops.tolist()):
-        first = max(int(np.floor(elapsed[block_start] * fs + 0.5)), end)
+        first = max(int(np.floor(elapsed[block_start] * fs + 0.5 + _SLACK)), end)
         record_frames[block_start:block_stop] = (
             first + np.r_[0, np.cumsum(steps[block_start : block_stop - 1])]
         )
@@ -396,7 +404,7 @@ def _sequence_frames(sequence, sequence_fs, fs, n_samples):
     # Multiply before dividing. Rounding the rate ratio first can move an
     # exact half-frame just below the boundary or accumulate drift over time.
     _check_increasing(np.diff(ticks) * fs / sequence_fs, "sequence numbers")
-    frames = np.floor(ticks * fs / sequence_fs + 0.5).astype(np.int64)
+    frames = np.floor(ticks * fs / sequence_fs + 0.5 + _SLACK).astype(np.int64)
     same = np.flatnonzero(np.diff(frames) < 1)
     if same.size:
         index = int(same[0]) + 1

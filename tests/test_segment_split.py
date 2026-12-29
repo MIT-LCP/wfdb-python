@@ -118,6 +118,26 @@ def test_jitter():
     np.testing.assert_array_equal(segment.frames, np.arange(1000))
 
 
+def test_half_frame_boundaries():
+    """Half-frame intervals behave the same at any magnitude of times."""
+    # In floating point, [2.001, 2.002] at 500 Hz is 0.49999999999994493
+    # frames and [2.002, 2.005] is 1.5000000000000568 frames, while the
+    # same intervals from zero are exactly 0.5 and 1.5 frames.
+    for fs in (10, 125, 250, 500, 1000):
+        for offset in (0.0, 2.001, 100.001, 3600.001, 86400.001):
+            (segment,) = wfdb.split_segments([offset, offset + 0.5 / fs], fs=fs)
+            assert segment.n_frames == 2
+            (segment,) = wfdb.split_segments([offset, offset + 1.5 / fs], fs=fs)
+            assert segment.n_frames == 2
+            _, second = wfdb.split_segments([offset, offset + 2.5 / fs], fs=fs)
+            assert second.gap_frames == 2
+    # Intervals clearly inside or outside the boundary keep their meaning.
+    with pytest.raises(ValueError, match="less than half a frame apart"):
+        wfdb.split_segments([0.0, 0.499 / 500], fs=500)
+    _, second = wfdb.split_segments([0.0, 1.501 / 500], fs=500)
+    assert second.gap_frames == 1
+
+
 @pytest.mark.parametrize(
     ("times", "message"),
     [
