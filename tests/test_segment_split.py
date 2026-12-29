@@ -315,6 +315,34 @@ def test_sequence_with_uneven_ticks():
     np.testing.assert_array_equal(segment.frames, np.arange(300))
 
 
+@pytest.mark.parametrize(
+    ("fs", "sequence_fs"), [(np.float32(360), 1000), (360, np.float32(1000))]
+)
+def test_sequence_after_long_gap(fs, sequence_fs):
+    # Three consecutive frames starting two frames after the ten-hour mark.
+    # A float32 tick-to-frame ratio puts the first two in the same frame.
+    _, segment = wfdb.split_segments(
+        [START] * 4,
+        fs=fs,
+        sequence=[0, 36_000_006, 36_000_008, 36_000_011],
+        sequence_fs=sequence_fs,
+    )
+    assert segment.frame == 12_960_002
+    assert segment.gap_frames == 12_960_001
+    np.testing.assert_array_equal(segment.frames, [0, 1, 2])
+    assert segment.start_time == START + datetime.timedelta(hours=10, microseconds=5556)
+
+
+def test_sequence_half_frame():
+    # 90 ms at 350 Hz is exactly 31.5 frames. Multiplying by the rounded
+    # ratio 0.35 gives 31.499999999999996 instead.
+    sequence = 2**60 + np.array([0, 90], dtype=np.int64)
+    _, segment = wfdb.split_segments(
+        np.zeros(2), fs=350, sequence=sequence, sequence_fs=1000
+    )
+    assert segment.frame == 32
+
+
 def test_sequence_with_channels_and_duration():
     """Channel changes and max_duration split segments as with times."""
     present = np.array([[True]] * 6 + [[False]] * 2 + [[True]] * 6)
