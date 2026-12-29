@@ -27,7 +27,7 @@ class TimedSegment:
         because no channel is present are not included.
     frame : int
         The segment's first frame, counted from the first sample.
-    start_time : datetime.datetime or float
+    start_time : datetime.datetime, datetime.timedelta or float
         Time of the segment's first frame: the time of the first sample plus
         ``frame / fs``, in the form of the input times. Because frames are
         counted from the intervals between samples, or from the sequence
@@ -63,7 +63,7 @@ class TimedSegment:
     stop: int
     samples: np.ndarray
     frame: int
-    start_time: datetime.datetime | float
+    start_time: datetime.datetime | datetime.timedelta | float
     n_frames: int
     frames: np.ndarray
     reason: Literal["start", "gap", "break", "channels", "max_duration"] = "start"
@@ -152,9 +152,12 @@ def split_segments(
 
     Parameters
     ----------
-    times : sequence of datetime.datetime, ndarray of datetime64, or ndarray
+    times : sequence or ndarray of datetimes, time differences or numbers
         Time of each sample, in increasing order unless ``sequence`` is
-        given. Numbers are in seconds.
+        given. Datetimes can be ``datetime.datetime`` or ``datetime64``, and
+        time differences, such as from a clock that starts at 0,
+        ``datetime.timedelta`` or ``timedelta64`` of any unit. Numbers are in
+        seconds.
         Datetimes can have a time zone, but must all have one or all have
         none. Times with a time zone are compared in UTC, and segment start
         times are given in the time zone of the first.
@@ -444,11 +447,23 @@ def _seconds(times):
     array = np.asarray(times)
     if array.ndim != 1 or array.size == 0:
         raise ValueError("times must be a nonempty sequence")
+    if array.dtype == object and all(
+        isinstance(time, datetime.timedelta) for time in array
+    ):
+        array = array.astype("timedelta64[us]")
+    if np.issubdtype(array.dtype, np.timedelta64):
+        # Time differences, such as from a clock that starts at 0. NumPy treats
+        # them as numbers, but a float cast would drop their unit.
+        stamps = array.astype("timedelta64[us]")
+        if np.isnat(stamps).any():
+            raise ValueError("times must not be missing")
+        offsets = (stamps - stamps[0]).astype(np.int64) / 1e6
+        return stamps[0].astype(datetime.timedelta), offsets, True
     if np.issubdtype(array.dtype, np.datetime64) or array.dtype == object:
         zone = None
         if array.dtype == object:
             if not all(isinstance(time, datetime.datetime) for time in array):
-                raise ValueError("times must be datetimes or numbers")
+                raise ValueError("times must be datetimes, time differences or numbers")
             aware = [time.tzinfo is not None for time in array]
             if any(aware) and not all(aware):
                 raise ValueError("times must all have a time zone, or all have none")
@@ -469,13 +484,8 @@ def _seconds(times):
         if zone is not None:
             origin = _Zoned(origin.replace(tzinfo=datetime.UTC), zone)
         return origin, offsets, True
-    # NumPy treats timedelta64 as numeric, but a float cast drops its unit.
-    if np.issubdtype(array.dtype, np.timedelta64):
-        raise ValueError(
-            "times must be datetimes or numbers in seconds, not timedelta64"
-        )
     if not np.issubdtype(array.dtype, np.number):
-        raise ValueError("times must be datetimes or numbers")
+        raise ValueError("times must be datetimes, time differences or numbers")
     array = array.astype(np.float64)
     if not np.isfinite(array).all():
         raise ValueError("times must be finite")
