@@ -6,6 +6,7 @@ from scipy import signal
 
 from wfdb.io.annotation import Annotation
 from wfdb.processing._api_aliases import keyword_alias
+from wfdb.processing._signal_quality import _require_int
 
 
 def resample_ann(ann_sample, fs, fs_target, *, output_length=None):
@@ -320,12 +321,7 @@ def smooth(sig, window_size):
         within half a window of either end toward zero.
 
     """
-    if isinstance(window_size, bool) or not isinstance(
-        window_size, (int, np.integer)
-    ):
-        raise TypeError("window_size must be an integer")
-    if window_size < 1:
-        raise ValueError("window_size must be positive")
+    window_size = _require_int(window_size, "window_size", 1)
     box = np.ones(window_size) / window_size
     return signal.convolve(sig, box, mode="same", method="direct")
 
