@@ -1756,33 +1756,19 @@ def _blocks_to_samples(sig_data, n_samp, fmt):
 
     """
     if fmt == "212":
-        # Easier to process when dealing with whole blocks
-        if n_samp % 2:
-            n_samp += 1
-            added_samps = 1
-            sig_data = np.append(sig_data, np.zeros(1, dtype="uint8"))
-        else:
-            added_samps = 0
+        # The middle byte of each triplet holds the high four bits of two
+        # samples. An unpaired final sample uses only the lower nibble.
+        sig = np.empty(n_samp, dtype="int16")
+        high = sig_data[1::3]
+        sig[0::2] = high
+        np.right_shift(high[: n_samp // 2], 4, out=sig[1::2])
 
-        sig_data = sig_data.astype("int16")
-        sig = np.zeros(n_samp, dtype="int16")
-
-        # One sample pair is stored in one byte triplet.
-
-        # Even numbered samples
-        sig[0::2] = sig_data[0::3] + 256 * np.bitwise_and(sig_data[1::3], 0x0F)
-        # Odd numbered samples (len(sig) always > 1 due to processing of
-        # whole blocks)
-        sig[1::2] = sig_data[2::3] + 256 * np.bitwise_and(sig_data[1::3] >> 4, 0x0F)
-
-        # Remove trailing sample read within the byte block if
-        # originally odd sampled
-        if added_samps:
-            sig = sig[:-added_samps]
-
-        # Loaded values as un_signed. Convert to 2's complement form:
-        # values > 2^11-1 are negative.
-        sig[sig > 2047] -= 4096
+        # Move the sign bit to bit 15, then sign-extend the high nibble
+        # into place before filling in the low bytes.
+        sig <<= 12
+        sig >>= 4
+        sig[0::2] |= sig_data[0::3]
+        sig[1::2] |= sig_data[2::3]
 
     elif fmt == "310":
         sig_data = sig_data.astype("int16")
