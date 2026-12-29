@@ -313,6 +313,31 @@ def test_timedelta64_times_with_sequence():
     assert segment.start_time == datetime.timedelta(seconds=1)
 
 
+@pytest.mark.parametrize("kind", ["timedelta64", "datetime64"])
+def test_nanosecond_times_keep_their_precision(kind):
+    """Intervals shorter than a microsecond are not rounded away."""
+    times = np.array([0, 500, 1000, 2500], dtype=f"{kind}[ns]")
+    first, second = wfdb.split_segments(times, fs=2e6)
+    np.testing.assert_array_equal(first.frames, [0, 1, 2])
+    assert second.frame == 5
+
+
+def test_timedelta_start_times_with_the_writer(tmp_path):
+    """Start times of time differences place segments once added to a start."""
+    times = np.array([0, 10, 20, 50, 60], dtype="timedelta64[ms]")
+    segments = wfdb.split_segments(times, fs=100)
+    record_start = datetime.datetime(2020, 1, 1, 12)
+    with wfdb.SegmentedRecordWriter(tmp_path / "rec", fs=100, formats="16") as writer:
+        for segment in segments:
+            writer.add(
+                np.zeros((segment.n_frames, 1)),
+                start=record_start + segment.start_time,
+                channel_names=["II"],
+                units=["mV"],
+            )
+    assert wfdb.read_header(tmp_path / "rec").n_frames == 7
+
+
 def test_missing_timedelta64_time():
     times = np.array([0, "NaT", 8], dtype="timedelta64[ms]")
     with pytest.raises(ValueError, match="must not be missing"):

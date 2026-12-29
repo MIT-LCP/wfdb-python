@@ -32,8 +32,11 @@ class TimedSegment:
         ``frame / fs``, in the form of the input times. Because frames are
         counted from the intervals between samples, or from the sequence
         numbers, this can differ from the time given for the segment's first
-        sample, ``times[start]``. Passing it to
+        sample, ``times[start]``. For datetimes, passing it to
         :meth:`wfdb.SegmentedRecordWriter.add` puts the segment at ``frame``.
+        For time differences or numbers, add it to the start of the record,
+        as in ``record_start + segment.start_time`` or
+        ``record_start + datetime.timedelta(seconds=segment.start_time)``.
     n_frames : int
         Number of frames in the segment, including filled gaps.
     frames : ndarray
@@ -442,6 +445,22 @@ def _segment(
     )
 
 
+# Units of datetime64 and timedelta64 finer than a microsecond
+_FINE_UNITS = ("ns", "ps", "fs", "as")
+
+
+def _fine(array, kind):
+    """Return datetime64 or timedelta64 times in a unit of a microsecond or less.
+
+    Intervals are measured in the unit of the input, if it is finer, so that
+    nanosecond times keep their precision. Start times are given as datetime
+    objects, to the microsecond.
+    """
+    if array.dtype != object and np.datetime_data(array.dtype)[0] in _FINE_UNITS:
+        return array
+    return array.astype(f"{kind}[us]")
+
+
 def _seconds(times):
     """Return an origin, the times in seconds after it, and the form of times."""
     array = np.asarray(times)
@@ -454,11 +473,12 @@ def _seconds(times):
     if np.issubdtype(array.dtype, np.timedelta64):
         # Time differences, such as from a clock that starts at 0. NumPy treats
         # them as numbers, but a float cast would drop their unit.
-        stamps = array.astype("timedelta64[us]")
+        stamps = _fine(array, "timedelta64")
         if np.isnat(stamps).any():
             raise ValueError("times must not be missing")
-        offsets = (stamps - stamps[0]).astype(np.int64) / 1e6
-        return stamps[0].astype(datetime.timedelta), offsets, True
+        offsets = (stamps - stamps[0]) / np.timedelta64(1, "s")
+        origin = stamps[0].astype("timedelta64[us]").astype(datetime.timedelta)
+        return origin, offsets, True
     if np.issubdtype(array.dtype, np.datetime64) or array.dtype == object:
         zone = None
         if array.dtype == object:
@@ -476,11 +496,11 @@ def _seconds(times):
                         for time in array
                     ]
                 )
-        stamps = array.astype("datetime64[us]")
+        stamps = _fine(array, "datetime64")
         if np.isnat(stamps).any():
             raise ValueError("times must not be missing")
-        offsets = (stamps - stamps[0]).astype(np.int64) / 1e6
-        origin = stamps[0].astype(datetime.datetime)
+        offsets = (stamps - stamps[0]) / np.timedelta64(1, "s")
+        origin = stamps[0].astype("datetime64[us]").astype(datetime.datetime)
         if zone is not None:
             origin = _Zoned(origin.replace(tzinfo=datetime.UTC), zone)
         return origin, offsets, True
