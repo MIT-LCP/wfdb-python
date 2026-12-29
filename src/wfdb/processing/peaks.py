@@ -161,7 +161,7 @@ def find_local_peaks(sig, radius):
     return np.array(peak_inds)
 
 
-# The number of samples that find_local_peaks works on at a time
+# The number of samples that find_local_peaks and shift_peaks process at a time
 _PEAK_BLOCK_SIZE = 65536
 
 
@@ -324,37 +324,42 @@ def shift_peaks(sig, peak_inds, search_radius, peak_up):
             )
         peak_inds = peak_inds.astype(np.intp, copy=False)
 
-    sig_len = sig.shape[0]
-    n_peaks = len(peak_inds)
-    # The indices to shift each peak ind by
-    shift_inds = np.zeros(n_peaks, dtype="int")
+    radius = min(operator.index(search_radius), len(sig))
+    width = 2 * radius + 1
+    shifted = np.empty(len(peak_inds), dtype=np.intp)
+    extreme = np.nanargmax if peak_up else np.nanargmin
 
-    # Iterate through peaks
-    for i in range(n_peaks):
+    # Gather only the requested windows, in batches bounded by sample count.
+    # A sliding window view itself does not copy the signal.
+    if 0 < width <= min(len(sig), _PEAK_BLOCK_SIZE):
+        full = (peak_inds >= radius) & (peak_inds < len(sig) - radius)
+        windows = np.lib.stride_tricks.sliding_window_view(sig, width)
+        batch_size = _PEAK_BLOCK_SIZE // width
+        indices = np.flatnonzero(full)
+        for start in range(0, len(indices), batch_size):
+            rows = indices[start : start + batch_size]
+            left = peak_inds[rows] - radius
+            values = windows[left]
+            # Give all-NaN rows a single valid sample at the original peak
+            # so nanargmax and nanargmin leave those peaks in place.
+            missing = np.isnan(values).all(axis=1)
+            values[missing, radius] = 0
+            shifted[rows] = left + extreme(values, axis=1)
+        direct = np.flatnonzero(~full)
+    else:
+        direct = range(len(peak_inds))
+
+    # Clipped and very wide windows can be searched directly without a copy.
+    for i in direct:
         ind = peak_inds[i]
-        local_sig = sig[
-            max(0, ind - search_radius) : min(ind + search_radius + 1, sig_len)
-        ]
-
-        if local_sig.size and np.isnan(local_sig).all():
-            # There is no sample to shift to, so keep the peak where it is
-            shift_inds[i] = min(ind, search_radius)
-        elif peak_up:
-            shift_inds[i] = np.nanargmax(local_sig)
+        left = max(0, ind - radius)
+        local = sig[left : ind + radius + 1]
+        if local.size and np.isnan(local).all():
+            shifted[i] = ind
         else:
-            shift_inds[i] = np.nanargmin(local_sig)
+            shifted[i] = left + extreme(local)
 
-    # May have to adjust early values
-    for i in range(n_peaks):
-        ind = peak_inds[i]
-        if ind >= search_radius:
-            continue
-        # The window starts at 0 rather than ind - search_radius
-        shift_inds[i] += search_radius - ind
-
-    shifted_peak_inds = peak_inds + shift_inds - search_radius
-
-    return shifted_peak_inds
+    return shifted
 
 
 # Rules for correct_beats, as fractions of the local median RR interval
