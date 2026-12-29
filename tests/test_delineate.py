@@ -59,6 +59,7 @@ def test_fs_type_does_not_change_the_annotations(fs):
     ann = processing.delineate(ecg, fs, beats)
     assert np.array_equal(ann.sample, expected.sample)
     assert np.array_equal(ann.symbol, expected.symbol)
+    assert np.array_equal(ann.num, expected.num)
 
 
 @pytest.mark.parametrize("fs", [250, 360, 500])
