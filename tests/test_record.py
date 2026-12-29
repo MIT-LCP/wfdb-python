@@ -1937,6 +1937,23 @@ def _pack_reference(fmt, samples):
     return b"".join(v.to_bytes(size, "little", signed=True) for v in samples)
 
 
+@pytest.mark.parametrize("odd", [False, True])
+def test_decode_format_212(odd):
+    """Decode every signed 12-bit value in both positions of a sample pair."""
+    values = np.arange(-2048, 2048, dtype=np.int16)
+    samples = np.column_stack((values, values[::-1])).ravel()
+    if odd:
+        samples = samples[:-1]
+    packed = bytearray(_pack_reference("212", samples))
+    if odd:
+        # The unused high nibble must not affect the last sample.
+        packed[-1] |= 0xF0
+
+    data = np.frombuffer(bytes(packed), dtype=np.uint8)
+    decoded = wfdb.io._signal._blocks_to_samples(data, len(samples), "212")
+    np.testing.assert_array_equal(decoded, samples, strict=True)
+
+
 class TestWrDatFile:
     """Tests for the bytes written by wr_dat_file."""
 
