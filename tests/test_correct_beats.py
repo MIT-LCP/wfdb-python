@@ -27,6 +27,19 @@ def regular_beats(n=60):
     return np.arange(1, n + 1) * RR
 
 
+@pytest.mark.parametrize("half_width", [2, 4, 10, 60])
+def test_beat_amplitudes_across_batches(monkeypatch, half_width):
+    # Force small batches, including a final partial batch and wide windows.
+    monkeypatch.setattr(processing.peaks, "_PEAK_BLOCK_SIZE", 20)
+    signal = np.random.default_rng(2).normal(size=100)[::-1]
+    beats = np.array([0, 1, 8, 13, 21, 30, 45, 63, 87, 98, 99])
+    expected = [
+        np.ptp(signal[max(0, b - half_width) : b + half_width + 1]) for b in beats
+    ]
+    actual = processing.peaks._beat_amplitudes(signal, beats, half_width)
+    np.testing.assert_array_equal(actual, expected)
+
+
 def test_t_wave_detection_is_removed():
     beats = regular_beats()
     signal = make_ecg(beats)
