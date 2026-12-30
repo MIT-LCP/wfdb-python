@@ -8,10 +8,11 @@ from typing import Literal
 
 import numpy as np
 
-# Rounding slack, in frames, for half-frame boundaries. An interval of
-# exactly half a frame can land either side of 0.5 in floating point,
-# depending on the magnitude of the times: [2.001, 2.002] at 500 Hz is
-# 0.49999999999994493 frames, while [0.0, 0.001] is exactly 0.5.
+# Rounding slack, in frames, for half-frame boundaries of times in seconds. An
+# interval of exactly half a frame can land either side of 0.5 in floating
+# point, depending on the magnitude of the times: [2.001, 2.002] at 500 Hz is
+# 0.49999999999994493 frames, while [0.0, 0.001] is exactly 0.5. Frames from
+# sequence numbers are computed from integer ticks, so they need no slack.
 _SLACK = 1e-6
 
 
@@ -271,7 +272,7 @@ def split_segments(
     if sequence is None:
         if sequence_fs is not None:
             raise ValueError("sequence_fs is only used with sequence")
-        _check_increasing(np.diff(seconds) * fs, "times")
+        _check_increasing(np.diff(seconds) * fs, "times", _SLACK)
     else:
         all_frames = _sequence_frames(sequence, sequence_fs, fs, n_samples)
 
@@ -345,8 +346,11 @@ def split_segments(
     return segments
 
 
-def _check_increasing(intervals, name):
-    """Check intervals between samples, in frames, from times or sequence."""
+def _check_increasing(intervals, name, slack=0.0):
+    """Check intervals between samples, in frames, from times or sequence.
+
+    ``slack`` is how far, in frames, an interval can be below half a frame.
+    """
     backwards = np.flatnonzero(intervals <= 0)
     if backwards.size:
         index = int(backwards[0]) + 1
@@ -354,7 +358,7 @@ def _check_increasing(intervals, name):
             f"The {name} must be increasing, but sample {index} is not after "
             f"sample {index - 1}"
         )
-    close = np.flatnonzero(intervals < 0.5 - _SLACK)
+    close = np.flatnonzero(intervals < 0.5 - slack)
     if close.size:
         index = int(close[0]) + 1
         raise ValueError(
@@ -410,7 +414,7 @@ def _sequence_frames(sequence, sequence_fs, fs, n_samples):
     # Multiply before dividing. Rounding the rate ratio first can move an
     # exact half-frame just below the boundary or accumulate drift over time.
     _check_increasing(np.diff(ticks) * fs / sequence_fs, "sequence numbers")
-    frames = np.floor(ticks * fs / sequence_fs + 0.5 + _SLACK).astype(np.int64)
+    frames = np.floor(ticks * fs / sequence_fs + 0.5).astype(np.int64)
     same = np.flatnonzero(np.diff(frames) < 1)
     if same.size:
         index = int(same[0]) + 1

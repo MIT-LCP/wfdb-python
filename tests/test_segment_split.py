@@ -121,6 +121,18 @@ def test_jitter():
     np.testing.assert_array_equal(segment.frames, np.arange(1000))
 
 
+def test_sequence_half_frame_boundaries_are_exact():
+    """Sequence numbers are exact, so one tick short of half a frame is too close."""
+    with pytest.raises(ValueError, match="less than half a frame apart"):
+        wfdb.split_segments(
+            np.zeros(2), fs=1000, sequence=[0, 499_999], sequence_fs=10**9
+        )
+    _, second = wfdb.split_segments(
+        np.zeros(3), fs=1000, sequence=[0, 1_000_000, 3_499_999], sequence_fs=10**9
+    )
+    assert second.gap_frames == 1
+
+
 def test_half_frame_boundaries():
     """Half-frame intervals behave the same at any magnitude of times."""
     # In floating point, [2.001, 2.002] at 500 Hz is 0.49999999999994493
