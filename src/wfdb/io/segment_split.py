@@ -166,12 +166,13 @@ def split_segments(
         times are given in the time zone of the first.
     fs : int or float
         Frame rate of the record, in frames per second.
-    max_gap : datetime.timedelta or float, optional
+    max_gap : datetime.timedelta, numpy.timedelta64 or float, optional
         Longest gap to fill with missing samples. A longer gap starts a new
         segment. By default, every gap starts a new segment.
-    max_duration : datetime.timedelta or float, optional
+    max_duration : datetime.timedelta, numpy.timedelta64 or float, optional
         Longest duration of a segment. A segment that would be longer is
-        split into segments of at most this duration.
+        split into segments of at most this duration. For both limits, numbers
+        are seconds and NumPy time differences must have a fixed-length unit.
     channels_present : ndarray of bool, optional
         Which channels have a value for each sample, with one row per sample
         and one column per channel. A new segment starts wherever the set of
@@ -302,9 +303,8 @@ def split_segments(
         while first < frames.size:
             last = frames.size
             if max_frames is not None:
-                last = int(
-                    np.searchsorted(frames, frames[first] + max_frames, side="left")
-                )
+                stop_frame = int(frames[first]) + max_frames
+                last = int(np.searchsorted(frames, stop_frame, side="left"))
             sample_idx = run_start + first
             if first > 0:
                 reason = "max_duration"
@@ -529,6 +529,21 @@ def _duration(value, name):
         return None
     if isinstance(value, datetime.timedelta):
         value = value.total_seconds()
+    elif isinstance(value, np.timedelta64):
+        unit, step = np.datetime_data(value.dtype)
+        if unit in ("Y", "M", "generic"):
+            raise ValueError(f"{name} must be a duration with a fixed-length unit")
+        if np.isnat(value):
+            raise ValueError(f"{name} must not be missing")
+        # Convert one tick, then scale with Python integers to avoid overflow.
+        # Use milliseconds because NumPy's seconds-to-attoseconds ratio can overflow.
+        count = int(value.view(np.int64)) * step
+        tick = np.timedelta64(1, unit)
+        ms = np.timedelta64(1, "ms")
+        if tick >= ms:
+            value = count * int(tick // ms) / 1000
+        else:
+            value = count / (1000 * int(ms // tick))
     if isinstance(value, bool) or not np.isfinite(value) or value < 0:
         raise ValueError(f"{name} must be a non-negative duration")
     return float(value)
