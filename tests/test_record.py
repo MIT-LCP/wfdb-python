@@ -1957,6 +1957,27 @@ def test_decode_format_212(odd):
 class TestWrDatFile:
     """Tests for the bytes written by wr_dat_file."""
 
+    @pytest.mark.parametrize("odd", [False, True])
+    def test_format_212_read_only(self, odd, tmp_path):
+        """Pack every signed 12-bit value from a read-only little-endian array."""
+        values = np.arange(-2048, 2048, dtype="<i2")
+        samples = np.empty(2 * len(values), dtype="<i2")
+        samples[0::2] = values[::-1]
+        samples[1::2] = values
+        if odd:
+            samples = samples[:-1]
+        samples.flags.writeable = False
+
+        wfdb.io._signal.wr_dat_file(
+            "x.dat",
+            "212",
+            samples.reshape(-1, 1),
+            byte_offset=0,
+            write_dir=str(tmp_path),
+        )
+
+        assert (tmp_path / "x.dat").read_bytes() == _pack_reference("212", samples)
+
     @pytest.mark.parametrize("fmt", ["80", "212", "16", "24", "32"])
     @pytest.mark.parametrize("sig_len", [1, 2, 7])
     def test_bytes(self, fmt, sig_len, tmp_path):
