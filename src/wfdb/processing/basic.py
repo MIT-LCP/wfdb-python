@@ -81,7 +81,7 @@ def resample_sig(x, fs, fs_target):
         If the target frequency would yield fewer than one sample.
 
     """
-    t = np.arange(x.shape[0]).astype("float64")
+    input_length = x.shape[0]
 
     # Use Python scalars so the length calculation cannot overflow a narrow
     # NumPy rate or round the sample count to single precision.
@@ -91,9 +91,9 @@ def resample_sig(x, fs, fs_target):
         fs_target = fs_target.item()
 
     if fs == fs_target:
-        return x, t
+        return x, np.arange(input_length, dtype=np.float64)
 
-    new_length = int(x.shape[0] * fs_target / fs)
+    new_length = int(input_length * fs_target / fs)
     if new_length == 0:
         raise ValueError("The resampled signal would contain no samples")
 
@@ -102,25 +102,30 @@ def resample_sig(x, fs, fs_target):
     nan_mask = np.isnan(x).ravel()
     if nan_mask.any():
         x = pd.Series(x.reshape((-1,))).interpolate(limit_direction="both").values
-    resampled_x, resampled_t = signal.resample(x, num=new_length, t=t)
+    # SciPy uses only the origin and spacing. Supply both even for a single
+    # input sample, without allocating a timestamp for every input sample.
+    resampled_x, resampled_t = signal.resample(x, num=new_length, t=(0.0, 1.0))
     assert resampled_x.shape == resampled_t.shape and resampled_x.shape[0] == new_length
     assert np.all(np.diff(resampled_t) > 0)
 
     # Use the actual grid, since new_length can be rounded down.
     if nan_mask.any():
-        if len(t) >= 2 * new_length:
+        if input_length >= 2 * new_length:
             # Map gaps like annotations so a midpoint cannot fall between
             # two open intervals and a trailing gap stays on the last sample.
             missing = resample_ann(
-                np.flatnonzero(nan_mask), len(t), new_length, output_length=new_length
+                np.flatnonzero(nan_mask),
+                input_length,
+                new_length,
+                output_length=new_length,
             )
         else:
             # Check the input samples bracketing each output position. At an
             # exact input position, consult only that sample, even if the
             # floating-point timestamp is slightly to one side of it.
-            positions = np.arange(new_length, dtype=np.int64) * len(t)
+            positions = np.arange(new_length, dtype=np.int64) * input_length
             left, remainder = np.divmod(positions, new_length)
-            right = np.minimum(left + (remainder != 0), len(t) - 1)
+            right = np.minimum(left + (remainder != 0), input_length - 1)
             missing = nan_mask[left] | nan_mask[right]
         resampled_x[missing] = np.nan
 
