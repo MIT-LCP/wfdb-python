@@ -33,13 +33,16 @@ class TimedSegment:
         because no channel is present are not included.
     frame : int
         The segment's first frame, counted from the first sample.
-    start_time : datetime.datetime or float
+    start_time : datetime.datetime, datetime.timedelta or float
         Time of the segment's first frame: the time of the first sample plus
         ``frame / fs``, in the form of the input times. Because frames are
         counted from the intervals between samples, or from the sequence
         numbers, this can differ from the time given for the segment's first
-        sample, ``times[start]``. Passing it to
+        sample, ``times[start]``. For datetimes, passing it to
         :meth:`wfdb.SegmentedRecordWriter.add` puts the segment at ``frame``.
+        For time differences or numbers, add it to the start of the record,
+        as in ``record_start + segment.start_time`` or
+        ``record_start + datetime.timedelta(seconds=segment.start_time)``.
     n_frames : int
         Number of frames in the segment, including filled gaps.
     frames : ndarray
@@ -69,7 +72,7 @@ class TimedSegment:
     stop: int
     samples: np.ndarray
     frame: int
-    start_time: datetime.datetime | float
+    start_time: datetime.datetime | datetime.timedelta | float
     n_frames: int
     frames: np.ndarray
     reason: Literal["start", "gap", "break", "channels", "max_duration"] = "start"
@@ -158,20 +161,24 @@ def split_segments(
 
     Parameters
     ----------
-    times : sequence of datetime.datetime, ndarray of datetime64, or ndarray
+    times : sequence or ndarray of datetimes, time differences or numbers
         Time of each sample, in increasing order unless ``sequence`` is
-        given. Numbers are in seconds.
+        given. Datetimes can be ``datetime.datetime`` or ``datetime64``, and
+        time differences, such as from a clock that starts at 0,
+        ``datetime.timedelta`` or ``timedelta64`` of any unit. Numbers are in
+        seconds.
         Datetimes can have a time zone, but must all have one or all have
         none. Times with a time zone are compared in UTC, and segment start
         times are given in the time zone of the first.
     fs : int or float
         Frame rate of the record, in frames per second.
-    max_gap : datetime.timedelta or float, optional
+    max_gap : datetime.timedelta, numpy.timedelta64 or float, optional
         Longest gap to fill with missing samples. A longer gap starts a new
         segment. By default, every gap starts a new segment.
-    max_duration : datetime.timedelta or float, optional
+    max_duration : datetime.timedelta, numpy.timedelta64 or float, optional
         Longest duration of a segment. A segment that would be longer is
-        split into segments of at most this duration.
+        split into segments of at most this duration. For both limits, numbers
+        are seconds and NumPy time differences must have a fixed-length unit.
     channels_present : ndarray of bool, optional
         Which channels have a value for each sample, with one row per sample
         and one column per channel. A new segment starts wherever the set of
@@ -302,9 +309,8 @@ def split_segments(
         while first < frames.size:
             last = frames.size
             if max_frames is not None:
-                last = int(
-                    np.searchsorted(frames, frames[first] + max_frames, side="left")
-                )
+                stop_frame = int(frames[first]) + max_frames
+                last = int(np.searchsorted(frames, stop_frame, side="left"))
             sample_idx = run_start + first
             if first > 0:
                 reason = "max_duration"
@@ -451,16 +457,45 @@ def _segment(
     )
 
 
+# Units of datetime64 and timedelta64 finer than a microsecond
+_FINE_UNITS = ("ns", "ps", "fs", "as")
+
+
+def _fine(array, kind):
+    """Return datetime64 or timedelta64 times in a unit of a microsecond or less.
+
+    Intervals are measured in the unit of the input, if it is finer, so that
+    nanosecond times keep their precision. Start times are given as datetime
+    objects, to the microsecond.
+    """
+    if array.dtype != object and np.datetime_data(array.dtype)[0] in _FINE_UNITS:
+        return array
+    return array.astype(f"{kind}[us]")
+
+
 def _seconds(times):
     """Return an origin, the times in seconds after it, and the form of times."""
     array = np.asarray(times)
     if array.ndim != 1 or array.size == 0:
         raise ValueError("times must be a nonempty sequence")
+    if array.dtype == object and all(
+        isinstance(time, datetime.timedelta) for time in array
+    ):
+        array = array.astype("timedelta64[us]")
+    if np.issubdtype(array.dtype, np.timedelta64):
+        # Time differences, such as from a clock that starts at 0. NumPy treats
+        # them as numbers, but a float cast would drop their unit.
+        stamps = _fine(array, "timedelta64")
+        if np.isnat(stamps).any():
+            raise ValueError("times must not be missing")
+        offsets = (stamps - stamps[0]) / np.timedelta64(1, "s")
+        origin = stamps[0].astype("timedelta64[us]").astype(datetime.timedelta)
+        return origin, offsets, True
     if np.issubdtype(array.dtype, np.datetime64) or array.dtype == object:
         zone = None
         if array.dtype == object:
             if not all(isinstance(time, datetime.datetime) for time in array):
-                raise ValueError("times must be datetimes or numbers")
+                raise ValueError("times must be datetimes, time differences or numbers")
             aware = [time.tzinfo is not None for time in array]
             if any(aware) and not all(aware):
                 raise ValueError("times must all have a time zone, or all have none")
@@ -473,16 +508,16 @@ def _seconds(times):
                         for time in array
                     ]
                 )
-        stamps = array.astype("datetime64[us]")
+        stamps = _fine(array, "datetime64")
         if np.isnat(stamps).any():
             raise ValueError("times must not be missing")
-        offsets = (stamps - stamps[0]).astype(np.int64) / 1e6
-        origin = stamps[0].astype(datetime.datetime)
+        offsets = (stamps - stamps[0]) / np.timedelta64(1, "s")
+        origin = stamps[0].astype("datetime64[us]").astype(datetime.datetime)
         if zone is not None:
             origin = _Zoned(origin.replace(tzinfo=datetime.UTC), zone)
         return origin, offsets, True
     if not np.issubdtype(array.dtype, np.number):
-        raise ValueError("times must be datetimes or numbers")
+        raise ValueError("times must be datetimes, time differences or numbers")
     array = array.astype(np.float64)
     if not np.isfinite(array).all():
         raise ValueError("times must be finite")
@@ -502,6 +537,21 @@ def _duration(value, name):
         return None
     if isinstance(value, datetime.timedelta):
         value = value.total_seconds()
+    elif isinstance(value, np.timedelta64):
+        unit, step = np.datetime_data(value.dtype)
+        if unit in ("Y", "M", "generic"):
+            raise ValueError(f"{name} must be a duration with a fixed-length unit")
+        if np.isnat(value):
+            raise ValueError(f"{name} must not be missing")
+        # Convert one tick, then scale with Python integers to avoid overflow.
+        # Use milliseconds because NumPy's seconds-to-attoseconds ratio can overflow.
+        count = int(value.view(np.int64)) * step
+        tick = np.timedelta64(1, unit)
+        ms = np.timedelta64(1, "ms")
+        if tick >= ms:
+            value = count * int(tick // ms) / 1000
+        else:
+            value = count / (1000 * int(ms // tick))
     if isinstance(value, bool) or not np.isfinite(value) or value < 0:
         raise ValueError(f"{name} must be a non-negative duration")
     return float(value)

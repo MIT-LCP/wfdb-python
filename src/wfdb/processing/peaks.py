@@ -232,8 +232,10 @@ def correct_peaks(
     if np.isnan(sig).any():
         filled = pd.Series(sig).interpolate(limit_direction="both").values
 
-    # Subtract the smoothed signal from the original
-    sig = sig - smooth(sig=filled, window_size=smooth_window_size)
+    # Subtract the smoothed signal from the original. Near the ends, average only
+    # the samples inside the signal, so that an offset does not look like a peak.
+    inside = smooth(sig=np.ones(sig_len), window_size=smooth_window_size)
+    sig = sig - smooth(sig=filled, window_size=smooth_window_size) / inside
 
     # Shift peaks to local maxima
     if peak_dir == "up":
@@ -387,7 +389,8 @@ def correct_beats(signal, beat_indices, fs, fill_missed=False):
     Parameters
     ----------
     signal : ndarray
-        The 1d ECG signal that the beats were detected in.
+        The 1d ECG signal that the beats were detected in. Missing samples
+        (NaN) are interpolated.
     beat_indices : array_like
         The sample indices of the detected beats.
     fs : int, float
@@ -456,6 +459,16 @@ def correct_beats(signal, beat_indices, fs, fill_missed=False):
     beats = np.unique(beats.astype(np.intp))
 
     signal = signal.astype(np.float64, copy=False)
+    missing = ~np.isfinite(signal)
+    if missing.all():
+        # There are no amplitudes to compare
+        return beats
+    if missing.any():
+        # Draw a line across each gap, so that it does not hide the signal around it
+        signal = signal.copy()
+        signal[missing] = np.interp(
+            np.flatnonzero(missing), np.flatnonzero(~missing), signal[~missing]
+        )
     half_width = max(1, int(round(_AMPLITUDE_HALF_WIDTH * fs)))
     amplitudes = _beat_amplitudes(signal, beats, half_width)
     beats, amplitudes = _remove_extra_beats(beats, amplitudes)

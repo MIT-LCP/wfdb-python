@@ -4,6 +4,7 @@ import threading
 import time
 from pathlib import Path
 
+import fsspec
 import numpy as np
 import pytest
 import requests
@@ -512,6 +513,192 @@ def test_explicit_http_record_path_names_a_file_that_is_not_flac():
         pytest.raises(ValueError, match=r"http://.*flacformats\.d\d is not a FLAC"),
     ):
         wfdb.read_record(server.url("db/flacformats"), layout="uniform")
+
+
+@pytest.fixture(scope="module")
+def flac_record(tmp_path_factory):
+    """Return the samples of a FLAC record of 5.8 MB, and its files on a server."""
+    pytest.importorskip("aiohttp")
+    pytest.importorskip("soundfile")
+    folder = tmp_path_factory.mktemp("flac")
+    samples = np.random.default_rng(0).integers(-3000, 3000, (1_800_000, 2))
+    wfdb.write_signals(
+        folder / "noise",
+        samples,
+        fs=250,
+        kind="digital",
+        formats="516",
+        channel_names=["a", "b"],
+        units=["mV", "mV"],
+        adc_gain=[200, 200],
+        baseline=[0, 0],
+        missing="none",
+    )
+    files = {f"/db/{path.name}": path.read_bytes() for path in folder.iterdir()}
+    return samples, files
+
+
+@pytest.mark.parametrize("start", [0, 900_000, 1_797_500])
+def test_flac_window_from_http_downloads_little_more_than_it_needs(flac_record, start):
+    samples, files = flac_record
+    with DummyHTTPServer(files, allow_gzip=False) as server:
+        record = wfdb.read_record(
+            server.url("db/noise"),
+            layout="uniform",
+            kind="digital",
+            start=start,
+            stop=start + 2500,
+        )
+    np.testing.assert_array_equal(record.signals.values, samples[start : start + 2500])
+    assert server.bytes_served < 600_000
+
+
+def test_flac_record_from_http_is_downloaded_once(flac_record):
+    """The decoder's seeks backward do not download parts again."""
+    samples, files = flac_record
+    with DummyHTTPServer(files, allow_gzip=False) as server:
+        record = wfdb.read_record(
+            server.url("db/noise"), layout="uniform", kind="digital"
+        )
+    np.testing.assert_array_equal(record.signals.values, samples)
+    assert server.bytes_served <= sum(map(len, files.values())) + 1000
+
+
+@pytest.mark.parametrize("window", [{}, {"start": 900_000, "stop": 902_500}])
+def test_flac_record_from_http_server_without_ranges(flac_record, window):
+    """A server that only sends whole files sends the FLAC file once."""
+    samples, files = flac_record
+    with DummyHTTPServer(files, allow_gzip=False, allow_range=False) as server:
+        record = wfdb.read_record(
+            server.url("db/noise"), layout="uniform", kind="digital", **window
+        )
+    expected = samples[window.get("start") : window.get("stop")]
+    np.testing.assert_array_equal(record.signals.values, expected)
+    assert server.bytes_served <= sum(map(len, files.values())) + 1000
+
+
+@pytest.mark.parametrize("window", [{}, {"start": 900_000, "stop": 902_500}])
+def test_flac_record_from_http_server_that_sends_short_ranges(
+    flac_record, window, monkeypatch
+):
+    """A server may send less than the range requested."""
+    samples, files = flac_record
+    send_head = DummyHTTPRequestHandler.send_head
+
+    def limit_range(self):
+        requested = self.headers.get("Range")
+        if requested is not None:
+            start, end = map(int, requested.removeprefix("bytes=").split("-"))
+            end = min(end, start + 49_999)
+            self.headers.replace_header("Range", f"bytes={start}-{end}")
+        return send_head(self)
+
+    monkeypatch.setattr(DummyHTTPRequestHandler, "send_head", limit_range)
+    with DummyHTTPServer(files, allow_gzip=False) as server:
+        record = wfdb.read_record(
+            server.url("db/noise"), layout="uniform", kind="digital", **window
+        )
+    expected = samples[window.get("start") : window.get("stop")]
+    np.testing.assert_array_equal(record.signals.values, expected)
+
+
+@pytest.mark.parametrize("window", [{}, {"start": 900_000, "stop": 902_500}])
+def test_flac_record_from_http_reports_a_failed_download(
+    flac_record, window, monkeypatch
+):
+    """An error while the decoder reads is raised, not replaced or ignored."""
+    aiohttp = pytest.importorskip("aiohttp")
+    _, files = flac_record
+    send_head = DummyHTTPRequestHandler.send_head
+
+    def fail_after_first_part(self):
+        requested = self.headers.get("Range")
+        if requested is not None and not requested.startswith("bytes=0-"):
+            self.send_error(503)
+            return b""
+        return send_head(self)
+
+    monkeypatch.setattr(DummyHTTPRequestHandler, "send_head", fail_after_first_part)
+    with (
+        DummyHTTPServer(files, allow_gzip=False) as server,
+        pytest.raises(aiohttp.ClientResponseError, match="503"),
+    ):
+        wfdb.read_record(
+            server.url("db/noise"), layout="uniform", kind="digital", **window
+        )
+
+
+@pytest.mark.parametrize("error", [-100_000, 1000])
+def test_flac_record_from_http_server_with_wrong_size_and_no_ranges(
+    flac_record, error, monkeypatch
+):
+    """The whole file is used even if HEAD gives another size."""
+    samples, files = flac_record
+    send_header = DummyHTTPRequestHandler.send_header
+
+    def send_wrong_size(self, name, value):
+        if self.command == "HEAD" and name == "Content-Length":
+            value = str(int(value) + error) if int(value) > 1_000_000 else value
+        send_header(self, name, value)
+
+    monkeypatch.setattr(DummyHTTPRequestHandler, "send_header", send_wrong_size)
+    with DummyHTTPServer(files, allow_gzip=False, allow_range=False) as server:
+        record = wfdb.read_record(
+            server.url("db/noise"), layout="uniform", kind="digital"
+        )
+    np.testing.assert_array_equal(record.signals.values, samples)
+
+
+def test_flac_window_from_cloud_storage_is_read_in_blocks(flac_record, monkeypatch):
+    """Cloud files are read through the open file of their filesystem."""
+    samples, files = flac_record
+    filesystem = fsspec.filesystem("memory")
+    for path, content in files.items():
+        filesystem.pipe(path, content)
+    monkeypatch.setattr(wfdb.io._signal, "FLAC_BLOCK_PROTOCOLS", ("memory://",))
+    try:
+        record = wfdb.read_record(
+            "memory://db/noise",
+            layout="uniform",
+            kind="digital",
+            start=900_000,
+            stop=902_500,
+        )
+    finally:
+        filesystem.rm("/db", recursive=True)
+    np.testing.assert_array_equal(record.signals.values, samples[900_000:902_500])
+
+
+def test_flac_record_from_http_rejects_a_page_sent_instead_of_a_part(
+    flac_record, monkeypatch
+):
+    """A sign-in page is not taken for part of the file, nor requested again."""
+    _, files = flac_record
+    send_head = DummyHTTPRequestHandler.send_head
+
+    def send_page_after_first_part(self):
+        requested = self.headers.get("Range")
+        if requested is not None and not requested.startswith("bytes=0-"):
+            self.send_response(200)
+            self.send_header("Content-Length", "7")
+            self.end_headers()
+            return b"sign in"
+        return send_head(self)
+
+    monkeypatch.setattr(
+        DummyHTTPRequestHandler, "send_head", send_page_after_first_part
+    )
+    with (
+        DummyHTTPServer(files, allow_gzip=False) as server,
+        pytest.raises(OSError, match="noise.dat and received 7"),
+    ):
+        wfdb.read_record(
+            server.url("db/noise"),
+            layout="uniform",
+            kind="digital",
+            start=900_000,
+            stop=902_500,
+        )
 
 
 def test_pn_dir_on_another_server_names_a_file_that_is_not_flac():

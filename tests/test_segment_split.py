@@ -29,6 +29,9 @@ def test_contiguous_samples():
         (0.2, [(0, 10, 10), (10, 20, 10)]),
         (0.3, [(0, 20, 23)]),
         (datetime.timedelta(seconds=1), [(0, 20, 23)]),
+        (np.timedelta64(200_000_000, "ns"), [(0, 10, 10), (10, 20, 10)]),
+        (np.timedelta64(300, "ms"), [(0, 20, 23)]),
+        (np.timedelta64(2 * 10**17, "as"), [(0, 10, 10), (10, 20, 10)]),
     ],
 )
 def test_gaps(max_gap, expected):
@@ -152,13 +155,22 @@ def test_bad_times(times, message):
         wfdb.split_segments(times, fs=10)
 
 
-def test_max_duration():
+@pytest.mark.parametrize(
+    "duration",
+    [datetime.timedelta(seconds=1), np.timedelta64(1_000_000_000, "ns")],
+)
+def test_max_duration(duration):
     """A segment longer than max_duration is split."""
-    segments = wfdb.split_segments(
-        np.arange(25) / 10, fs=10, max_duration=datetime.timedelta(seconds=1)
-    )
+    segments = wfdb.split_segments(np.arange(25) / 10, fs=10, max_duration=duration)
     assert _summary(segments) == [(0, 10, 10), (10, 20, 10), (20, 25, 5)]
     assert [segment.start_time for segment in segments] == [0.0, 1.0, 2.0]
+
+
+def test_large_max_duration():
+    """A duration longer than the record need not fit in an int64 frame count."""
+    duration = np.timedelta64(2**63 - 1, "s")
+    segments = wfdb.split_segments([0, 0.1], fs=10, max_duration=duration)
+    assert _summary(segments) == [(0, 2, 2)]
 
 
 def test_max_duration_includes_filled_gaps():
@@ -265,6 +277,9 @@ def test_samples_without_channels_are_gaps(max_gap, expected):
         ({"fs": 0}, "fs must be"),
         ({"fs": 10, "max_duration": 0.05}, "at least one frame"),
         ({"fs": 10, "max_gap": -1}, "max_gap must be"),
+        ({"fs": 10, "max_gap": np.timedelta64("NaT", "ns")}, "max_gap"),
+        ({"fs": 10, "max_gap": np.timedelta64(1 - 2**63, "s")}, "max_gap must be"),
+        ({"fs": 10, "max_duration": np.timedelta64(1, "M")}, "max_duration must be"),
         ({"fs": 10, "channels_present": np.ones((2, 1))}, "one row per sample"),
     ],
 )
@@ -279,6 +294,89 @@ def test_invalid_times(times):
     """Times must be nonempty datetimes or numbers."""
     with pytest.raises(ValueError, match="times must"):
         wfdb.split_segments(times, fs=10)
+
+
+@pytest.mark.parametrize(("unit", "scale"), [("ns", 10**6), ("us", 10**3), ("ms", 1)])
+def test_timedelta64_times(unit, scale):
+    """Time differences of any unit are converted to seconds."""
+    times = np.array([0, 4, 8]) * scale
+    (segment,) = wfdb.split_segments(times.astype(f"timedelta64[{unit}]"), fs=250)
+    np.testing.assert_array_equal(segment.frames, [0, 1, 2])
+    assert segment.start_time == datetime.timedelta(0)
+
+
+def test_timedelta64_times_in_seconds():
+    """Whole seconds work as well, as they did before."""
+    times = np.array([10, 14, 18], dtype="timedelta64[s]")
+    (segment,) = wfdb.split_segments(times, fs=0.25)
+    np.testing.assert_array_equal(segment.frames, [0, 1, 2])
+    assert segment.start_time == datetime.timedelta(seconds=10)
+
+
+def test_timedelta64_times_in_milliseconds():
+    """Four milliseconds at 250 Hz is one frame, not a thousand."""
+    times = np.array([0, 4, 8, 20], dtype="timedelta64[ms]")
+    first, second = wfdb.split_segments(times, fs=250)
+    np.testing.assert_array_equal(first.frames, [0, 1, 2])
+    assert second.frame == 5
+    assert second.gap_frames == 2
+    assert second.start_time == datetime.timedelta(milliseconds=20)
+
+
+def test_timedelta_objects_match_timedelta64():
+    """A list of datetime.timedelta gives the same segments as timedelta64."""
+    milliseconds = [1000, 1004, 1008, 1020]
+    from_objects = wfdb.split_segments(
+        [datetime.timedelta(milliseconds=ms) for ms in milliseconds], fs=250
+    )
+    from_array = wfdb.split_segments(
+        np.array(milliseconds, dtype="timedelta64[ms]"), fs=250
+    )
+    assert [s.frame for s in from_objects] == [s.frame for s in from_array]
+    assert [s.start_time for s in from_objects] == [
+        datetime.timedelta(seconds=1),
+        datetime.timedelta(seconds=1.02),
+    ]
+    assert [s.start_time for s in from_array] == [s.start_time for s in from_objects]
+
+
+def test_timedelta64_times_with_sequence():
+    """Sequence numbers set the frames, and the first time sets the origin."""
+    times = np.array([1000, 1004, 1008], dtype="timedelta64[ms]")
+    (segment,) = wfdb.split_segments(times, fs=250, sequence=[0, 1, 2], sequence_fs=250)
+    np.testing.assert_array_equal(segment.frames, [0, 1, 2])
+    assert segment.start_time == datetime.timedelta(seconds=1)
+
+
+@pytest.mark.parametrize("kind", ["timedelta64", "datetime64"])
+def test_nanosecond_times_keep_their_precision(kind):
+    """Intervals shorter than a microsecond are not rounded away."""
+    times = np.array([0, 500, 1000, 2500], dtype=f"{kind}[ns]")
+    first, second = wfdb.split_segments(times, fs=2e6)
+    np.testing.assert_array_equal(first.frames, [0, 1, 2])
+    assert second.frame == 5
+
+
+def test_timedelta_start_times_with_the_writer(tmp_path):
+    """Start times of time differences place segments once added to a start."""
+    times = np.array([0, 10, 20, 50, 60], dtype="timedelta64[ms]")
+    segments = wfdb.split_segments(times, fs=100)
+    record_start = datetime.datetime(2020, 1, 1, 12)
+    with wfdb.SegmentedRecordWriter(tmp_path / "rec", fs=100, formats="16") as writer:
+        for segment in segments:
+            writer.add(
+                np.zeros((segment.n_frames, 1)),
+                start=record_start + segment.start_time,
+                channel_names=["II"],
+                units=["mV"],
+            )
+    assert wfdb.read_header(tmp_path / "rec").n_frames == 7
+
+
+def test_missing_timedelta64_time():
+    times = np.array([0, "NaT", 8], dtype="timedelta64[ms]")
+    with pytest.raises(ValueError, match="must not be missing"):
+        wfdb.split_segments(times, fs=250)
 
 
 # --- Sequence numbers ---------------------------------------------------

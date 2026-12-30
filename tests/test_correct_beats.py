@@ -85,6 +85,32 @@ def test_pause_without_a_beat_is_not_filled():
     )
 
 
+@pytest.mark.parametrize("length", [1, 10])
+def test_missing_samples_do_not_hide_beats(length):
+    """Gaps near a missed or extra beat do not stop it from being corrected."""
+    beats = regular_beats()
+    signal = make_ecg(beats)
+    # In the QRS window of the beat before, and between the beats
+    for gap in (beats[39] + 8, beats[40] - 30, beats[20] + 8):
+        signal[gap : gap + length] = np.nan
+    original = signal.copy()
+    detected = np.sort(np.append(np.delete(beats, 40), beats[20] + int(0.3 * FS)))
+
+    filled = processing.correct_beats(signal, detected, FS, fill_missed=True)
+
+    assert len(filled) == len(beats)
+    assert np.max(np.abs(filled - beats)) <= 2
+    np.testing.assert_array_equal(signal, original)
+
+
+def test_signal_without_valid_samples():
+    beats = np.delete(regular_beats(), 40)
+    signal = np.full(beats[-1] + RR, np.nan)
+    np.testing.assert_array_equal(
+        processing.correct_beats(signal, beats, FS, fill_missed=True), beats
+    )
+
+
 def test_flat_signal_does_not_remove_beats():
     """Zero amplitude is not evidence that a beat is extra."""
     beats = [100, 200, 300, 340, 400, 500, 600, 700, 800]
