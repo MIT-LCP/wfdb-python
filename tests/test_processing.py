@@ -169,6 +169,25 @@ class TestProcessing:
         assert np.argmax(y) == 125
         np.testing.assert_array_equal(result.sample, [125])
 
+    @pytest.mark.parametrize("value", [2.5, np.nan])
+    def test_resample_one_sample(self, value):
+        """One input sample defines a constant signal on the output grid."""
+        y, t = processing.resample_sig(np.array([value]), fs=100, fs_target=400)
+
+        np.testing.assert_allclose(y, [value] * 4)
+        np.testing.assert_array_equal(t, [0.0, 0.25, 0.5, 0.75])
+
+    def test_resample_one_frame_with_annotations(self):
+        """An annotation on the only frame stays at the start of both channels."""
+        x = np.array([[1.0, -2.0]])
+        ann = wfdb.Annotation("test", "atr", sample_indices=np.array([0]))
+
+        y, result = processing.resample_multichan(x, ann, fs=100, fs_target=250)
+
+        np.testing.assert_allclose(y, [[1.0, -2.0], [1.0, -2.0]])
+        np.testing.assert_array_equal(result.sample_indices, [0])
+        assert result.fs == 250
+
     def test_resample_no_output_samples(self):
         ann = wfdb.Annotation("test", "atr", sample=np.array([0]))
         with pytest.raises(ValueError, match="no samples"):
