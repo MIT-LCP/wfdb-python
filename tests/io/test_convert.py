@@ -1508,6 +1508,76 @@ class TestWfdbToWav:
         np.testing.assert_array_equal(self.read_wav("100.wav", 2), expected)
         assert rdheader("100").init_value == expected[0].tolist()
 
+    @pytest.mark.parametrize("location", ["relative", "subdirectory", "absolute"])
+    def test_write_header_custom_output(self, tmp_path, monkeypatch, location):
+        """With a custom output name, the header accompanies that .wav file."""
+        record_path = os.path.abspath("sample-data/100")
+        work = tmp_path / "work"
+        work.mkdir()
+        monkeypatch.chdir(work)
+        # Existing files named after the input record must not be overwritten
+        (work / "100.hea").write_text("existing header")
+
+        if location == "relative":
+            directory = work
+            output = "excerpt-1.wav"
+        elif location == "subdirectory":
+            directory = work / "out"
+            directory.mkdir()
+            output = os.path.join("out", "excerpt-1.wav")
+        else:
+            directory = tmp_path / "absolute"
+            directory.mkdir()
+            output = str(directory / "excerpt-1.wav")
+
+        wfdb_to_wav(
+            record_path,
+            sampfrom=100,
+            sampto=600,
+            output_filename=output,
+            write_header=True,
+        )
+
+        header = (directory / "excerpt-1.hea").read_text().splitlines()
+        assert header[0].split()[0] == "excerpt-1"
+        assert [line.split()[0] for line in header[1:3]] == [
+            "excerpt-1.wav",
+            "excerpt-1.wav",
+        ]
+        record = wfdb.read_record(directory / "excerpt-1", layout="uniform")
+        expected = wfdb.read_record(record_path, start=100, stop=600, layout="uniform")
+        np.testing.assert_array_equal(record.signals.values, expected.signals.values)
+        assert (work / "100.hea").read_text() == "existing header"
+
+    def test_write_header_multiple_excerpts(self, tmp_path, monkeypatch):
+        """Each custom output keeps its own header."""
+        record_path = os.path.abspath("sample-data/100")
+        monkeypatch.chdir(tmp_path)
+        excerpts = {"first": (0, 100), "second": (200, 350)}
+        for name, (start, stop) in excerpts.items():
+            wfdb_to_wav(
+                record_path,
+                sampfrom=start,
+                sampto=stop,
+                output_filename=f"{name}.wav",
+                write_header=True,
+            )
+
+        assert sorted(p.name for p in tmp_path.iterdir()) == [
+            "first.hea",
+            "first.wav",
+            "second.hea",
+            "second.wav",
+        ]
+        for name, (start, stop) in excerpts.items():
+            record = wfdb.read_record(name, layout="uniform")
+            expected = wfdb.read_record(
+                record_path, start=start, stop=stop, layout="uniform"
+            )
+            np.testing.assert_array_equal(
+                record.signals.values, expected.signals.values
+            )
+
     def test_write_header_skew(self, tmp_path, monkeypatch):
         """The header does not repeat a skew already applied to the samples."""
         record_path = os.path.abspath("sample-data/100skew")

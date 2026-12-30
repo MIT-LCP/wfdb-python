@@ -123,7 +123,8 @@ def wfdb_to_wav(
     sig_data = samples.astype(np.int16).reshape((1, -1))
 
     # Start writing the file
-    if output_filename != "":
+    custom_output = output_filename != ""
+    if custom_output:
         if not output_filename.endswith(".wav"):
             raise Exception("Name of output file must end in '.wav'")
     else:
@@ -165,7 +166,13 @@ def wfdb_to_wav(
         record.adc_gain = [(r * (1 << shift[i])) for i, r in enumerate(record.adc_gain)]
         record.baseline = [(b - offset[i]) for i, b in enumerate(record.baseline)]
         record.baseline = [(b * (1 << shift[i])) for i, b in enumerate(record.baseline)]
-        record.file_name = record.n_sig * [record_name_out + ".wav"]
+        write_dir = ""
+        wav_name = record_name_out + ".wav"
+        if custom_output:
+            # The header accompanies the WAV file that the caller named
+            write_dir, wav_name = os.path.split(output_filename)
+            record.record_name = wav_name[: -len(".wav")]
+        record.file_name = record.n_sig * [wav_name]
         record.block_size = record.n_sig * [0]
         record.fmt = record.n_sig * ["16"]
         record.samps_per_frame = record.n_sig * [1]
@@ -175,7 +182,7 @@ def wfdb_to_wav(
         record.checksum = _checksums(sig_data.reshape((-1, record.n_sig)))
         record.byte_offset = record.n_sig * [44]
         # Write the header file
-        record.wrheader()
+        record.wrheader(write_dir=write_dir)
 
 
 @warn_deprecated_pn_dir
