@@ -7,6 +7,142 @@ This page lists recent changes in the `wfdb` package (since version 4.0.0) that 
 
 .. towncrier release notes start
 
+Version 7.2.0 (Dec 2026)
+------------------------
+
+This release reads short windows of remote FLAC records, such as those of
+the MIMIC-IV Waveform Database, with far smaller downloads, and fixes reading
+them from ``https://`` and ``s3://`` URLs. ``signal_delay`` now says why a
+window has no delay, ``split_segments`` accepts NumPy and Python time
+differences for its times and limits, and many functions are faster or use
+less memory. ``correct_peaks``, ``correct_beats`` and ``delineate`` now
+handle signals with an offset or missing samples, and the T-wave check of
+``XQRS`` no longer depends on the gain or polarity of the signal.
+
+A few changes can affect existing code:
+
+- ``smooth`` raises ``ValueError`` for a ``window_size`` that is not a
+  positive integer, including ``True``.
+- With ``t_inspect_period`` set, ``XQRS`` can accept beats that it used to
+  reject as T waves.
+- ``split_segments``, which is provisional, gives start times as
+  ``datetime.timedelta`` when the times are time differences.
+
+**Reduce memory use when reading annotations**
+  ``read_annotations`` now decodes byte pairs directly from the input array.
+  This saves memory especially when reading only the beginning of a long
+  annotation file with ``stop``.
+
+**Reduce memory use when writing annotations**
+  ``write_annotations`` now packs annotation fields into a single byte
+  buffer. This reduces peak memory use when writing long recordings.
+
+**Speed up peak correction on long recordings**
+  ``correct_peaks`` now searches groups of peaks together, limiting the number
+  of samples copied at a time. Peaks near either end of the signal still use
+  the available part of the search window.
+
+**Faster annotation comparisons**
+  ``processing.compare_annotations`` now finds nearest detections in batches
+  for common integer sample arrays. It keeps the existing matching order
+  when several references compete for a detection.
+
+**Fix correct_beats for signals with missing samples**
+  Missing samples no longer stop ``correct_beats`` from removing extra beats and
+  filling missed beats near them.
+
+**Fix correct_peaks near the ends of signals with an offset**
+  ``correct_peaks`` no longer moves peaks within half a smoothing window of the
+  start or end of the signal toward that end when the signal has an offset, such
+  as blood pressure.
+
+**Fix delineate with a NumPy float sampling frequency**
+  ``delineate`` now accepts a NumPy ``float32`` or ``float16`` sampling
+  frequency, as its docstring says, instead of raising ``TypeError``.
+
+**Fix delineate for signals with an offset**
+  An offset in the signal no longer adds, moves or hides marks in ``delineate``
+  at sampling frequencies other than 250 Hz.
+
+**Fix filter gain with NumPy frequencies**
+  ``get_filter_gain`` now evaluates the requested frequency without overflowing
+  narrow NumPy integers or rounding the angular frequency to single precision.
+
+**Read FLAC records from HTTP and S3 URLs**
+  Reading a record with FLAC signal files, such as those of the MIMIC-IV
+  Waveform Database, from an ``https://`` or ``s3://`` URL no longer fails with
+  a ``FileNotFoundError`` or ``TypeError``.
+
+**Read parts of remote FLAC files with smaller requests**
+  Reading a short window of a record with FLAC signal files from an
+  ``https://`` URL or cloud storage no longer downloads 5 MB or more of each
+  file. HTTP servers without range requests now work for FLAC files of any
+  size, by downloading the whole file, and a failed download raises its own
+  error instead of a ``LibsndfileError``.
+
+**Keep the order of simultaneous annotations in mrgann**
+  ``mrgann`` could shuffle annotations that share a sample. They now keep their
+  original order, with those from the first file before those from the second,
+  as in ``merge_annotations``.
+
+**Resample signals with a single input sample**
+  Upsampling one sample now returns a constant signal and the corresponding
+  sample positions. Changing the sampling rate of a long signal also uses
+  less memory because the input time grid is no longer allocated.
+
+**Fix frame rounding from sequence numbers**
+  ``split_segments`` could round a sample halfway between two frames down
+  instead of up. With NumPy single-precision rates, it could also shift
+  segments in long records or report that two samples shared a frame.
+
+**Say why signal_delay reports no delay**
+  ``signal_delay`` now returns a ``reasons`` array alongside the delays, so a
+  window with no delay says whether there were too few beats, too few of them
+  matched, the delay that fits best lies outside ``delay_range``, or another
+  delay matches nearly as many beats, as with a very regular rhythm. Each
+  cause calls for a different remedy, such as checking the detections or
+  narrowing ``delay_range`` where the delay is known to lie in it.
+
+**Speed up signal_delay on long recordings**
+  ``signal_delay`` now finds window boundaries in the sorted beat times instead
+  of scanning both recordings for every window. It also builds the candidate
+  pairs without allocating a separate array for each beat.
+
+**Validate smooth window size**
+  ``smooth`` now requires a positive integer ``window_size``. Booleans,
+  non-integers and non-positive values raise ``ValueError``.
+
+**Use the units of NumPy time limits in split_segments**
+  ``max_gap`` and ``max_duration`` now accept ``numpy.timedelta64`` scalars with
+  fixed-length units. Previously a nanosecond count could be read as seconds.
+
+**Keep half-frame intervals in split_segments**
+  ``split_segments`` no longer depends on the magnitude of the times at
+  half-frame boundaries: an interval of exactly half a frame, such as
+  [2.001, 2.002] at 500 Hz, is not an error, and an interval of exactly
+  one and a half frames does not leave a false gap.
+
+**Accept time differences as sample times in split_segments**
+  ``split_segments`` now converts ``timedelta64`` times of any unit, and lists
+  of ``datetime.timedelta``, to seconds, and gives segment start times as
+  ``datetime.timedelta``. It used to read the stored counts of a
+  ``timedelta64`` as seconds, so times in milliseconds were a thousand times
+  too far apart.
+
+**Fix T-wave inspection in XQRS**
+  With ``t_inspect_period`` enabled, ``XQRS`` now compares the maximum absolute
+  slopes of both peaks on the same scale. Changing the signal gain or polarity
+  could previously change the result of this comparison. Windows shorter than
+  two samples now skip the comparison instead of raising an error.
+
+**Use less memory when reading format 212**
+  The readers now unpack the 12-bit samples directly into the output array,
+  including the last sample of a record with an odd number of samples.
+
+**Reduce memory use when writing format 212 signals**
+  The writer now packs an unpaired last sample directly into the output.
+  It also reuses contiguous little-endian 16-bit input in frame order.
+
 Version 7.1.0 (Dec 2026)
 ------------------------
 
