@@ -1481,7 +1481,7 @@ class Annotation:
             if not isblank(getattr(compact_annotation, field)):
                 extra_write_fields.append(field)
 
-        data_bytes = []
+        data_bytes = bytearray()
 
         # Allow use of custom labels
         label_table = ann_label_table
@@ -1504,7 +1504,7 @@ class Annotation:
         # Iterate across all fields one index at a time
         for i in range(len(sampdiff)):
             # Process the samp (difference) and sym items
-            data_bytes.append(
+            data_bytes.extend(
                 field2bytes("samptype", [sampdiff[i], labels[i]], typecodes)
             )
 
@@ -1512,14 +1512,9 @@ class Annotation:
             for field in extra_write_fields:
                 value = getattr(compact_annotation, field)[i]
                 if value is not None:
-                    data_bytes.append(field2bytes(field, value, typecodes))
+                    data_bytes.extend(field2bytes(field, value, typecodes))
 
-        # Flatten and convert to correct format
-        data_bytes = np.array(
-            [item for sublist in data_bytes for item in sublist]
-        ).astype("u1")
-
-        return data_bytes
+        return np.frombuffer(data_bytes, dtype="u1")
 
     def compact_fields(self):
         """Compact the fields to write as few bytes as possible.
@@ -1971,7 +1966,7 @@ def field2bytes(field, value, typecodes):
     # samp and sym bytes come together
     if field == "samptype":
         # Numerical value encoding annotation symbol
-        typecode = typecodes[value[1]]
+        typecode = int(typecodes[value[1]])
         # sample difference
         sd = value[0]
 
@@ -2013,15 +2008,15 @@ def field2bytes(field, value, typecodes):
     elif field == "num":
         # First byte stores num
         # second byte stores 60*4 indicator
-        data_bytes = [value, 240]
+        data_bytes = [int(value) & 0xFF, 240]
     elif field == "subtype":
         # First byte stores subtype
         # second byte stores 61*4 indicator
-        data_bytes = [value, 244]
+        data_bytes = [int(value) & 0xFF, 244]
     elif field == "chan":
-        # First byte stores num
+        # First byte stores chan
         # second byte stores 62*4 indicator
-        data_bytes = [value, 248]
+        data_bytes = [int(value), 248]
     elif field == "aux_note":
         # - First byte stores length of aux_note field
         # - Second byte stores 63*4 indicator
