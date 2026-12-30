@@ -1,4 +1,5 @@
 import operator
+from itertools import chain
 
 import numpy as np
 import pandas as pd
@@ -480,7 +481,22 @@ def correct_beats(signal, beat_indices, fs, fill_missed=False):
 def _beat_amplitudes(signal, beats, half_width):
     """Return the peak-to-peak amplitude of the signal around each beat."""
     amplitudes = np.empty(len(beats))
-    for i, beat in enumerate(beats):
+    width = 2 * half_width + 1
+    if width <= min(len(signal), _PEAK_BLOCK_SIZE):
+        # Sorted beats with complete windows form one contiguous slice.
+        first, stop = beats.searchsorted([half_width, len(signal) - half_width])
+        windows = np.lib.stride_tricks.sliding_window_view(signal, width)
+        batch_size = _PEAK_BLOCK_SIZE // width
+        for start in range(first, stop, batch_size):
+            end = min(start + batch_size, stop)
+            left = beats[start:end] - half_width
+            amplitudes[start:end] = np.ptp(windows[left], axis=1)
+    else:
+        first = stop = 0
+
+    # Keep clipped windows and windows wider than a batch on the direct path.
+    for i in chain(range(first), range(stop, len(beats))):
+        beat = beats[i]
         window = signal[max(0, beat - half_width) : beat + half_width + 1]
         amplitudes[i] = np.ptp(window)
     return amplitudes
