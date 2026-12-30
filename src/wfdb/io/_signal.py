@@ -14,6 +14,13 @@ MIN_I32 = -2147483648
 
 CHECKSUM_MODULUS = 65536
 _FORMAT8_PREFIX_CHUNK_BYTES = 8 * 1024 * 1024
+# The smallest and largest blocks in which to read a remote FLAC file, in bytes
+MIN_FLAC_BLOCK_SIZE = 64 * 1024
+MAX_FLAC_BLOCK_SIZE = 5 * 1024 * 1024
+# A shorter response than this to a request for more is not part of the file
+MIN_FLAC_RESPONSE_SIZE = 16 * 1024
+# The other protocols already read FLAC files in small parts or keep them whole
+FLAC_BLOCK_PROTOCOLS = ("https://", "http://", "s3://", "gs://", "az://")
 
 # Formats in which all samples align with integer (power-of-two) boundaries
 ALIGNED_FMTS = ["8", "16", "32", "61", "80", "160"]
@@ -1838,6 +1845,182 @@ def _blocks_to_samples(sig_data, n_samp, fmt):
     return sig
 
 
+class _FlacSource:
+    """A binary file for soundfile to read, used as a context manager.
+
+    soundfile ignores errors raised by the file it reads, and then fails with an
+    unrelated error. This keeps the first error, and raises it on leaving the
+    context.
+
+    Parameters
+    ----------
+    fp : file
+        The open file.
+
+    """
+
+    def __init__(self, fp):
+        self._fp = fp
+        self._error = None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        if self._error is not None:
+            raise self._error
+
+    def _call(self, method, *args):
+        """Call a method of the file, or return 0 once there is an error."""
+        if self._error is None:
+            try:
+                return getattr(self._fp, method)(*args)
+            # cffi swallows exceptions raised in soundfile's callbacks, even
+            # KeyboardInterrupt, so keep any of them to raise afterwards
+            except BaseException as e:
+                self._error = e
+        return 0
+
+    def read(self, size=-1):
+        return self._call("read", size) or b""
+
+    def readinto(self, buffer):
+        return self._call("readinto", buffer)
+
+    def seek(self, offset, whence=os.SEEK_SET):
+        return self._call("seek", offset, whence)
+
+    def tell(self):
+        return self._call("tell")
+
+
+class _RemoteFlacFile(io.RawIOBase):
+    """A remote file read in blocks of a size that suits the samples requested.
+
+    By default, fsspec reads 5 MB or more at a time, however few samples are
+    needed. The last two blocks are kept, since the decoder also seeks backward
+    a little. If an HTTP server can't send part of a file, the whole file that
+    it sends instead is kept.
+
+    Parameters
+    ----------
+    fs : fsspec.AbstractFileSystem
+        The filesystem.
+    path : str
+        The path of the file in the filesystem.
+    n_bytes : int
+        The size in bytes, before compression, of the samples to read.
+
+    """
+
+    def __init__(self, fs, path, n_bytes):
+        self._fs = fs
+        self._path = path
+        self._position = 0
+        self._blocks = {}
+        self._file = None
+        if path.startswith(("https://", "http://")):
+            # An open HTTP file can't be used if the server sends whole files
+            self._size = fs.size(path)
+        else:
+            # An open S3 file raises an error if the object is replaced
+            self._file = fs.open(path, "rb", cache_type="none")
+            self._size = self._file.size
+        if not self._size:
+            # An HTTP server may not give the size
+            self._keep_whole(self._fetch())
+        elif n_bytes >= self._size:
+            # This can be most of the file, so take few requests
+            self._block_size = MAX_FLAC_BLOCK_SIZE
+        else:
+            # The decoder reads from a few places to find the first sample, so
+            # a block is a small part of the samples requested
+            self._block_size = min(
+                max(n_bytes // 8, MIN_FLAC_BLOCK_SIZE), MAX_FLAC_BLOCK_SIZE
+            )
+
+    def close(self):
+        if self._file is not None:
+            self._file.close()
+        super().close()
+
+    def readable(self):
+        return True
+
+    def seekable(self):
+        return True
+
+    def tell(self):
+        return self._position
+
+    def seek(self, offset, whence=os.SEEK_SET):
+        if whence == os.SEEK_CUR:
+            offset += self._position
+        elif whence == os.SEEK_END:
+            offset += self._size
+        if offset < 0:
+            raise ValueError(f"cannot seek to byte {offset} of {self._path}")
+        self._position = offset
+        return offset
+
+    def readinto(self, buffer):
+        n_read = 0
+        while n_read < len(buffer) and self._position < self._size:
+            number, start = divmod(self._position, self._block_size)
+            block = self._read_block(number)
+            if block is None:
+                # The whole file is now one block
+                continue
+            data = block[start : start + len(buffer) - n_read]
+            buffer[n_read : n_read + len(data)] = data
+            n_read += len(data)
+            self._position += len(data)
+        return n_read
+
+    def _fetch(self, start=0, end=None):
+        """Download a range of bytes, or the whole file."""
+        if self._file is None:
+            return self._fs.cat_file(self._path, start=start or None, end=end)
+        self._file.seek(start)
+        return self._file.read(-1 if end is None else end - start)
+
+    def _keep_whole(self, data):
+        """Use the whole file as the only block."""
+        self._size = len(data)
+        self._block_size = max(len(data), 1)
+        self._blocks = {0: data}
+
+    def _read_block(self, number):
+        """Return a block, and keep it in place of the older of the last two."""
+        if number not in self._blocks:
+            offset = number * self._block_size
+            end = min(offset + self._block_size, self._size)
+            parts = []
+            while offset < end:
+                data = self._fetch(start=offset, end=end)
+                if len(data) > end - offset and (
+                    not self._blocks or len(data) == self._size
+                ):
+                    # The server ignored the range. The size it gave can be
+                    # wrong, but not if parts of the file are already read.
+                    self._keep_whole(data)
+                    return None
+                if len(data) > end - offset or len(data) < min(
+                    end - offset, MIN_FLAC_RESPONSE_SIZE
+                ):
+                    raise OSError(
+                        f"requested {end - offset} bytes of {self._path} and "
+                        f"received {len(data)}"
+                    )
+                # A server may send less than the range requested
+                parts.append(data)
+                offset += len(data)
+            if len(self._blocks) == 2:
+                del self._blocks[next(iter(self._blocks))]
+            self._blocks[number] = b"".join(parts)
+        return self._blocks[number]
+
+
 def _rd_compressed_file(
     file_name,
     dir_name,
@@ -1908,16 +2091,22 @@ def _rd_compressed_file(
         if pn_dir is None:
             file_name = _coreio._join_path(dir_name, file_name)
         open_file = _coreio._open_file(pn_dir, file_name, "rb")
+        if pn_dir is None and file_name.startswith(FLAC_BLOCK_PROTOCOLS):
+            n_samples = (end_frame - start_frame) * samps_per_frame[0] * n_sig
+            sample_size = (int(fmt) - 500) // 8
+            open_file = _RemoteFlacFile(
+                open_file.fs, open_file.path, n_samples * sample_size
+            )
 
-    with open_file as fp:
+    with open_file as fp, _FlacSource(fp) as source:
         # Files opened by some fsspec filesystems have no name
         name = getattr(fp, "name", file_name)
-        signature = fp.read(4)
+        signature = source.read(4)
         if signature != b"fLaC":
             raise ValueError(f"{name} is not a FLAC file")
-        fp.seek(0)
+        source.seek(0)
 
-        with soundfile.SoundFile(fp) as sf:
+        with soundfile.SoundFile(source) as sf:
             # Determine the actual resolution of the FLAC stream and the
             # data type will use when reading it.  Note that soundfile
             # doesn't support int8.
