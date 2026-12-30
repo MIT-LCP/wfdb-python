@@ -2494,44 +2494,21 @@ def wr_dat_file(
         b_write = (d_signal + 128).astype("uint8").reshape(-1)
 
     elif fmt == "212":
-        # Each sample is represented by a 12 bit two's complement
-        # amplitude. The first sample is obtained from the 12 least
-        # significant bits of the first byte pair (stored least
-        # significant byte first). The second sample is formed from the
-        # 4 remaining bits of the first byte pair (which are the 4 high
-        # bits of the 12-bit sample) and the next byte (which contains
-        # the remaining 8 bits of the second sample). The process is
-        # repeated for each successive pair of samples.
+        # Format 212 packs two signed 12-bit samples into three bytes.
+        # Reuse little-endian int16 input when it is already in frame order.
+        samples = np.asarray(d_signal, dtype="<i2", order="C").reshape(-1)
+        sample_bytes = samples.view("u1")
+        n_bytes = _required_byte_num("write", fmt, samples.size)
+        b_write = np.empty(n_bytes, dtype="uint8")
 
-        # Little-endian 16 bit two's complement, whose low 12 bits are the
-        # 12 bit two's complement
-        samples = d_signal.astype("<i2", order="C").reshape(-1)
-        n_samp = len(samples)
+        # The low bytes go on either side of the shared high nibbles.
+        b_write[0::3] = sample_bytes[0::4]
+        b_write[2::3] = sample_bytes[2::4]
 
-        # Odd numbered number of samples. Fill in extra blank for
-        # following byte calculation.
-        if n_samp % 2:
-            samples = np.append(samples, np.zeros(1, dtype="<i2"))
-
-        # The low and high byte of sample 1, then of sample 2
-        sample_bytes = samples.view("u1").reshape(-1, 4)
-
-        # The individual bytes to write
-        b_write = np.empty(len(sample_bytes) * 3, dtype="uint8")
-
-        # Fill in the byte triplets
-
-        # Triplet 1 from lowest 8 bits of sample 1
-        b_write[0::3] = sample_bytes[:, 0]
-        # Triplet 2 from highest 4 bits of samples 1 (lower) and 2 (upper)
-        b_write[1::3] = (sample_bytes[:, 1] & 15) | (sample_bytes[:, 3] << 4)
-        # Triplet 3 from lowest 8 bits of sample 2
-        b_write[2::3] = sample_bytes[:, 2]
-
-        # If we added an extra sample for byte calculation, remove the last byte (don't
-        # write)
-        if n_samp % 2:
-            b_write = b_write[:-1]
+        # For an unpaired last sample the upper nibble stays zero.
+        middle = b_write[1::3]
+        np.bitwise_and(sample_bytes[1::4], 0x0F, out=middle)
+        middle[: samples.size // 2] |= sample_bytes[3::4] << 4
 
     elif fmt == "16":
         # Little-endian 16 bit two's complement, written byte by byte
