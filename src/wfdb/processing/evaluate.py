@@ -150,6 +150,59 @@ class Comparator:
             float(self.tp) / self.n_test if self.n_test > 0 else float("nan")
         )
 
+    def _try_match_nearest(self):
+        # Nonnegative signed samples allow differences in either direction
+        # without overflow. Keep the scalar arithmetic for other inputs.
+        ref = np.asarray(self.ref_sample)
+        test = np.asarray(self.test_sample)
+        if (
+            ref.dtype.kind != "i"
+            or test.dtype.kind != "i"
+            or not isinstance(self.window_width, (int, np.signedinteger))
+            or ref[0] < 0
+            or test[0] < 0
+        ):
+            return False
+
+        gaps = np.diff(test)
+        if np.any(gaps == 0):
+            # Equal sample locations can be matched separately in order.
+            return False
+
+        # Each midpoint is the last integer sample closer to the earlier
+        # detection or tied with it. Subtract before adding to avoid overflow.
+        midpoints = test[:-1] + gaps // 2
+        closest = np.searchsorted(midpoints, ref)
+        distance = np.abs(ref - test[closest])
+        within = distance < self.window_width
+
+        # Nearest indices are nondecreasing, so references competing for
+        # the same detection are consecutive.
+        shared = np.flatnonzero(
+            (closest[:-1] == closest[1:]) & within[:-1] & within[1:]
+        )
+        if shared.size:
+            # Leave chains of competing references to the ordered matcher.
+            if np.any(np.diff(shared) == 1):
+                return False
+
+            # If the earlier reference wins (including ties), the later one
+            # can try the next detection. Otherwise the earlier one can try
+            # the previous detection. A possible second choice needs the
+            # ordered matcher, as it may affect other assignments.
+            earlier_wins = distance[shared] <= distance[shared + 1]
+            loser = shared + earlier_wins
+            other = closest[loser] + np.where(earlier_wins, 1, -1)
+            exists = (other >= 0) & (other < self.n_test)
+            if np.any(
+                np.abs(ref[loser[exists]] - test[other[exists]]) < self.window_width
+            ):
+                return False
+            within[loser] = False
+
+        self.matching_sample_nums[within] = closest[within]
+        return True
+
     def compare(self):
         """Main comparison function.
 
@@ -182,6 +235,10 @@ class Comparator:
         x-x--------x-----x
 
         """
+        if self.n_ref and self.n_test and self._try_match_nearest():
+            self._calc_stats()
+            return
+
         test_samp_num = 0
         ref_samp_num = 0
         # The last test annotation that was matched. Test annotations are

@@ -865,6 +865,36 @@ class TestComputeHr:
 class TestCompareAnnotations:
     """Tests for compare_annotations."""
 
+    @pytest.mark.parametrize("offset", [0, 2**63 - 64])
+    def test_nearest_detection_and_window_edges(self, offset):
+        # 14 is equidistant from 12 and 16. A distance of exactly 3
+        # does not count, even at the ends of the detection array.
+        ref = offset + np.array([0, 5, 14, 18, 24, 30, 45, 53], dtype=np.int64)
+        test = offset + np.array([3, 12, 16, 21, 27, 45, 50], dtype=np.int64)
+        result = processing.compare_annotations(ref, test, window_width=3)
+
+        np.testing.assert_array_equal(
+            result.matching_sample_nums, [-1, 0, 1, 2, -1, -1, 5, -1]
+        )
+        np.testing.assert_array_equal(result.unmatched_test_inds, [3, 4, 6])
+        assert (result.tp, result.fp, result.fn) == (4, 3, 4)
+
+    @pytest.mark.parametrize(
+        "ref, test, width, expected",
+        [
+            # The later reference wins, the earlier wins, then the earlier ties.
+            ([0, 4, 12, 16, 20, 24], [3, 13, 22], 4, [-1, 0, 1, -1, 2, -1]),
+            # The losing reference can still use a neighboring detection.
+            ([10, 14], [6, 13], 5, [0, 1]),
+            ([10, 14], [11, 18], 5, [0, 1]),
+            # Repeated detections can be assigned separately.
+            ([5, 5, 15, 15], [5, 5, 15], 2, [0, 1, 2, -1]),
+        ],
+    )
+    def test_shared_nearest_detection(self, ref, test, width, expected):
+        result = processing.compare_annotations(np.array(ref), np.array(test), width)
+        np.testing.assert_array_equal(result.matching_sample_nums, expected)
+
     def test_repeated_reference_before_match(self):
         """A test annotation beyond both windows can match a later reference."""
         comparator = processing.compare_annotations(
