@@ -1875,6 +1875,8 @@ class _FlacSource:
         if self._error is None:
             try:
                 return getattr(self._fp, method)(*args)
+            # cffi swallows exceptions raised in soundfile's callbacks, even
+            # KeyboardInterrupt, so keep any of them to raise afterwards
             except BaseException as e:
                 self._error = e
         return 0
