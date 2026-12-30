@@ -411,3 +411,27 @@ def test_large_sample_gaps_round_trip(tmp_path):
     np.testing.assert_array_equal(
         wfdb.read_annotations(tmp_path / "x.atr").sample, sample
     )
+
+
+def test_signed_annotation_bytes(tmp_path):
+    """Signed fields use one byte even alongside a SKIP and a padded note."""
+    source = wfdb.Annotation(
+        "x",
+        "atr",
+        sample_indices=np.array([1024, 1025]),
+        symbols=["N", "N"],
+        numbers=np.array([-128, -128]),
+        subtypes=np.array([-1, 127]),
+        channels=np.array([255, 255]),
+        notes=["é", ""],
+    )
+    path = tmp_path / "x.atr"
+    wfdb.write_annotations(path, source, write_fs=False)
+
+    assert path.read_bytes() == bytes.fromhex(
+        "00 ec 00 00 00 04 00 04 "  # SKIP 1024, then N
+        "80 f0 ff f4 ff f8 "  # NUM -128, SUB -1, CHN 255
+        "01 fc e9 00 "  # AUX with one Latin-1 byte and padding
+        "01 04 7f f4 "  # N and SUB 127, carrying NUM and CHN forward
+        "00 00"
+    )
