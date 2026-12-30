@@ -29,6 +29,9 @@ def test_contiguous_samples():
         (0.2, [(0, 10, 10), (10, 20, 10)]),
         (0.3, [(0, 20, 23)]),
         (datetime.timedelta(seconds=1), [(0, 20, 23)]),
+        (np.timedelta64(200_000_000, "ns"), [(0, 10, 10), (10, 20, 10)]),
+        (np.timedelta64(300, "ms"), [(0, 20, 23)]),
+        (np.timedelta64(2 * 10**17, "as"), [(0, 10, 10), (10, 20, 10)]),
     ],
 )
 def test_gaps(max_gap, expected):
@@ -132,13 +135,22 @@ def test_bad_times(times, message):
         wfdb.split_segments(times, fs=10)
 
 
-def test_max_duration():
+@pytest.mark.parametrize(
+    "duration",
+    [datetime.timedelta(seconds=1), np.timedelta64(1_000_000_000, "ns")],
+)
+def test_max_duration(duration):
     """A segment longer than max_duration is split."""
-    segments = wfdb.split_segments(
-        np.arange(25) / 10, fs=10, max_duration=datetime.timedelta(seconds=1)
-    )
+    segments = wfdb.split_segments(np.arange(25) / 10, fs=10, max_duration=duration)
     assert _summary(segments) == [(0, 10, 10), (10, 20, 10), (20, 25, 5)]
     assert [segment.start_time for segment in segments] == [0.0, 1.0, 2.0]
+
+
+def test_large_max_duration():
+    """A duration longer than the record need not fit in an int64 frame count."""
+    duration = np.timedelta64(2**63 - 1, "s")
+    segments = wfdb.split_segments([0, 0.1], fs=10, max_duration=duration)
+    assert _summary(segments) == [(0, 2, 2)]
 
 
 def test_max_duration_includes_filled_gaps():
@@ -245,6 +257,9 @@ def test_samples_without_channels_are_gaps(max_gap, expected):
         ({"fs": 0}, "fs must be"),
         ({"fs": 10, "max_duration": 0.05}, "at least one frame"),
         ({"fs": 10, "max_gap": -1}, "max_gap must be"),
+        ({"fs": 10, "max_gap": np.timedelta64("NaT", "ns")}, "max_gap"),
+        ({"fs": 10, "max_gap": np.timedelta64(1 - 2**63, "s")}, "max_gap must be"),
+        ({"fs": 10, "max_duration": np.timedelta64(1, "M")}, "max_duration must be"),
         ({"fs": 10, "channels_present": np.ones((2, 1))}, "one row per sample"),
     ],
 )
