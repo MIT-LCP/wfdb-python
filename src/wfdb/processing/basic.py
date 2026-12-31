@@ -120,16 +120,30 @@ def resample_sig(x, fs, fs_target):
                 output_length=new_length,
             )
         else:
-            # Check the input samples bracketing each output position. At an
-            # exact input position, consult only that sample, even if the
-            # floating-point timestamp is slightly to one side of it.
-            positions = np.arange(new_length, dtype=np.int64) * input_length
-            left, remainder = np.divmod(positions, new_length)
-            right = np.minimum(left + (remainder != 0), input_length - 1)
-            missing = nan_mask[left] | nan_mask[right]
+            missing = _resampled_gap_mask(nan_mask, new_length)
         resampled_x[missing] = np.nan
 
     return resampled_x, resampled_t
+
+
+def _resampled_gap_mask(nan_mask, new_length):
+    """Mark output positions strictly less than one input sample from a gap."""
+    # A run of missing inputs [a, b) affects exactly the output indices j
+    # with a - 1 < j * input_length / new_length < b. Map just the run
+    # boundaries, using integer arithmetic to keep aligned samples exact.
+    input_length = len(nan_mask)
+    edges = np.flatnonzero(np.diff(nan_mask, prepend=False, append=False))
+    edges = edges.astype(np.int64, copy=False)
+    starts, stops = edges[::2], edges[1::2]
+    starts[:] = np.maximum(0, (starts - 1) * new_length // input_length + 1)
+    stops[:] = (stops * new_length + input_length - 1) // input_length
+
+    # Alternate valid and missing runs. A zero-length valid run between
+    # gaps means no output sample landed on the intervening valid input.
+    lengths = np.diff(edges, prepend=0, append=new_length)
+    missing = np.zeros(len(lengths), dtype=bool)
+    missing[1::2] = True
+    return np.repeat(missing, lengths)
 
 
 def _resample_paired_ann(ann, fs_target, input_length, output_length):
