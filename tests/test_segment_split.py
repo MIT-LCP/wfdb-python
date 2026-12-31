@@ -907,3 +907,41 @@ def test_invalid_breaks(breaks):
     """breaks must be a 1D boolean sequence with one value per sample."""
     with pytest.raises(ValueError, match="one bool for each sample"):
         wfdb.split_segments(np.arange(4) / 10, fs=10, breaks=breaks)
+
+
+@pytest.mark.parametrize("block_size", [1, 3, 4])
+@pytest.mark.parametrize("use_sequence", [False, True])
+def test_gaps_across_interval_blocks(monkeypatch, block_size, use_sequence):
+    """A block boundary must neither skip a gap nor restart the frame count."""
+    monkeypatch.setattr("wfdb.io.segment_split._INTERVAL_BLOCK_SIZE", block_size)
+    ticks = np.array([0, 1, 2, 3, 6, 7, 8, 9, 14, 15, 16, 17, 18, 19])
+    times = ticks / 4
+    options = {}
+    if use_sequence:
+        times[4:] -= 10
+        options = dict(sequence=ticks, sequence_fs=4)
+    present = np.ones((len(ticks), 2), dtype=bool)
+    present[12:, 1] = False
+
+    segments = wfdb.split_segments(
+        times, fs=4, max_gap=0.5, channels_present=present, **options
+    )
+
+    assert _summary(segments) == [(0, 8, 10), (8, 12, 4), (12, 14, 2)]
+    assert [s.reason for s in segments] == ["start", "gap", "channels"]
+    assert [s.frame for s in segments] == [0, 14, 18]
+    np.testing.assert_array_equal(segments[0].frames, ticks[:8])
+    assert (segments[1].gap_frames, segments[1].gap_seconds) == (4, 1.0)
+    assert (segments[2].gap_frames, segments[2].gap_seconds) == (None, None)
+
+
+def test_breaks_outside_kept_range():
+    """A break after the last kept sample must not split the last interval."""
+    present = np.array([[False], [True], [False], [True], [False]])
+    breaks = np.array([True, True, False, False, True])
+    segments = wfdb.split_segments(
+        np.arange(5), fs=1, max_gap=1, channels_present=present, breaks=breaks
+    )
+    assert _summary(segments) == [(1, 4, 3)]
+    np.testing.assert_array_equal(segments[0].samples, [1, 3])
+    np.testing.assert_array_equal(segments[0].frames, [0, 2])
