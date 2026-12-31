@@ -14,6 +14,8 @@ import numpy as np
 # 0.49999999999994493 frames, while [0.0, 0.001] is exactly 0.5. Frames from
 # sequence numbers are computed from integer ticks, so they need no slack.
 _SLACK = 1e-6
+# Bound temporary arrays when comparing successive samples.
+_INTERVAL_BLOCK_SIZE = 65536
 
 
 @dataclass(frozen=True)
@@ -251,7 +253,6 @@ def split_segments(
             raise ValueError("max_duration must be at least one frame")
 
     present = None
-    keep = np.ones(n_samples, dtype=bool)
     if channels_present is not None:
         present = np.asarray(channels_present, dtype=bool)
         if present.ndim != 2 or present.shape[0] != n_samples:
@@ -259,7 +260,6 @@ def split_segments(
                 "channels_present must have one row per sample and one column "
                 "per channel"
             )
-        keep = present.any(axis=1)
 
     user_breaks_all = None
     if breaks is not None:
@@ -274,32 +274,52 @@ def split_segments(
             raise ValueError("sequence_fs is only used with sequence")
         _check_increasing(np.diff(seconds) * fs, "times", _SLACK)
     else:
-        all_frames = _sequence_frames(sequence, sequence_fs, fs, n_samples)
+        record_frames = _sequence_frames(sequence, sequence_fs, fs, n_samples)
 
-    kept = np.flatnonzero(keep)
+    kept = (
+        np.arange(n_samples) if present is None else np.flatnonzero(present.any(axis=1))
+    )
     if kept.size == 0:
         return []
     if user_breaks_all is None:
-        user_breaks = np.zeros(max(kept.size - 1, 0), dtype=bool)
+        user_breaks = np.zeros(kept.size - 1, dtype=bool)
+    elif kept.size == n_samples:
+        user_breaks = user_breaks_all[1:]
     else:
-        cum_breaks = np.r_[0, np.cumsum(user_breaks_all, dtype=np.int64)]
-        user_breaks = cum_breaks[kept[1:] + 1] > cum_breaks[kept[:-1] + 1]
+        # Include breaks after each kept sample up to and including the next.
+        # Shift by one so the kept indices start these ranges.
+        user_breaks = np.logical_or.reduceat(
+            user_breaks_all[1 : kept[-1] + 1], kept[:-1]
+        )
 
+    first_time = seconds[kept[0]]
     if sequence is None:
-        record_frames, gap_breaks, gap_frames, gap_seconds = _frames_from_times(
-            seconds[kept] - seconds[kept[0]], fs, max_gap, user_breaks
+        # _seconds already gives times relative to the first sample.
+        if kept.size != n_samples:
+            seconds = seconds[kept]
+            seconds -= first_time
+        record_frames, gap_breaks = _frames_from_times(
+            seconds, fs, max_gap, user_breaks
         )
     else:
-        record_frames = all_frames[kept] - all_frames[kept[0]]
-        steps = np.diff(record_frames)
-        gap_frames = steps - 1
-        gap_seconds = gap_frames / fs
-        gap_breaks = steps > 1
-        if max_gap is not None:
-            gap_breaks &= gap_seconds > max_gap + 1e-9
+        # Sequence numbers determine all intervals after the first sample.
+        seconds = None
+        if kept.size != n_samples:
+            record_frames = record_frames[kept]
+            record_frames -= record_frames[0]
+        gap_breaks = np.empty(kept.size - 1, dtype=bool)
+        for start, stop in _interval_blocks(kept.size):
+            missing = np.diff(record_frames[start : stop + 1]) - 1
+            gaps = missing > 0
+            if max_gap is not None:
+                gaps &= missing / fs > max_gap + 1e-9
+            gap_breaks[start:stop] = gaps
+
     segment_breaks = gap_breaks | user_breaks
     if present is not None:
-        segment_breaks |= np.any(present[kept[1:]] != present[kept[:-1]], axis=1)
+        for start, stop in _interval_blocks(kept.size):
+            rows = present[kept[start : stop + 1]]
+            segment_breaks[start:stop] |= np.any(rows[1:] != rows[:-1], axis=1)
 
     run_starts = np.r_[0, np.flatnonzero(segment_breaks) + 1]
     run_stops = np.r_[run_starts[1:], kept.size]
@@ -323,19 +343,16 @@ def split_segments(
                 reason = "gap"
             else:
                 reason = "channels"
-            if sample_idx > 0 and gap_frames[sample_idx - 1] > 0:
-                seg_gap_frames = int(gap_frames[sample_idx - 1])
-                seg_gap_seconds = float(gap_seconds[sample_idx - 1])
-            else:
-                seg_gap_frames = None
-                seg_gap_seconds = None
+            seg_gap_frames, seg_gap_seconds = _gap_before(
+                sample_idx, record_frames, seconds, fs
+            )
             segments.append(
                 _segment(
                     kept[run_start + first : run_start + last],
                     frames[first:last],
                     fs,
                     origin,
-                    seconds[kept[0]],
+                    first_time,
                     as_datetime,
                     reason,
                     seg_gap_frames,
@@ -366,36 +383,58 @@ def _check_increasing(intervals, name, slack=0.0):
         )
 
 
+def _interval_blocks(n_samples):
+    """Yield ranges of intervals. Adjacent blocks share one sample."""
+    for start in range(0, n_samples - 1, _INTERVAL_BLOCK_SIZE):
+        yield start, min(start + _INTERVAL_BLOCK_SIZE, n_samples - 1)
+
+
+def _gap_before(i, frames, elapsed, fs):
+    """Measure a gap only where it will be reported, at a segment start."""
+    if i == 0:
+        return None, None
+    if elapsed is None:
+        # With sequence numbers the frame count follows the device clock.
+        missing = int(frames[i] - frames[i - 1]) - 1
+        return (missing, missing / fs) if missing > 0 else (None, None)
+    # A restart after clock drift can move a frame without changing the
+    # measured gap. Use the original interval, not the restarted frame count.
+    diff = elapsed[i] - elapsed[i - 1]
+    interval = diff * fs
+    if interval <= 1.5 + _SLACK:
+        return None, None
+    return int(np.floor(interval + 0.5 + _SLACK)) - 1, float(diff - 1 / fs)
+
+
 def _frames_from_times(elapsed, fs, max_gap, user_breaks=None):
     """Return the frame of each sample, and where gaps end segments."""
-    # Frames from one sample to the next, and where a segment must end.
-    diffs = np.diff(elapsed)
-    intervals = diffs * fs
-    steps = np.where(
-        intervals > 1.5 + _SLACK, np.floor(intervals + 0.5 + _SLACK), 1
-    ).astype(np.int64)
-    gap_frames = steps - 1
-    gap_seconds = diffs - 1 / fs
-    gap_breaks = intervals > 1.5 + _SLACK
-    if max_gap is not None:
-        gap_breaks &= gap_seconds > max_gap + 1e-9
+    # Store the step to sample i at index i, then accumulate in place.
+    record_frames = np.ones(elapsed.size, dtype=np.int64)
+    gap_breaks = np.empty(elapsed.size - 1, dtype=bool)
+    for start, stop in _interval_blocks(elapsed.size):
+        diffs = np.diff(elapsed[start : stop + 1])
+        intervals = diffs * fs
+        gaps = intervals > 1.5 + _SLACK
+        steps = record_frames[start + 1 : stop + 1]
+        steps[gaps] = np.floor(intervals[gaps] + 0.5 + _SLACK)
+        if max_gap is not None:
+            gaps &= diffs - 1 / fs > max_gap + 1e-9
+        gap_breaks[start:stop] = gaps
 
     # Within a run of samples between gaps or caller breaks, frames are counted
     # from the intervals. After a gap or break, the count starts again from the
     # sample's time, so that clock drift doesn't build up over a long record,
     # but never before the end of the previous run.
-    record_frames = np.empty(elapsed.size, dtype=np.int64)
     restart = gap_breaks if user_breaks is None else gap_breaks | user_breaks
     block_starts = np.r_[0, np.flatnonzero(restart) + 1]
     block_stops = np.r_[block_starts[1:], elapsed.size]
     end = 0
     for block_start, block_stop in zip(block_starts.tolist(), block_stops.tolist()):
-        first = max(int(np.floor(elapsed[block_start] * fs + 0.5 + _SLACK)), end)
-        record_frames[block_start:block_stop] = (
-            first + np.r_[0, np.cumsum(steps[block_start : block_stop - 1])]
-        )
-        end = int(record_frames[block_stop - 1]) + 1
-    return record_frames, gap_breaks, gap_frames, gap_seconds
+        block = record_frames[block_start:block_stop]
+        block[0] = max(int(np.floor(elapsed[block_start] * fs + 0.5 + _SLACK)), end)
+        np.cumsum(block, out=block)
+        end = int(block[-1]) + 1
+    return record_frames, gap_breaks
 
 
 def _sequence_frames(sequence, sequence_fs, fs, n_samples):
@@ -522,7 +561,7 @@ def _seconds(times):
         return origin, offsets, True
     if not np.issubdtype(array.dtype, np.number):
         raise ValueError("times must be datetimes, time differences or numbers")
-    array = array.astype(np.float64)
+    array = array.astype(np.float64, copy=False)
     if not np.isfinite(array).all():
         raise ValueError("times must be finite")
     return array[0], array - array[0], False
