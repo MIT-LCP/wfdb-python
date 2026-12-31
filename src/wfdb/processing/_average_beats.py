@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import copy
 import math
 from collections.abc import Collection
 from dataclasses import dataclass
@@ -12,7 +11,7 @@ import numpy as np
 from wfdb.io.annotation import Annotation, is_qrs
 from wfdb.io.signal_values import ExpandedSignals, RecordData
 from wfdb.processing._signal_quality import _require_real, _resolve_channel_keys
-from wfdb.processing.beat_comparison import _label_store
+from wfdb.processing.beat_comparison import _beat_labels
 
 __all__ = ["AverageBeat", "average_beats"]
 
@@ -82,8 +81,10 @@ def average_beats(
         If ``record`` is not a ``RecordData``, ``annotations`` is not an
         ``Annotation``, or ``labels`` contains something other than strings.
     ValueError
-        If ``start`` is after ``stop``, a sampling frequency is invalid, or a
-        digital record has no calibration to convert it to physical units.
+        If ``start`` is after ``stop``, a sampling frequency is invalid, a
+        digital record has no calibration to convert it to physical units,
+        or a description used in place of a code or symbol does not identify
+        exactly one label.
 
     Notes
     -----
@@ -162,19 +163,13 @@ def _selected(
     annotations: Annotation, labels: str | Collection[str] | None
 ) -> np.ndarray:
     """Return a mask of the annotations with the given labels."""
-    # Converting labels can reformat custom_labels, so work on a copy
-    annotations = copy.copy(annotations)
     if labels is None:
         # is_qrs is indexed by WFDB code, not position in the symbol table
-        return np.isin(_label_store(annotations), np.flatnonzero(is_qrs))
+        return np.isin(_beat_labels(annotations, "label_store"), np.flatnonzero(is_qrs))
     wanted = {labels} if isinstance(labels, str) else set(labels)
     if not all(isinstance(label, str) for label in wanted):
         raise TypeError("labels must contain only strings")
-    symbols = annotations.symbol
-    if symbols is None:
-        symbols = annotations.convert_label_attribute(
-            "label_store", "symbol", inplace=False
-        )
+    symbols = _beat_labels(annotations, "symbol")
     return np.array([symbol in wanted for symbol in symbols], dtype=bool)
 
 
