@@ -1,7 +1,7 @@
 """Assemble selected multi-segment samples without a mutable MultiRecord."""
 
 import warnings
-from dataclasses import replace
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -13,6 +13,18 @@ from wfdb.io._read_model import (
     _ReadModel,
     read_single_segment,
 )
+
+
+@dataclass(frozen=True)
+class _SegmentWindow:
+    """The part of a segment to read, without its samples."""
+
+    name: str
+    start: int
+    length: int
+    output_start: int
+    channels: list[int]
+    signals: tuple[_header._ParsedSignalLine, ...]
 
 
 def read_multi_segment(
@@ -61,7 +73,6 @@ def read_multi_segment(
                 "Fixed-layout multi-segment record has no signal-bearing segment"
             )
         signal_header = segment_header(first)
-    reference_header = signal_header
     if not isinstance(signal_header, _header._ParsedSingleSegmentHeader):
         raise ValueError("A segment must have a single-segment header")
     available = [signal.sig_name for signal in signal_header.signals]
@@ -93,6 +104,8 @@ def read_multi_segment(
     )
     source_channels = tuple(channels)
     wanted_names = [available[channel] for channel in channels]
+    # The headers alone determine the output channels and calibration.
+    # Keep just the read windows until we can copy samples into the result.
     selected = []
     offset = 0
     for number, segment in enumerate(segments):
@@ -105,7 +118,7 @@ def read_multi_segment(
         if first < last:
             name = segment.seg_name
             local = []
-            header = None
+            signals = ()
             if name != "~":
                 header = segment_header(name)
                 if not isinstance(header, _header._ParsedSingleSegmentHeader):
@@ -115,41 +128,33 @@ def read_multi_segment(
                     local = _get_wanted_channels(wanted_names, segment_names)
                 else:
                     local = channels
-            model = None
-            if local:
-                model = read_single_segment(
-                    header,
-                    dir_name=dir_name,
-                    wfdb_archive=wfdb_archive,
-                    start=first - offset,
-                    stop=last - offset,
+                if local and max(local) >= header.record_fields.n_sig:
+                    raise ValueError(
+                        "Input channels must all be lower than the total "
+                        "number of channels"
+                    )
+                signals = tuple(header.signals[index] for index in local)
+            selected.append(
+                _SegmentWindow(
+                    name=name,
+                    start=int(first) - offset,
+                    length=int(last) - int(first),
+                    output_start=int(first) - int(start),
                     channels=local,
-                    channel_names=None,
-                    missing_channels=missing_channels,
-                    kind=kind,
-                    layout=layout,
-                    signal_alignment="aligned",
-                    resolution=resolution,
+                    signals=signals,
                 )
-            selected.append((name, last - first, model))
+            )
         offset = end
 
     if variable and not force_channels:
-        present = {
-            signal.sig_name
-            for _, _, model in selected
-            if model is not None
-            for signal in model.selected_header.signals
-        }
+        present = {signal.sig_name for window in selected for signal in window.signals}
         channels = [channel for channel in channels if available[channel] in present]
         wanted_names = [available[channel] for channel in channels]
     if not variable:
-        first_loaded = next(
-            (model for _, _, model in selected if model is not None), None
-        )
-        signal_header = (
-            reference_header if first_loaded is None else first_loaded.source_header
-        )
+        for window in selected:
+            if window.channels:
+                signal_header = headers[window.name]
+                break
     if not channels:
         raise ValueError(
             "No selected channels are present in the requested sample range"
@@ -157,7 +162,7 @@ def read_multi_segment(
 
     reference, unset_signal_fields = _reference_signals(
         selected,
-        reference_header,
+        signal_header,
         channels,
         wanted_names,
         variable,
@@ -179,15 +184,40 @@ def read_multi_segment(
                 fill.append(np.iinfo(dtype).min)
             else:
                 fill.append(0 if marker is None else marker)
+
+    def decode(window):
+        if not window.channels:
+            return None
+        return read_single_segment(
+            headers[window.name],
+            dir_name=dir_name,
+            wfdb_archive=wfdb_archive,
+            start=window.start,
+            stop=window.start + window.length,
+            channels=window.channels,
+            channel_names=None,
+            missing_channels=missing_channels,
+            kind=kind,
+            layout=layout,
+            signal_alignment="aligned",
+            resolution=resolution,
+        )
+
+    # Decode the largest window before allocating the output. Otherwise a
+    # short leading slice can make the largest decoder temporaries overlap
+    # the entire result. The output offsets and headers stay in record order.
+    def sample_count(window):
+        return window.length * sum(s.samps_per_frame or 1 for s in window.signals)
+
+    largest = max(selected, key=sample_count, default=None)
+    first_model = decode(largest) if largest is not None else None
     if expanded:
         values = [
             np.full(frame_count * (signal.samps_per_frame or 1), item, dtype=dtype)
             for signal, item in zip(reference, fill)
         ]
     else:
-        values = np.empty((frame_count, len(reference)), dtype=dtype)
-        for channel, item in enumerate(fill):
-            values[:, channel] = item
+        values = np.full((frame_count, len(reference)), fill, dtype=dtype)
     masks = None
 
     def mark_missing(channel, first, last, missing):
@@ -205,16 +235,13 @@ def read_multi_segment(
         else:
             masks[first:last, channel] = missing
 
-    output_start = 0
-    source_segments = []
-    for name, length, model in selected:
-        output_stop = output_start + length
-        source_segments.append(SourceSegment(name, output_start, output_stop))
-        segment_names = (
-            [signal.sig_name for signal in model.selected_header.signals]
-            if model is not None
-            else []
-        )
+    seen_formats = [set() for _ in reference]
+
+    def copy_segment(window, model):
+        # Keep views of the decoded samples local to this call.
+        output_start = window.output_start
+        output_stop = output_start + window.length
+        segment_names = [signal.sig_name for signal in window.signals]
         for channel, wanted in enumerate(wanted_names):
             local = (
                 channel
@@ -228,31 +255,38 @@ def read_multi_segment(
                 if kind == "digital":
                     mark_missing(channel, first, last, True)
                 continue
+            source_signal = window.signals[local]
+            if source_signal.fmt not in (None, "0"):
+                seen_formats[channel].add(source_signal.fmt)
             source = model.values[local] if expanded else model.values[:, local]
+            missing = None
+            if model.mask is not None:
+                missing = model.mask[local] if expanded else model.mask[:, local]
+                mark_missing(channel, first, last, missing)
             if variable and kind == "digital":
-                source_signal = model.selected_header.signals[local]
                 source = _rescale_segment_values(
                     source,
-                    None
-                    if model.mask is None
-                    else model.mask[local]
-                    if expanded
-                    else model.mask[:, local],
+                    missing,
                     source_signal,
                     reference[channel],
                     resolution,
                     wanted,
-                    name,
+                    window.name,
                 )
             if expanded:
                 values[channel][first:last] = source
-                if kind == "digital" and model.mask is not None:
-                    mark_missing(channel, first, last, model.mask[local])
             else:
                 values[first:last, channel] = source
-                if kind == "digital" and model.mask is not None:
-                    mark_missing(channel, first, last, model.mask[:, local])
-        output_start = output_stop
+
+    if largest is not None:
+        copy_segment(largest, first_model)
+        del first_model
+    source_segments = []
+    for window in selected:
+        first = window.output_start
+        source_segments.append(SourceSegment(window.name, first, first + window.length))
+        if window is not largest:
+            copy_segment(window, decode(window))
 
     if kind == "digital":
         if expanded:
@@ -285,22 +319,6 @@ def read_multi_segment(
     selected_header = _header._ParsedSingleSegmentHeader(
         selected_fields, tuple(reference), parsed.comments
     )
-    seen_formats = [set() for _ in reference]
-    for _, _, model in selected:
-        if model is None:
-            continue
-        names = [signal.sig_name for signal in model.selected_header.signals]
-        for channel, wanted in enumerate(wanted_names):
-            local = (
-                channel
-                if not variable
-                else (names.index(wanted) if wanted in names else None)
-            )
-            if local is None:
-                continue
-            fmt = model.selected_header.signals[local].fmt
-            if fmt not in (None, "0"):
-                seen_formats[channel].add(fmt)
     write_formats = tuple(
         next(iter(formats)) if len(formats) == 1 else None for formats in seen_formats
     )
@@ -333,15 +351,7 @@ def _reference_signals(
     selected, signal_header, channels, wanted_names, variable, kind, record_name
 ):
     """Choose flattened channel declarations from the loaded segments."""
-    if not variable:
-        first = next((model for _, _, model in selected if model is not None), None)
-        signals = (
-            first.selected_header.signals
-            if first is not None
-            else tuple(signal_header.signals[channel] for channel in channels)
-        )
-    else:
-        signals = tuple(signal_header.signals[channel] for channel in channels)
+    signals = tuple(signal_header.signals[channel] for channel in channels)
     result = []
     global_mismatches = set()
     for channel, signal in enumerate(signals):
@@ -350,15 +360,11 @@ def _reference_signals(
             values = {name: getattr(signal, name) for name in values}
         else:
             mismatched = set()
-            for _, _, model in selected:
-                if model is None:
-                    continue
-                names = [entry.sig_name for entry in model.selected_header.signals]
+            for window in selected:
+                names = [entry.sig_name for entry in window.signals]
                 if wanted_names[channel] not in names:
                     continue
-                entry = model.selected_header.signals[
-                    names.index(wanted_names[channel])
-                ]
+                entry = window.signals[names.index(wanted_names[channel])]
                 for name in values:
                     if kind == "digital" and name in ("adc_gain", "baseline", "units"):
                         continue
@@ -379,7 +385,7 @@ def _reference_signals(
                         f"Incorrect samples per frame ({entry.samps_per_frame} "
                         f"!= {signal.samps_per_frame}) for signal "
                         f"{wanted_names[channel]} in segment "
-                        f"{model.source_header.record_fields.record_name} "
+                        f"{window.name} "
                         f"of {record_name}"
                     )
             for name in mismatched:
