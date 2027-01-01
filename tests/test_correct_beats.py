@@ -1,5 +1,7 @@
 """Tests for removing extra beats and filling missed beats."""
 
+import tracemalloc
+
 import numpy as np
 import pytest
 
@@ -101,6 +103,32 @@ def test_missing_samples_do_not_hide_beats(length):
     assert len(filled) == len(beats)
     assert np.max(np.abs(filled - beats)) <= 2
     np.testing.assert_array_equal(signal, original)
+
+
+def test_gap_interpolation(monkeypatch):
+    # A single finite sample can border two gaps.
+    signal = np.array([np.nan, 1, 2, 3, np.inf, np.nan, 9, -np.inf, 5, np.nan])
+    signal.flags.writeable = False
+
+    def check_amplitudes(filled, beats, half_width):
+        np.testing.assert_array_equal(filled, [1, 1, 2, 3, 5, 7, 9, 7, 5, 5])
+        return np.ones(len(beats))
+
+    monkeypatch.setattr(processing.peaks, "_beat_amplitudes", check_amplitudes)
+    processing.correct_beats(signal, [1, 6, 8], FS)
+
+
+def test_sparse_gaps_do_not_require_all_valid_indices():
+    signal = np.zeros(1_000_000)
+    signal[::100_000] = np.nan
+    tracemalloc.start()
+    try:
+        processing.correct_beats(signal, [100, 300, 500], FS)
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    # Allow a signal copy and masks, but not another full array of indices.
+    assert peak < 2 * signal.nbytes
 
 
 def test_signal_without_valid_samples():

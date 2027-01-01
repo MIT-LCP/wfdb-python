@@ -465,10 +465,15 @@ def correct_beats(signal, beat_indices, fs, fill_missed=False):
         return beats
     if missing.any():
         # Draw a line across each gap, so that it does not hide the signal around it
+        # Only finite samples bordering a gap can contribute to interpolation.
+        # Avoid gathering every valid index and value in a long recording.
+        border = np.zeros_like(missing)
+        border[1:] = missing[:-1]
+        border[:-1] |= missing[1:]
+        border &= ~missing
+        anchors = np.flatnonzero(border)
         signal = signal.copy()
-        signal[missing] = np.interp(
-            np.flatnonzero(missing), np.flatnonzero(~missing), signal[~missing]
-        )
+        signal[missing] = np.interp(np.flatnonzero(missing), anchors, signal[anchors])
     half_width = max(1, int(round(_AMPLITUDE_HALF_WIDTH * fs)))
     amplitudes = _beat_amplitudes(signal, beats, half_width)
     beats, amplitudes = _remove_extra_beats(beats, amplitudes)
