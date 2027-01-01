@@ -270,7 +270,9 @@ class XQRS:
         """Apply moving wave integration (MWI) with a Ricker (Mexican hat) wavelet.
 
         The wavelet is applied onto the filtered signal, and the square of the
-        integrated signal is saved. The width of the hat is equal to the QRS width.
+        integrated signal is saved. The length of the wavelet is equal to the QRS
+        width. Its width parameter is 4 samples, or 16 ms at sampling frequencies
+        below 250 Hz, where 4 samples would pass T waves as well as QRS complexes.
         After integration, find all local peaks in the MWI signal.
 
         Parameters
@@ -282,7 +284,7 @@ class XQRS:
         N/A
 
         """
-        wavelet_filter = ricker(self.qrs_width, 4)
+        wavelet_filter = ricker(self.qrs_width, min(4, 0.016 * self.fs))
 
         self.sig_i = signal.filtfilt(wavelet_filter, [1], self.sig_f, axis=0) ** 2
 
