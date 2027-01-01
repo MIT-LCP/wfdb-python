@@ -7,6 +7,78 @@ This page lists recent changes in the `wfdb` package (since version 4.0.0) that 
 
 .. towncrier release notes start
 
+Version 7.2.1 (Jan 2027)
+------------------------
+
+This release fixes ``bxb`` and ``average_beats`` for annotations read as
+descriptions, and the headers that ``wfdb_to_wav`` writes for custom output
+files. Reading multi-segment records, splitting long recordings with
+``split_segments``, correcting beats and resampling signals with gaps use less
+memory, with the same results as before.
+
+A few changes can affect existing code:
+
+- ``split_segments``, which is provisional, leaves at least one frame for each
+  row of ``channels_present`` without any channel, so later samples can move
+  to a later frame. It also rejects sequence numbers that go backwards across
+  an integer limit.
+- ``wfdb_to_wav`` with ``write_header=True`` raises ``ValueError`` for a custom
+  output name that is not a valid record name.
+
+**Speed up beat correction**
+  ``processing.correct_beats`` now measures peak-to-peak amplitudes in
+  batches to process long lists of detected beats faster.
+
+**Use annotation descriptions in beat comparisons and averages**
+  ``bxb`` and ``average_beats`` now use the correct beat labels when
+  annotations are read with ``label_fields="description"``. If a description
+  cannot be mapped to a single label, read the numeric codes with
+  ``label_fields="label_store"``.
+
+**Reduce memory use when correcting beats**
+  ``processing.correct_beats`` now uses only the samples bordering gaps to
+  interpolate missing values, reducing peak memory on long recordings.
+
+**Use less memory when reading multi-segment records**
+  ``read_record`` now copies each segment into the combined result before
+  reading the next, so it no longer holds all the decoded segments at once.
+
+**Update the README figure and describe the processing tools**
+  The README, which is also the PyPI project page, has a new figure of heart
+  rate through changes in posture, drawn from a bundled record by a script in
+  docs/figures, and a short section on the processing tools.
+
+**Use less memory when resampling signals with gaps**
+  When the output spacing is less than two input samples, ``resample_sig``
+  now maps the boundaries of missing runs to the output grid. This also
+  reduces memory use in ``resample_singlechan`` and ``resample_multichan``.
+
+**Reject backward jumps across integer limits**
+  ``split_segments`` now rejects decreasing sequence numbers even when the
+  difference wraps to a positive interval. It also reports when the elapsed
+  ticks exceed the range of a signed 64-bit offset.
+
+**Keep gaps for samples without any channels**
+  In ``split_segments``, each all-false row of ``channels_present`` between
+  retained samples now leaves at least one missing frame, even when the
+  timestamps are affected by jitter or clock drift.
+
+**Use less memory when splitting long recordings**
+  ``split_segments`` now compares successive samples in blocks, avoiding
+  several full-length arrays of time differences and gap sizes.
+
+**Note when wabp_detect can find two onsets per pulse**
+  The wabp_detect docstring now says that, as in WFDB C's wabp, a reflected
+  wave can give a second onset in each pulse, as with the subject upright, and
+  suggests checking the onsets against ECG beats.
+
+**Fix wfdb_to_wav headers for custom output files**
+  ``wfdb_to_wav`` with ``write_header=True`` and a custom ``output_filename`` now
+  writes the header next to the .wav file and refers to that file. Previously,
+  the header was written to the current directory under the name of the input
+  record and referred to the default .wav file. A custom name that is not a
+  valid record name now raises ValueError before anything is written.
+
 Version 7.2.0 (Dec 2026)
 ------------------------
 
