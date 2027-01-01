@@ -131,7 +131,7 @@ heart_rate = processing.compute_hr(len(ecg), beats, fs)
 | Detect pulse onsets in arterial blood pressure | `wabp_detect` |
 | Find the P, QRS and T wave boundaries | `delineate` |
 | Remove extra beats and fill missed ones | `correct_beats` |
-| Measure the delay between the beats of two signals | `signal_delay` |
+| Measure the delay between the beats of two signals | `signal_delay`, `signal_delay_record` |
 | Compare detections with reference annotations | `bxb`, `compare_annotations` |
 | Average beats and summarize signal quality | `average_beats`, `signal_quality` |
 | Resample signals and annotations | `resample_sig`, `resample_ann` |
