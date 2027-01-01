@@ -1,9 +1,10 @@
 """Draw the README figure, in light and dark versions.
 
-The figure shows heart rate and blood pressure during head-up tilts, from
-record 12726 of the Physiologic Response to Changes in Posture database on
-PhysioNet (https://physionet.org/content/prcp/), which is in ``sample-data``.
-Run it from the root of the repository, with the ``plot`` extra installed:
+The figure shows the heart rate of a volunteer through a series of head-up
+tilts and stand-ups, from record 12726 of the Physiologic Response to Changes
+in Posture database on PhysioNet (https://physionet.org/content/prcp/), which
+is in ``sample-data``. Run it from the root of the repository, with the
+``plot`` extra installed:
 
     uv run --extra plot python docs/figures/readme_figure.py
 """
@@ -24,25 +25,27 @@ THEMES = {
         "text": "#191919",
         "muted": "#666666",
         "grid": "#e6e6e6",
-        "band": "#efefef",
-        "ecg": "#257de0",
-        "systolic": "#f47230",
-        "diastolic": "#00b894",
+        "band": "#ececec",
+        "line": "#257de0",
     },
     "dark": {
         "surface": "#0d1117",
         "text": "#efefef",
         "muted": "#9c9c9c",
         "grid": "#2a2f36",
-        "band": "#1f252d",
-        "ecg": "#338ced",
-        "systolic": "#e76624",
-        "diastolic": "#00a888",
+        "band": "#222a33",
+        "line": "#338ced",
     },
 }
-# Short windows to show in full, in seconds from the start of the record
-WINDOWS = {"A": ("Supine", 250.0), "B": ("Tilted to 75°", 450.0)}
-WINDOW_LENGTH = 5.0
+# Seconds of ECG to show in full, from the start of the record
+STRIPS = {"Lying flat": 120.0, "Tilted upright": 480.0}
+STRIP_LENGTH = 5.0
+# Event notes that start and end each change in posture
+POSTURES = {
+    "Initiate slow tilt up": ("Slow tilt", "Conclude slow tilt down"),
+    "Initiate rapid tilt up": ("Rapid tilt", "Conclude rapid tilt down"),
+    "Stand up": ("Standing", "Transition back to supine"),
+}
 
 
 def running_median(values, width=15):
@@ -53,141 +56,105 @@ def running_median(values, width=15):
 
 
 def load():
-    """Read the record, detect its beats and measure each beat."""
-    record = wfdb.read_record("sample-data/12726", layout="uniform", channels=[0, 1, 2])
+    """Read the ECG and events, and detect the heartbeats."""
+    record = wfdb.read_record("sample-data/12726", layout="uniform", channels=[1])
     events = wfdb.read_annotations("sample-data/12726.anI")
     fs = record.metadata.fs
-    abp, ecg, angle = (record.signals.values[:, i] for i in range(3))
+    ecg = record.signals.values[:, 0]
     beats = processing.xqrs_detect(ecg, fs, verbose=False)
+
+    notes = list(zip(events.sample_indices / fs / 60, events.notes))
+    postures = [
+        (label, start, next(t for t, n in notes if t > start and n == end))
+        for start, note in notes
+        if note in POSTURES
+        for label, end in [POSTURES[note]]
+    ]
+    # The ECG electrodes lost contact during the first stand-up
+    lost_at = next(t for t, n in notes if n.startswith("Lost ECG"))
+    lost = (lost_at, next(t for t, n in notes if t > lost_at and "supine" in n))
+
+    # The recording ends with an artifact, followed by a flat line
+    ends = np.flatnonzero(np.abs(np.diff(ecg)) > 0.01)[-1] - 10 * fs
 
     minutes = beats[1:] / fs / 60
     rate = 60 * fs / np.diff(beats)
-    systolic = np.array([abp[a:b].max() for a, b in zip(beats[:-1], beats[1:])])
-    diastolic = np.array([abp[a:b].min() for a, b in zip(beats[:-1], beats[1:])])
-
-    # The subject stood up twice, and the ECG electrodes lost contact during
-    # the first time
-    notes = list(zip(events.sample_indices / fs / 60, events.notes))
-    standing = [
-        (a, next(b for b, n in notes if b > a and n.startswith("Transition")))
-        for a, note in notes
-        if note == "Stand up"
-    ]
-    lost_at = next(a for a, n in notes if n.startswith("Lost ECG"))
-    lost = (lost_at, next(b for b, n in notes if b > lost_at and n.startswith("Tr")))
-
-    keep = (rate > 35) & (rate < 150) & (diastolic > 20)
+    keep = (rate > 35) & (rate < 150) & (beats[1:] < ends)
     keep &= (minutes < lost[0]) | (minutes > lost[1])
-    trends = [minutes[keep]] + [
-        running_median(v[keep]) for v in (rate, systolic, diastolic)
-    ]
-    # Break the lines where beats are missing
-    breaks = np.flatnonzero(np.diff(minutes[keep]) > 5 / 60) + 1
-    trends = [np.insert(v.astype(float), breaks, np.nan) for v in trends]
+    minutes, rate = minutes[keep], rate[keep]
+    trend = running_median(rate)
+    # Break the line where beats are missing
+    gaps = np.flatnonzero(np.diff(minutes) > 5 / 60) + 1
     return {
         "fs": fs,
-        "abp": abp,
         "ecg": ecg,
-        "angle": angle,
         "beats": beats,
-        "beat_minutes": minutes[keep],
-        "beat_rate": rate[keep],
-        "trends": trends,
-        "standing": standing,
+        "minutes": minutes,
+        "rate": rate,
+        "trend_minutes": np.insert(minutes, gaps, np.nan),
+        "trend": np.insert(trend, gaps, np.nan),
+        "postures": postures,
         "lost": lost,
+        "length": len(ecg) / fs / 60,
     }
-
-
-def style(ax, colors):
-    ax.spines[["top", "right"]].set_visible(False)
-    ax.grid(axis="y", color=colors["grid"], linewidth=0.6)
-    ax.set_axisbelow(True)
 
 
 def draw(data, colors):
     """Draw the figure with the given colors."""
     fs = data["fs"]
-    fig = Figure(figsize=(9, 7))
-    outer = fig.add_gridspec(
-        2, 1, height_ratios=[2.5, 1.5], hspace=0.28, left=0.08, right=0.97,
-        top=0.87, bottom=0.07,
+    fig = Figure(figsize=(9, 5.2))
+    grid = fig.add_gridspec(
+        2, 2, height_ratios=[1.5, 1], hspace=0.55, wspace=0.08, left=0.08,
+        right=0.98, top=0.83, bottom=0.1,
     )  # fmt: skip
-    trend_grid = outer[0].subgridspec(3, 1, height_ratios=[0.55, 1, 1], hspace=0.25)
-    window_grid = outer[1].subgridspec(2, 2, hspace=0.15, wspace=0.08)
-    ax_angle = fig.add_subplot(trend_grid[0])
-    ax_rate = fig.add_subplot(trend_grid[1], sharex=ax_angle)
-    ax_bp = fig.add_subplot(trend_grid[2], sharex=ax_angle)
 
-    # Trends over the whole record
-    for ax in (ax_angle, ax_rate, ax_bp):
-        style(ax, colors)
-        for a, b in data["standing"]:
-            ax.axvspan(a, b, color=colors["band"], linewidth=0, zorder=0)
-    minutes = np.arange(len(data["angle"]))[::50] / fs / 60
-    angle = data["angle"][::50]
-    ax_angle.fill_between(minutes, angle, color=colors["muted"], alpha=0.25, lw=0)
-    ax_angle.plot(minutes, angle, color=colors["muted"], linewidth=1)
-    ax_angle.set(ylim=(-5, 90), yticks=[0, 75], ylabel="Tilt (°)")
-    for a, b in data["standing"]:
-        ax_angle.text((a + b) / 2, 40, "Standing", ha="center", va="center",
-                      color=colors["muted"], fontsize=8)  # fmt: skip
+    # Heart rate over the whole record, with each change in posture shaded
+    ax = fig.add_subplot(grid[0, :])
+    ax.spines[["top", "right"]].set_visible(False)
+    ax.grid(axis="y", color=colors["grid"], linewidth=0.6)
+    ax.set_axisbelow(True)
+    for label, start, end in data["postures"]:
+        ax.axvspan(start, end, color=colors["band"], linewidth=0, zorder=0)
+        ax.text((start + end) / 2, 101, label, ha="center", va="bottom",
+                fontsize=8, color=colors["muted"])  # fmt: skip
+    ax.plot(data["minutes"], data["rate"], ".", markersize=1.2, alpha=0.25,
+            color=colors["line"], markeredgecolor="none")  # fmt: skip
+    ax.plot(data["trend_minutes"], data["trend"], color=colors["line"], lw=1.6)
+    ax.text(sum(data["lost"]) / 2, 52, "ECG lost", ha="center", fontsize=8,
+            color=colors["muted"])  # fmt: skip
+    ax.set(ylim=(48, 100), xlim=(0, data["length"]))
+    ax.set(ylabel="Heart rate (beats/min)", xlabel="Time (minutes)")
+    for label, start in STRIPS.items():
+        ax.axvline(start / 60, color=colors["text"], linewidth=0.7,
+                   linestyle=(0, (2, 2)))  # fmt: skip
+        ax.annotate(label, (start / 60, 50), xytext=(4, 0),
+                    textcoords="offset points", fontsize=8, va="bottom",
+                    color=colors["text"])  # fmt: skip
 
-    t, rate, systolic, diastolic = data["trends"]
-    ax_rate.plot(data["beat_minutes"], data["beat_rate"], ".", markersize=1.2,
-                 color=colors["ecg"], alpha=0.25, markeredgecolor="none")  # fmt: skip
-    ax_rate.plot(t, rate, color=colors["ecg"], linewidth=1.6)
-    ax_rate.set(ylim=(45, 100), ylabel="Heart rate (bpm)")
-    ax_rate.text(sum(data["lost"]) / 2, 50, "ECG lost", ha="center",
-                 color=colors["muted"], fontsize=8)  # fmt: skip
-
-    ax_bp.plot(t, systolic, color=colors["systolic"], linewidth=1.6)
-    ax_bp.plot(t, diastolic, color=colors["diastolic"], linewidth=1.6)
-    ax_bp.text(0.5, 122, "Systolic", color=colors["text"], fontsize=8)
-    ax_bp.text(0.5, 60, "Diastolic", color=colors["text"], fontsize=8)
-    ax_bp.set(ylim=(40, 135), ylabel="ABP (mmHg)", xlabel="Time (minutes)")
-    ax_bp.set_xlim(0, minutes[-1])
-    for ax in (ax_angle, ax_rate):
-        ax.tick_params(axis="x", length=0, labelbottom=False)
-
-    # A few seconds of the signals, supine and tilted
+    # A few seconds of ECG lying flat and tilted, with the detected beats
     beats = data["beats"]
-    for column, (key, (label, start)) in enumerate(WINDOWS.items()):
-        a, b = int(start * fs), int((start + WINDOW_LENGTH) * fs)
-        seconds = np.arange(a, b) / fs - start
+    for column, (label, start) in enumerate(STRIPS.items()):
+        a, b = int(start * fs), int((start + STRIP_LENGTH) * fs)
+        ecg = data["ecg"][a:b]
         inside = beats[(beats >= a) & (beats < b)]
-        ecg, abp = data["ecg"][a:b], data["abp"][a:b]
-        ax_ecg = fig.add_subplot(window_grid[0, column])
-        ax_abp = fig.add_subplot(window_grid[1, column], sharex=ax_ecg)
-        ax_ecg.plot(seconds, ecg, color=colors["ecg"], linewidth=0.9)
-        ax_ecg.plot(inside / fs - start, data["ecg"][inside] + 0.08 * np.ptp(ecg),
-                    "v", markersize=3.5, color=colors["text"])  # fmt: skip
-        ax_abp.plot(seconds, abp, color=colors["systolic"], linewidth=0.9)
+        strip = fig.add_subplot(grid[1, column])
+        strip.plot(np.arange(a, b) / fs - start, ecg, color=colors["line"], lw=0.9)
+        strip.plot(inside / fs - start, data["ecg"][inside] + 0.1 * np.ptp(ecg),
+                   "v", markersize=3.5, color=colors["text"])  # fmt: skip
         rate = 60 / np.median(np.diff(inside) / fs)
-        ax_ecg.set_title(f"{key}   {label}, {rate:.0f} bpm", fontsize=9, loc="left",
-                         color=colors["text"])  # fmt: skip
-        for ax in (ax_ecg, ax_abp):
-            ax.spines[["top", "right"]].set_visible(False)
-            ax.set_xlim(0, WINDOW_LENGTH)
-        ax_ecg.set_yticks([])
-        ax_ecg.tick_params(axis="x", length=0, labelbottom=False)
-        ax_abp.set_ylim(40, 130)
+        strip.set_title(f"{label} ({start / 60:.0f} min): {rate:.0f} beats/min",
+                        fontsize=9, loc="left", color=colors["text"])  # fmt: skip
+        strip.spines[["top", "right", "left"]].set_visible(False)
+        strip.set(xlim=(0, STRIP_LENGTH), yticks=[], xlabel="Time (seconds)")
         if column == 0:
-            ax_ecg.set_ylabel("ECG")
-            ax_abp.set(ylabel="ABP (mmHg)", xlabel="Time (seconds)")
-        else:
-            ax_abp.tick_params(axis="y", labelleft=False)
-        for ax in (ax_angle, ax_rate, ax_bp):
-            ax.axvline(start / 60, color=colors["text"], linewidth=0.6,
-                       linestyle=(0, (2, 2)))  # fmt: skip
-        ax_angle.text(start / 60, 90, key, fontsize=8, fontweight="bold",
-                      color=colors["text"], ha="center", va="bottom")  # fmt: skip
+            strip.set_ylabel("ECG")
 
-    fig.suptitle("Heart rate and blood pressure during head-up tilt", x=0.08,
-                 ha="left", fontsize=12, fontweight="bold", y=0.97)  # fmt: skip
+    fig.suptitle("Heart rate through changes in posture", x=0.08, ha="left",
+                 fontsize=12, fontweight="bold", y=0.96)  # fmt: skip
     fig.text(
-        0.08, 0.915,
-        "Record 12726, Physiologic Response to Changes in Posture (PhysioNet). "
-        "Beats detected with wfdb.processing.xqrs_detect.",
+        0.08, 0.895,
+        "Record 12726 of the Physiologic Response to Changes in Posture "
+        "database, with beats detected by wfdb.processing.xqrs_detect",
         fontsize=8, color=colors["muted"],
     )  # fmt: skip
     return fig
@@ -209,8 +176,7 @@ def main():
             "savefig.facecolor": colors["surface"],
         }
         with rc_context(settings):
-            fig = draw(data, colors)
-            fig.savefig(OUTPUT / f"readme-{theme}.png", dpi=160)
+            draw(data, colors).savefig(OUTPUT / f"readme-{theme}.png", dpi=160)
 
 
 if __name__ == "__main__":
