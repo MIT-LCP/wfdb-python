@@ -264,6 +264,39 @@ class TestProcessing:
 
         assert np.flatnonzero(np.isnan(y)).tolist() == [88, 89]
 
+    @pytest.mark.parametrize("fs_target", [7, 18, 23])
+    def test_resample_gap_boundaries(self, fs_target):
+        # Two gaps separated by a single good sample may touch on the
+        # output grid. Keep the good sample if the grid hits it exactly.
+        x = np.ones(12)
+        gaps = np.array([0, 1, 3, 5, 6, 11])
+        x[gaps] = np.nan
+        y, _ = processing.resample_sig(x, fs=12, fs_target=fs_target)
+
+        # Compare distances in integer units of 1 / fs_target input samples.
+        positions = np.arange(fs_target) * len(x)
+        expected = np.any(
+            abs(positions[:, None] - gaps * fs_target) < fs_target, axis=1
+        )
+        np.testing.assert_array_equal(np.isnan(y), expected)
+        np.testing.assert_allclose(y[~expected], 1)
+
+    def test_resample_sparse_gap_memory(self):
+        x = np.ones(100_000)
+        x[50_000] = np.nan
+        tracemalloc.start()
+        try:
+            y, _ = processing.resample_sig(x, fs=100, fs_target=400)
+            peak = tracemalloc.get_traced_memory()[1]
+        finally:
+            tracemalloc.stop()
+
+        np.testing.assert_array_equal(
+            np.flatnonzero(np.isnan(y)), np.arange(199_997, 200_004)
+        )
+        # Building integer arrays for every output sample used over 22 MiB.
+        assert peak < 16 * 2**20
+
     @pytest.mark.parametrize(
         "gap, expected", [([500], [50]), (list(range(501, 509)), [50, 51])]
     )
