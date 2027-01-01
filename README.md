@@ -7,15 +7,21 @@ published on [PhysioNet](https://physionet.org/), and supported cloud storage.
 [![PyPI](https://img.shields.io/pypi/v/wfdb)](https://pypi.org/project/wfdb/)
 [![Docs](https://img.shields.io/badge/docs-online-blue)](https://wfdb.readthedocs.io/)
 
+The figure below was made with WFDB Python from a record of the
+[Physiologic Response to Changes in Posture](https://physionet.org/content/prcp/)
+database, in which a volunteer on a tilt table was tilted upright and stood up
+several times. WFDB Python reads the ECG and the event annotations, and detects
+the heartbeats.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/MIT-LCP/wfdb-python/main/docs/figures/readme-dark.png">
-  <img alt="Heart rate and blood pressure over 55 minutes of head-up tilts and standing, with a few seconds of ECG and arterial blood pressure supine and tilted" src="https://raw.githubusercontent.com/MIT-LCP/wfdb-python/main/docs/figures/readme-light.png">
+  <img alt="Heart rate over 55 minutes, rising during each tilt and stand-up, with five seconds of ECG lying flat at 63 beats per minute and tilted upright at 78 beats per minute" src="https://raw.githubusercontent.com/MIT-LCP/wfdb-python/main/docs/figures/readme-light.png">
 </picture>
 
-*Heart rate rises and the blood pressure waveform changes shape when the subject
-is tilted upright, in record 12726 of the
-[Physiologic Response to Changes in Posture](https://physionet.org/content/prcp/)
-database. The figure is drawn with WFDB Python from the copy in `sample-data`; see
+*Top: heart rate through the recording. The grey bands mark the slow tilts,
+rapid tilts and stand-ups, and the heart rate rises during each one. Bottom:
+five seconds of ECG lying flat and tilted upright, at the times marked in the
+top panel, with the detected beats (▼). The script that draws the figure is
 [`docs/figures/readme_figure.py`](https://github.com/MIT-LCP/wfdb-python/blob/main/docs/figures/readme_figure.py).*
 
 ## Install
