@@ -346,12 +346,17 @@ def split_segments(
     return segments
 
 
-def _check_increasing(intervals, name, slack=0.0):
+def _check_increasing(intervals, name, slack=0.0, *, sequence=None):
     """Check intervals between samples, in frames, from times or sequence.
 
     ``slack`` is how far, in frames, an interval can be below half a frame.
     """
-    backwards = np.flatnonzero(intervals <= 0)
+    if sequence is None:
+        backwards = np.flatnonzero(intervals <= 0)
+    else:
+        # Subtracting 64-bit counters can wrap a backward jump to a positive
+        # interval. Compare adjacent values in their original dtype.
+        backwards = np.flatnonzero(sequence[1:] <= sequence[:-1])
     if backwards.size:
         index = int(backwards[0]) + 1
         raise ValueError(
@@ -410,10 +415,14 @@ def _sequence_frames(sequence, sequence_fs, fs, n_samples):
     sequence = np.asarray(sequence)
     if sequence.shape != (n_samples,) or not np.issubdtype(sequence.dtype, np.integer):
         raise ValueError("sequence must have one integer for each sample")
+    if int(sequence[-1]) - int(sequence[0]) > np.iinfo(np.int64).max:
+        raise ValueError("The sequence spans too many ticks for a 64-bit offset")
     ticks = sequence.astype(np.int64) - np.int64(sequence[0])
     # Multiply before dividing. Rounding the rate ratio first can move an
     # exact half-frame just below the boundary or accumulate drift over time.
-    _check_increasing(np.diff(ticks) * fs / sequence_fs, "sequence numbers")
+    _check_increasing(
+        np.diff(ticks) * fs / sequence_fs, "sequence numbers", sequence=sequence
+    )
     frames = np.floor(ticks * fs / sequence_fs + 0.5).astype(np.int64)
     same = np.flatnonzero(np.diff(frames) < 1)
     if same.size:

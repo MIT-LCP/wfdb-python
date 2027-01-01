@@ -436,6 +436,37 @@ def test_sequence_gaps():
     assert np.isnan(filled.fill(np.ones(20))[10:13]).all()
 
 
+@pytest.mark.parametrize(
+    "sequence",
+    [
+        np.array([2**64 - 1, 0], dtype=np.uint64),
+        np.array([2**63 - 1, -(2**63)], dtype=np.int64),
+    ],
+)
+def test_sequence_backwards_across_integer_limit(sequence):
+    """A counter reset must not look like a one-tick step."""
+    with pytest.raises(ValueError, match="sample 1 is not after sample 0"):
+        wfdb.split_segments(np.zeros(2), fs=1, sequence=sequence, sequence_fs=1)
+
+
+def test_sequence_across_signed_limit():
+    """Unsigned ticks can cross the signed limit without a reset."""
+    sequence = np.array([2**63 - 2, 2**63 - 1, 2**63 + 2], dtype=np.uint64)
+    first, second = wfdb.split_segments(
+        np.zeros(3), fs=1, sequence=sequence, sequence_fs=1
+    )
+    assert first.n_frames == 2
+    assert second.frame == 4
+    assert second.gap_frames == 2
+
+
+def test_sequence_span_too_large():
+    """The relative tick offset must fit in a signed 64-bit integer."""
+    sequence = np.array([0, 2**62, 2**63], dtype=np.uint64)
+    with pytest.raises(ValueError, match="too many ticks"):
+        wfdb.split_segments(np.zeros(3), fs=1, sequence=sequence, sequence_fs=1)
+
+
 def test_sequence_with_uneven_ticks():
     """Frames that are not a whole number of ticks are rounded."""
     sequence = np.round(np.arange(300) * 1000 / 300).astype(int)
