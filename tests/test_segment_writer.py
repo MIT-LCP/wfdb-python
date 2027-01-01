@@ -1,7 +1,10 @@
 """Writing multi-segment records one segment at a time."""
 
 import datetime
+import json
 import os
+import re
+import warnings
 
 import fsspec
 import numpy as np
@@ -415,3 +418,571 @@ def test_write_segments_layout_header(tmp_path):
         ["0", "0", "0", "0", "0", "V"],
         ["0", "0", "0", "0", "0", "ABP"],
     ]
+
+
+def _source_record(tmp_path, name, channels, *, fs=100, kind="digital"):
+    """Write a single-segment record with explicit calibration and read it."""
+    dat_name = f"{name}.dat"
+    arrays = [np.asarray(channel["samples"], dtype="<i2") for channel in channels]
+    interleaved = np.column_stack(arrays)
+    (tmp_path / dat_name).write_bytes(interleaved.tobytes())
+
+    lines = [f"{name} {len(channels)} {fs} {interleaved.shape[0]}"]
+    for index, channel in enumerate(channels):
+        column = interleaved[:, index]
+        init_value = int(column[0])
+        checksum = (int(np.sum(column, dtype=np.int64)) + 32768) % 65536 - 32768
+        gain = channel.get("gain")
+        gain_text = "0" if gain is None else str(gain)
+        baseline = channel.get("baseline")
+        units = channel.get("units", "mV")
+        adc_zero = channel.get("adc_zero", 0)
+        if baseline is None:
+            calibration = f"{gain_text}/{units}"
+        else:
+            calibration = f"{gain_text}({baseline})/{units}"
+        lines.append(
+            f"{dat_name} 16 {calibration} 16 {adc_zero} "
+            f"{init_value} {checksum} 0 {channel['name']}"
+        )
+
+    (tmp_path / f"{name}.hea").write_text("\n".join(lines) + "\n")
+    return wfdb.read_record(tmp_path / name, kind=kind, layout="uniform")
+
+
+@pytest.mark.parametrize("header_encoding", ["classic", "json"])
+@pytest.mark.parametrize("kind", ["digital", "physical"])
+@pytest.mark.parametrize(
+    ("baseline", "adc_zero", "units", "expected_baseline"),
+    [
+        (12, 0, "mV", 12),
+        (None, 1024, "uV", 1024),
+    ],
+)
+def test_uncalibrated_single_segment(
+    tmp_path, header_encoding, kind, baseline, adc_zero, units, expected_baseline
+):
+    """A single uncalibrated segment stays uncalibrated in the layout header."""
+    samples = np.array(
+        [
+            expected_baseline - 200,
+            expected_baseline,
+            expected_baseline + 50,
+            expected_baseline + 300,
+        ],
+        dtype=np.int16,
+    )
+    source = _source_record(
+        tmp_path,
+        "src",
+        [
+            {
+                "name": "x",
+                "samples": samples,
+                "gain": None,
+                "baseline": baseline,
+                "adc_zero": adc_zero,
+                "units": units,
+            }
+        ],
+        kind=kind,
+    )
+
+    with wfdb.SegmentedRecordWriter(
+        tmp_path / "rec", fs=100, header_encoding=header_encoding
+    ) as writer:
+        writer.add(source)
+
+    layout_text = (tmp_path / "rec_layout.hea").read_text()
+    assert "None" not in layout_text
+    if header_encoding == "classic":
+        signal_line = layout_text.splitlines()[1]
+        assert signal_line.split()[2] == f"0({expected_baseline})/{units}"
+    else:
+        payload = json.loads(layout_text)
+        signal_obj = payload["files"][0]["signals"][0]
+        assert "adc_gain" not in signal_obj
+        assert signal_obj["baseline"] == expected_baseline
+        assert signal_obj["units"] == units
+
+    layout = wfdb.read_header(tmp_path / "rec_layout")
+    assert (layout.signals[0].adc_gain, layout.signals[0].baseline) == (
+        None,
+        expected_baseline,
+    )
+    assert layout.signals[0].units == units
+
+    master = wfdb.read_header(tmp_path / "rec")
+    assert master.n_signals == 1
+    assert master.n_frames == len(samples)
+    assert master.layout == "variable"
+    assert [(seg.name, seg.n_frames) for seg in master.segments] == [
+        ("rec_layout", 0),
+        ("rec_0001", len(samples)),
+    ]
+    assert wfdb.check_record(str(tmp_path / "rec")) == []
+
+    expected_physical = (samples.astype(np.float64) - expected_baseline) / 200.0
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        digital = wfdb.read_record(tmp_path / "rec", kind="digital", layout="uniform")
+    assert (
+        digital.metadata.signals[0].adc_gain,
+        digital.metadata.signals[0].baseline,
+    ) == (None, expected_baseline)
+    assert not np.any(np.ma.getmaskarray(digital.signals.values))
+    np.testing.assert_array_equal(np.ma.getdata(digital.signals.values[:, 0]), samples)
+    np.testing.assert_allclose(
+        digital.to_physical().signals.values[:, 0], expected_physical
+    )
+
+    physical = wfdb.read_record(tmp_path / "rec", kind="physical", layout="uniform")
+    np.testing.assert_allclose(physical.signals.values[:, 0], expected_physical)
+
+    segmented = wfdb.read_segments(tmp_path / "rec", kind="digital", layout="uniform")
+    assert (
+        segmented.channel_header.signals[0].adc_gain,
+        segmented.channel_header.signals[0].baseline,
+    ) == (None, expected_baseline)
+    assert (
+        segmented.metadata.channels[0].logical.adc_gain,
+        segmented.metadata.channels[0].logical.baseline,
+    ) == (None, expected_baseline)
+    seg_signal = segmented.segments[0].data.metadata.signals[0]
+    assert (seg_signal.adc_gain, seg_signal.baseline) == (None, expected_baseline)
+    np.testing.assert_array_equal(
+        np.ma.getdata(segmented.segments[0].data.signals.values[:, 0]), samples
+    )
+
+
+@pytest.mark.parametrize("header_encoding", ["classic", "json"])
+@pytest.mark.parametrize("baselines", [(0, 0), (10, 10), (10, 25)])
+def test_uncalibrated_multiple_segments(tmp_path, header_encoding, baselines):
+    """All-uncalibrated segments stay uncalibrated with the first baseline."""
+    first_base, second_base = baselines
+    first_samples = np.array(
+        [first_base - 100, first_base, first_base + 200, first_base + 300],
+        dtype=np.int16,
+    )
+    second_samples = np.array(
+        [second_base - 200, second_base + 50, second_base + 100, second_base + 400],
+        dtype=np.int16,
+    )
+    first = _source_record(
+        tmp_path,
+        "src1",
+        [{"name": "x", "samples": first_samples, "gain": None, "baseline": first_base}],
+    )
+    second = _source_record(
+        tmp_path,
+        "src2",
+        [
+            {
+                "name": "x",
+                "samples": second_samples,
+                "gain": None,
+                "baseline": second_base,
+            }
+        ],
+    )
+
+    with wfdb.SegmentedRecordWriter(
+        tmp_path / "rec", fs=100, header_encoding=header_encoding
+    ) as writer:
+        writer.add(first)
+        writer.add(second)
+
+    assert "None" not in (tmp_path / "rec_layout.hea").read_text()
+    layout = wfdb.read_header(tmp_path / "rec_layout")
+    assert (layout.signals[0].adc_gain, layout.signals[0].baseline) == (
+        None,
+        first_base,
+    )
+    assert wfdb.check_record(str(tmp_path / "rec")) == []
+
+    expected_digital = np.concatenate(
+        [first_samples, second_samples + (first_base - second_base)]
+    )
+    expected_physical = np.concatenate(
+        [
+            (first_samples.astype(np.float64) - first_base) / 200.0,
+            (second_samples.astype(np.float64) - second_base) / 200.0,
+        ]
+    )
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        digital = wfdb.read_record(tmp_path / "rec", kind="digital", layout="uniform")
+    assert not np.any(np.ma.getmaskarray(digital.signals.values))
+    np.testing.assert_array_equal(
+        np.ma.getdata(digital.signals.values[:, 0]), expected_digital
+    )
+
+    physical = wfdb.read_record(tmp_path / "rec", kind="physical", layout="uniform")
+    np.testing.assert_allclose(physical.signals.values[:, 0], expected_physical)
+    np.testing.assert_allclose(
+        digital.to_physical().signals.values[:, 0], expected_physical
+    )
+
+    segmented = wfdb.read_segments(tmp_path / "rec", kind="digital", layout="uniform")
+    assert (
+        segmented.channel_header.signals[0].adc_gain,
+        segmented.channel_header.signals[0].baseline,
+    ) == (None, first_base)
+    assert (
+        segmented.metadata.channels[0].logical.adc_gain,
+        segmented.metadata.channels[0].logical.baseline,
+    ) == (None, first_base)
+    assert [
+        (seg.data.metadata.signals[0].adc_gain, seg.data.metadata.signals[0].baseline)
+        for seg in segmented.segments
+    ] == [(None, first_base), (None, second_base)]
+
+
+@pytest.mark.parametrize("header_encoding", ["classic", "json"])
+@pytest.mark.parametrize(
+    ("first_cal", "second_cal", "expected_layout"),
+    [
+        ((None, 10), (100.0, 25), (200.0, 10)),
+        ((100.0, 25), (None, 10), (200.0, 10)),
+        ((None, 10), (200.0, 25), (200.0, 25)),
+        ((200.0, 25), (None, 10), (200.0, 25)),
+        ((None, 10), (400.0, 25), (400.0, 25)),
+        ((400.0, 25), (None, 10), (400.0, 25)),
+    ],
+)
+def test_mixed_uncalibrated_and_calibrated_segments(
+    tmp_path, header_encoding, first_cal, second_cal, expected_layout
+):
+    """Mixed segments compare uncalibrated channels at gain 200."""
+    first_gain, first_base = first_cal
+    second_gain, second_base = second_cal
+    first_samples = np.array(
+        [first_base - 100, first_base, first_base + 50, first_base + 200],
+        dtype=np.int16,
+    )
+    second_samples = np.array(
+        [second_base - 200, second_base + 25, second_base + 100, second_base + 300],
+        dtype=np.int16,
+    )
+    first = _source_record(
+        tmp_path,
+        "src1",
+        [
+            {
+                "name": "x",
+                "samples": first_samples,
+                "gain": first_gain,
+                "baseline": first_base,
+            }
+        ],
+    )
+    second = _source_record(
+        tmp_path,
+        "src2",
+        [
+            {
+                "name": "x",
+                "samples": second_samples,
+                "gain": second_gain,
+                "baseline": second_base,
+            }
+        ],
+    )
+
+    with wfdb.SegmentedRecordWriter(
+        tmp_path / "rec", fs=100, header_encoding=header_encoding
+    ) as writer:
+        writer.add(first)
+        writer.add(second)
+
+    assert "None" not in (tmp_path / "rec_layout.hea").read_text()
+    layout = wfdb.read_header(tmp_path / "rec_layout")
+    assert (layout.signals[0].adc_gain, layout.signals[0].baseline) == expected_layout
+    assert wfdb.check_record(str(tmp_path / "rec")) == []
+
+    first_eff = 200.0 if first_gain is None else first_gain
+    second_eff = 200.0 if second_gain is None else second_gain
+    expected_physical = np.concatenate(
+        [
+            (first_samples.astype(np.float64) - first_base) / first_eff,
+            (second_samples.astype(np.float64) - second_base) / second_eff,
+        ]
+    )
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        digital = wfdb.read_record(tmp_path / "rec", kind="digital", layout="uniform")
+    assert not np.any(np.ma.getmaskarray(digital.signals.values))
+    np.testing.assert_allclose(
+        digital.to_physical().signals.values[:, 0], expected_physical
+    )
+
+    physical = wfdb.read_record(tmp_path / "rec", kind="physical", layout="uniform")
+    np.testing.assert_allclose(physical.signals.values[:, 0], expected_physical)
+
+    segmented = wfdb.read_segments(tmp_path / "rec", kind="digital", layout="uniform")
+    assert (
+        segmented.channel_header.signals[0].adc_gain,
+        segmented.channel_header.signals[0].baseline,
+    ) == expected_layout
+    assert (
+        segmented.metadata.channels[0].logical.adc_gain,
+        segmented.metadata.channels[0].logical.baseline,
+    ) == expected_layout
+    assert [
+        (seg.data.metadata.signals[0].adc_gain, seg.data.metadata.signals[0].baseline)
+        for seg in segmented.segments
+    ] == [first_cal, second_cal]
+
+
+@pytest.mark.parametrize("header_encoding", ["classic", "json"])
+@pytest.mark.parametrize(
+    ("segments", "layout_cal", "warn_gain"),
+    [
+        ([(None, 12)], (100.0, 5), "200.0"),
+        ([(None, 12)], (200.0, 5), None),
+        ([(None, 12)], (400.0, -3), None),
+        ([(None, 12), (100.0, 0)], (150.0, 5), "200.0"),
+        ([(None, 12), (400.0, 0)], (300.0, 5), "400.0"),
+        ([(None, 12), (400.0, 0)], (400.0, 5), None),
+    ],
+)
+def test_uncalibrated_with_layout_calibration(
+    tmp_path, header_encoding, segments, layout_cal, warn_gain
+):
+    """layout_calibration compares uncalibrated segments against gain 200."""
+    sources = []
+    expected_physical_parts = []
+    for index, (gain, base) in enumerate(segments):
+        samples = np.array(
+            [base - 400, base, base + 200, base + 400],
+            dtype=np.int16,
+        )
+        sources.append(
+            _source_record(
+                tmp_path,
+                f"src{index}",
+                [{"name": "x", "samples": samples, "gain": gain, "baseline": base}],
+            )
+        )
+        eff_gain = 200.0 if gain is None else gain
+        expected_physical_parts.append((samples.astype(np.float64) - base) / eff_gain)
+    expected_physical = np.concatenate(expected_physical_parts)
+
+    if warn_gain is not None:
+        with pytest.warns(
+            UserWarning, match=rf"{re.escape(warn_gain)}.*loses precision"
+        ):
+            with wfdb.SegmentedRecordWriter(
+                tmp_path / "rec",
+                fs=100,
+                layout_calibration={"x": layout_cal},
+                header_encoding=header_encoding,
+            ) as writer:
+                for source in sources:
+                    writer.add(source)
+    else:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            with wfdb.SegmentedRecordWriter(
+                tmp_path / "rec",
+                fs=100,
+                layout_calibration={"x": layout_cal},
+                header_encoding=header_encoding,
+            ) as writer:
+                for source in sources:
+                    writer.add(source)
+
+    assert "None" not in (tmp_path / "rec_layout.hea").read_text()
+    layout = wfdb.read_header(tmp_path / "rec_layout")
+    assert (layout.signals[0].adc_gain, layout.signals[0].baseline) == layout_cal
+    assert wfdb.check_record(str(tmp_path / "rec")) == []
+
+    physical = wfdb.read_record(tmp_path / "rec", kind="physical", layout="uniform")
+    np.testing.assert_allclose(physical.signals.values[:, 0], expected_physical)
+
+    if warn_gain is None:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            digital = wfdb.read_record(
+                tmp_path / "rec", kind="digital", layout="uniform"
+            )
+    else:
+        with pytest.warns(RuntimeWarning, match="Loss of precision"):
+            digital = wfdb.read_record(
+                tmp_path / "rec", kind="digital", layout="uniform"
+            )
+    assert (
+        digital.metadata.signals[0].adc_gain,
+        digital.metadata.signals[0].baseline,
+    ) == layout_cal
+    np.testing.assert_allclose(
+        digital.to_physical().signals.values[:, 0], expected_physical
+    )
+
+    segmented = wfdb.read_segments(tmp_path / "rec", kind="digital", layout="uniform")
+    assert (
+        segmented.channel_header.signals[0].adc_gain,
+        segmented.channel_header.signals[0].baseline,
+    ) == layout_cal
+    assert (
+        segmented.metadata.channels[0].logical.adc_gain,
+        segmented.metadata.channels[0].logical.baseline,
+    ) == layout_cal
+    assert [
+        (seg.data.metadata.signals[0].adc_gain, seg.data.metadata.signals[0].baseline)
+        for seg in segmented.segments
+    ] == segments
+
+
+@pytest.mark.parametrize("header_encoding", ["classic", "json"])
+def test_multichannel_mixed_calibrated_and_uncalibrated(tmp_path, header_encoding):
+    """Calibrated and uncalibrated channels work together across segments and gaps."""
+    ii_samples = np.array([-390, 10, 210, 410], dtype=np.int16)
+    raw1_samples = np.array([-205, -5, 95, 195], dtype=np.int16)
+    raw2_samples = np.array([-185, 15, 215, 415], dtype=np.int16)
+    pleth_samples = np.array([-100, 0, 50, 200], dtype=np.int16)
+
+    seg1 = _source_record(
+        tmp_path,
+        "src1",
+        [
+            {
+                "name": "II",
+                "samples": ii_samples,
+                "gain": 400.0,
+                "baseline": 10,
+                "units": "mV",
+            },
+            {
+                "name": "Raw",
+                "samples": raw1_samples,
+                "gain": None,
+                "baseline": -5,
+                "units": "mV",
+            },
+        ],
+    )
+    seg2 = _source_record(
+        tmp_path,
+        "src2",
+        [
+            {
+                "name": "Raw",
+                "samples": raw2_samples,
+                "gain": None,
+                "baseline": 15,
+                "units": "mV",
+            },
+            {
+                "name": "Pleth",
+                "samples": pleth_samples,
+                "gain": 100.0,
+                "baseline": 0,
+                "units": "NU",
+            },
+        ],
+    )
+
+    with wfdb.SegmentedRecordWriter(
+        tmp_path / "rec", fs=100, header_encoding=header_encoding
+    ) as writer:
+        writer.add(seg1, start=START)
+        writer.add(seg2, start=START + _seconds(0.1))
+
+    assert "None" not in (tmp_path / "rec_layout.hea").read_text()
+    layout = wfdb.read_header(tmp_path / "rec_layout")
+    assert [
+        (sig.name, sig.adc_gain, sig.baseline, sig.units) for sig in layout.signals
+    ] == [
+        ("II", 400.0, 10, "mV"),
+        ("Raw", None, -5, "mV"),
+        ("Pleth", 100.0, 0, "NU"),
+    ]
+
+    master = wfdb.read_header(tmp_path / "rec")
+    assert master.n_signals == 3
+    assert master.n_frames == 14
+    assert master.layout == "variable"
+    assert [(seg.name, seg.n_frames) for seg in master.segments] == [
+        ("rec_layout", 0),
+        ("rec_0001", 4),
+        ("~", 6),
+        ("rec_0002", 4),
+    ]
+    assert wfdb.check_record(str(tmp_path / "rec")) == []
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        digital = wfdb.read_record(tmp_path / "rec", kind="digital", layout="uniform")
+    assert [
+        (sig.name, sig.adc_gain, sig.baseline) for sig in digital.metadata.signals
+    ] == [
+        ("II", 400.0, 10),
+        ("Raw", None, -5),
+        ("Pleth", 100.0, 0),
+    ]
+    mask = np.ma.getmaskarray(digital.signals.values)
+    expected_mask = np.ones((14, 3), dtype=bool)
+    expected_mask[:4, :2] = False
+    expected_mask[10:, 1:] = False
+    np.testing.assert_array_equal(mask, expected_mask)
+
+    data = np.ma.getdata(digital.signals.values)
+    np.testing.assert_array_equal(data[:4, 0], ii_samples)
+    np.testing.assert_array_equal(data[:4, 1], raw1_samples)
+    np.testing.assert_array_equal(data[10:, 1], raw2_samples - 20)
+    np.testing.assert_array_equal(data[10:, 2], pleth_samples)
+
+    expected_physical = np.full((14, 3), np.nan, dtype=np.float64)
+    expected_physical[:4, 0] = (ii_samples.astype(np.float64) - 10) / 400.0
+    expected_physical[:4, 1] = (raw1_samples.astype(np.float64) - (-5)) / 200.0
+    expected_physical[10:, 1] = (raw2_samples.astype(np.float64) - 15) / 200.0
+    expected_physical[10:, 2] = pleth_samples.astype(np.float64) / 100.0
+
+    physical = wfdb.read_record(tmp_path / "rec", kind="physical", layout="uniform")
+    np.testing.assert_allclose(
+        physical.signals.values, expected_physical, equal_nan=True
+    )
+    np.testing.assert_allclose(
+        digital.to_physical().signals.values, expected_physical, equal_nan=True
+    )
+
+    segmented = wfdb.read_segments(tmp_path / "rec", kind="digital", layout="uniform")
+    assert [
+        (sig.name, sig.adc_gain, sig.baseline)
+        for sig in segmented.channel_header.signals
+    ] == [
+        ("II", 400.0, 10),
+        ("Raw", None, -5),
+        ("Pleth", 100.0, 0),
+    ]
+    assert [
+        (seg.name, seg.master_start, seg.master_stop) for seg in segmented.segments
+    ] == [
+        ("rec_0001", 0, 4),
+        ("~", 4, 10),
+        ("rec_0002", 10, 14),
+    ]
+    assert segmented.segments[1].data is None
+    assert [
+        (sig.name, sig.adc_gain, sig.baseline)
+        for sig in segmented.segments[0].data.metadata.signals
+    ] == [("II", 400.0, 10), ("Raw", None, -5)]
+    assert [
+        (sig.name, sig.adc_gain, sig.baseline)
+        for sig in segmented.segments[2].data.metadata.signals
+    ] == [("Raw", None, 15), ("Pleth", 100.0, 0)]
+    np.testing.assert_array_equal(
+        np.ma.getdata(segmented.segments[0].data.signals.values[:, 0]), ii_samples
+    )
+    np.testing.assert_array_equal(
+        np.ma.getdata(segmented.segments[0].data.signals.values[:, 1]), raw1_samples
+    )
+    np.testing.assert_array_equal(
+        np.ma.getdata(segmented.segments[2].data.signals.values[:, 0]), raw2_samples
+    )
+    np.testing.assert_array_equal(
+        np.ma.getdata(segmented.segments[2].data.signals.values[:, 1]), pleth_samples
+    )
