@@ -1,10 +1,11 @@
 """Channel selection keeps the current per-channel fields aligned."""
 
+import numpy as np
 import pytest
 
 import wfdb
 from tests._legacy_reader import read_mutable_record
-from wfdb.io import _header
+from wfdb.io import _header, _signal
 
 
 def test_current_channel_view_reflects_in_place_edits():
@@ -58,6 +59,54 @@ def test_expanded_selection_keeps_samples_per_frame_with_each_channel():
     assert selected.sig_name == ["ECG_2", "ECG_1"]
     assert selected.samps_per_frame == [2, 1]
     assert [len(values) for values in selected.e_d_signal] == [8, 4]
+
+
+@pytest.mark.parametrize("fmt, dtype", [("16", "<i2"), ("61", ">i2"), ("32", "<i4")])
+@pytest.mark.parametrize("layout", ["uniform", "expanded"])
+def test_read_selected_channels_in_chunks(tmp_path, monkeypatch, fmt, dtype, layout):
+    """Read whole frames from a byte offset and return channels in request order."""
+    path = tmp_path / "mixed"
+    path.with_suffix(".hea").write_text(
+        "mixed 3 125 11\n"
+        f"mixed.dat {fmt}x2+7 200/mV 0 0 0 0 0 A\n"
+        f"mixed.dat {fmt}+7 200/mV 0 0 0 0 0 B\n"
+        f"mixed.dat {fmt}+7 200/mV 0 0 0 0 0 C\n"
+    )
+    frames = np.arange(44, dtype=dtype).reshape(11, 4)
+    frames[6, 3] = np.iinfo(dtype).min
+    path.with_suffix(".dat").write_bytes(b"header!" + frames.tobytes())
+    options = dict(layout=layout, kind="digital", start=2, stop=11)
+    full = wfdb.read_record(path, **options).signals.values
+
+    # Two complete frames per read, with one left for the last read.
+    limit = 2 * frames[0].nbytes + 1
+    monkeypatch.setattr(_signal, "_SELECTED_CHUNK_BYTES", limit)
+    fromfile = _signal.util.fromfile
+
+    def bounded_read(fp, dtype, count):
+        assert 0 < count * np.dtype(dtype).itemsize <= limit
+        return fromfile(fp, dtype, count)
+
+    monkeypatch.setattr(_signal.util, "fromfile", bounded_read)
+    selected = wfdb.read_record(path, channels=[2, 0], **options).signals.values
+    for out, source in enumerate([2, 0]):
+        actual = selected[out] if layout == "expanded" else selected[:, out]
+        expected = full[source] if layout == "expanded" else full[:, source]
+        np.testing.assert_array_equal(actual, expected)
+        np.testing.assert_array_equal(
+            np.ma.getmaskarray(actual), np.ma.getmaskarray(expected)
+        )
+
+
+def test_read_selected_channel_checks_unselected_tail(tmp_path):
+    """An incomplete last frame is an error even if the selected sample is present."""
+    path = tmp_path / "short"
+    path.with_suffix(".hea").write_text(
+        "short 2 125 3\nshort.dat 16 200/mV\nshort.dat 16 200/mV\n"
+    )
+    path.with_suffix(".dat").write_bytes(bytes(10))
+    with pytest.raises(ValueError, match=r"short.dat.*10 bytes.*12 bytes"):
+        wfdb.read_record(path, channels=[0], layout="uniform")
 
 
 def test_variable_layout_selection_projects_layout_header_channels():
