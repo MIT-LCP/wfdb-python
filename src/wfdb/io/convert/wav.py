@@ -4,7 +4,7 @@ import struct
 
 import numpy as np
 
-from wfdb.io import Record, download
+from wfdb.io import Record, _header, download
 from wfdb.io._coreio import (
     _check_source_pn_dir,
     _open_input_file,
@@ -57,7 +57,10 @@ def wfdb_to_wav(
         default value of '', then the output filename will be 'REC.wav'.
     write_header : bool, optional
         Whether to write (True) or not to write (False) a header file to
-        accompany the generated WAV file. The default value is 'False'.
+        accompany the generated WAV file. The default value is 'False'. The
+        header is written next to the WAV file, with the same name before
+        '.wav', so with a custom `output_filename` that name must be a valid
+        record name.
 
     Returns
     -------
@@ -127,6 +130,13 @@ def wfdb_to_wav(
     if custom_output:
         if not output_filename.endswith(".wav"):
             raise Exception("Name of output file must end in '.wav'")
+        # Check the header's record name before writing anything
+        header_name = os.path.basename(output_filename)[: -len(".wav")]
+        if write_header and _header._RECORD_NAME.fullmatch(header_name) is None:
+            raise ValueError(
+                "With write_header, the name of the output file before '.wav' "
+                f"is the record name, so it {_header._RECORD_NAME_RULE}"
+            )
     else:
         output_filename = record_name_out + ".wav"
 

@@ -1549,6 +1549,21 @@ class TestWfdbToWav:
         np.testing.assert_array_equal(record.signals.values, expected.signals.values)
         assert (work / "100.hea").read_text() == "existing header"
 
+    @pytest.mark.parametrize("name", ["my excerpt.wav", "a.b.wav", ".wav", "-a.wav"])
+    def test_write_header_invalid_record_name(self, tmp_path, monkeypatch, name):
+        """A name that can't be a record name fails before writing anything."""
+        record_path = os.path.abspath("sample-data/100")
+        monkeypatch.chdir(tmp_path)
+        with pytest.raises(ValueError, match="record name"):
+            wfdb_to_wav(
+                record_path, sampto=100, output_filename=name, write_header=True
+            )
+        assert list(tmp_path.iterdir()) == []
+
+        # Without a header, the name is only a file name
+        wfdb_to_wav(record_path, sampto=100, output_filename=name)
+        assert [p.name for p in tmp_path.iterdir()] == [name]
+
     def test_write_header_multiple_excerpts(self, tmp_path, monkeypatch):
         """Each custom output keeps its own header."""
         record_path = os.path.abspath("sample-data/100")
