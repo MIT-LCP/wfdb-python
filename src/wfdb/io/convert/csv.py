@@ -485,7 +485,9 @@ def csv2ann(
             print("onset,description format detected")
         if not header:
             df_CSV.columns = ["onset", "description"]
-        df_out = _check_events(df_CSV)
+        df_out = _check_events(df_CSV).sort_values(
+            "onset", kind="stable", ignore_index=True
+        )
     elif df_CSV.shape[1] == 3:
         if verbose:
             print("onset,duration,description format detected")
