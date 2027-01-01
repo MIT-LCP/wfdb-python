@@ -1,17 +1,26 @@
 # WFDB for Python
 
 Read, write, and analyze physiologic waveforms and annotations in the
-[WFDB format](https://wfdb.io/). WFDB-Python works with local files, records
+[WFDB format](https://wfdb.io/). WFDB Python works with local files, records
 published on [PhysioNet](https://physionet.org/), and supported cloud storage.
 
 [![PyPI](https://img.shields.io/pypi/v/wfdb)](https://pypi.org/project/wfdb/)
 [![Docs](https://img.shields.io/badge/docs-online-blue)](https://wfdb.readthedocs.io/)
 
-![ECG example](https://raw.githubusercontent.com/MIT-LCP/wfdb-python/main/demo-img.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/MIT-LCP/wfdb-python/main/docs/figures/readme-dark.png">
+  <img alt="Heart rate and blood pressure over 55 minutes of head-up tilts and standing, with a few seconds of ECG and arterial blood pressure supine and tilted" src="https://raw.githubusercontent.com/MIT-LCP/wfdb-python/main/docs/figures/readme-light.png">
+</picture>
+
+*Heart rate rises and the blood pressure waveform changes shape when the subject
+is tilted upright, in record 12726 of the
+[Physiologic Response to Changes in Posture](https://physionet.org/content/prcp/)
+database. The figure is drawn with WFDB Python from the copy in `sample-data`; see
+[`docs/figures/readme_figure.py`](https://github.com/MIT-LCP/wfdb-python/blob/main/docs/figures/readme_figure.py).*
 
 ## Install
 
-WFDB-Python requires Python 3.11 or newer:
+WFDB Python requires Python 3.11 or newer:
 
 ```sh
 pip install wfdb
@@ -24,7 +33,7 @@ Some features need optional dependencies, which can be installed as extras:
 - `plot`: plot records and annotations with Matplotlib
 - `all`: all of the above
 
-For example, to install WFDB-Python with all optional dependencies:
+For example, to install WFDB Python with all optional dependencies:
 
 ```sh
 pip install "wfdb[all]"
@@ -88,9 +97,7 @@ record.plot(
 )
 ```
 
-For a local annotation, pass its filename, such as
-`"path/to/record.atr"`. `plot_wfdb` also accepts `RecordData` directly, while
-continuing to support legacy `Record` objects.
+For a local annotation, pass its filename, such as `"path/to/record.atr"`.
 
 For a multi-segment record, plot the original pieces and gaps together:
 
@@ -98,6 +105,35 @@ For a multi-segment record, plot the original pieces and gaps together:
 segments = wfdb.read_segments("path/to/record", layout="uniform")
 segments.plot()  # one figure with segment boundaries and shaded gaps
 ```
+
+## Process signals
+
+Detect heartbeats in the ECG and compute the heart rate:
+
+```python
+from wfdb import processing
+
+fs = record.metadata.fs
+ecg = record.signals.values[:, 0]
+beats = processing.xqrs_detect(ecg, fs, verbose=False)
+heart_rate = processing.compute_hr(len(ecg), beats, fs)
+```
+
+| Task | API |
+| --- | --- |
+| Detect QRS complexes in an ECG | `xqrs_detect`, `gqrs_detect` |
+| Detect pulse onsets in arterial blood pressure | `wabp_detect` |
+| Find the P, QRS and T wave boundaries | `delineate` |
+| Remove extra beats and fill missed ones | `correct_beats` |
+| Measure the delay between the beats of two signals | `signal_delay` |
+| Compare detections with reference annotations | `bxb`, `compare_annotations` |
+| Average beats and summarize signal quality | `average_beats`, `signal_quality` |
+| Resample signals and annotations | `resample_sig`, `resample_ann` |
+
+See the [processing tools](https://wfdb.readthedocs.io/en/latest/processing.html)
+for all of them. To split timestamped samples from a monitoring system into
+segments that can be written as a WFDB record, see `split_segments` in the
+[writing guide](https://wfdb.readthedocs.io/en/latest/io-guide.html).
 
 ## Write records
 
@@ -173,25 +209,18 @@ for `check_record()` and `check_dataset()`.
   [source locations](https://wfdb.readthedocs.io/en/latest/io-guide.html#source-locations).
 - **Archives:** Read and write `.wfdb` archives. See the
   [archive guide](https://wfdb.readthedocs.io/en/latest/io-guide.html#wfdb-archives).
-- **Signal processing:** Resample signals and detect beats with the
-  [processing tools](https://wfdb.readthedocs.io/en/latest/processing.html).
 - **Conversions:** See the
   [conversion guide](https://wfdb.readthedocs.io/en/latest/convert.html).
 
 ## Upgrading
 
-In 7.0, `physionet`, `aiohttp` and `matplotlib` are optional: install
-`wfdb[cloud]`, `wfdb[plot]` or `wfdb[all]` if you need them. Header comments
-keep the space after the `#`, `read_wav` returns the samples as stored, and
-the writers follow the WFDB specification more strictly. The
+Since 7.0, `physionet`, `aiohttp` and `matplotlib` are optional: install
+`wfdb[cloud]`, `wfdb[plot]` or `wfdb[all]` if you need them. Since 6.0,
+`read_record` returns `RecordData` instead of a mutable `Record` or
+`MultiRecord`. The functions of earlier versions, such as `rdrecord`, `rdann`
+and `wrsamp`, are still available. The
 [migration guide](https://wfdb.readthedocs.io/en/latest/migration.html) lists
-these changes and what to do about each.
-
-In 6.0, `read_record` returns `RecordData` instead of a mutable `Record` or
-`MultiRecord`. `read_signals` has been removed; use `read_record` instead.
-Use `read_segments` when you need uncombined segments, or `rdrecord` when you
-need a mutable legacy object. The legacy API remains available. The migration
-guide also maps the old fields and calls to their replacements.
+the changes in each major version and what to do about each.
 
 ## Documentation and community
 
@@ -201,11 +230,11 @@ walks through bundled sample data offline. Report bugs and request features
 in the [issue tracker](https://github.com/MIT-LCP/wfdb-python/issues).
 
 See [DEVELOPING.md](https://github.com/MIT-LCP/wfdb-python/blob/main/DEVELOPING.md)
-to contribute. If you use WFDB-Python in research, please cite its
+to contribute. If you use WFDB Python in research, please cite its
 [PhysioNet publication](https://physionet.org/content/wfdb-python/).
 
-WFDB-Python follows the open
+WFDB Python follows the open
 [WFDB specifications](https://github.com/wfdb/wfdb-spec/) and is inspired by
-the original [WFDB Software Package](https://physionet.org/content/wfdb/).
+WFDB C, the original [WFDB Software Package](https://physionet.org/content/wfdb/).
 The [WFDB project website](https://wfdb.io/) introduces the format and its
 other implementations.
