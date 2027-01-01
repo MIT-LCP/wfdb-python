@@ -98,6 +98,14 @@ def wabp_detect(
     - if no pulse is found while learning, the quiet-period timer starts at
       0, where ``wabp`` leaves it unset.
 
+    A reflected wave can make a second peak in each pulse almost as large as
+    the first, especially with the subject upright, and ``wabp`` then finds an
+    onset before each peak. In record 12726 of the Physiologic Response to
+    Changes in Posture database, while the subject is tilted to 75 degrees,
+    both ``wabp`` and this function find 1,805 onsets for 941 heartbeats. If
+    an ECG is available, check the onsets against its beats, such as those of
+    :func:`xqrs_detect`.
+
     Examples
     --------
     >>> import wfdb
