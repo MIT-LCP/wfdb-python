@@ -16,6 +16,7 @@ generated and real annotation files. It does not use or derive from the
 """
 
 import bisect
+import copy
 import math
 from dataclasses import dataclass, field
 
@@ -144,12 +145,34 @@ class _Intervals:
         return self.max_ends[k - 1] >= t if closed else self.max_ends[k - 1] > t
 
 
-def _label_store(annotation):
-    """The annotation codes of an Annotation, from its symbols if needed."""
-    if annotation.label_store is not None:
-        return np.asarray(annotation.label_store)
-    codes = annotation.convert_label_attribute("symbol", "label_store", inplace=False)
-    return np.asarray(codes)
+def _beat_labels(annotation, field):
+    """Return the requested codes or symbols, converting an available field."""
+    labels = getattr(annotation, field)
+    if labels is not None:
+        return labels
+    if len(annotation.sample) == 0:
+        return []
+    fields = annotation.get_label_fields()
+    if not fields:
+        raise ValueError("Annotations need label_store, symbol, or description")
+
+    # Building the label map can reformat custom labels, even with inplace=False.
+    if annotation.custom_labels is not None:
+        annotation = copy.copy(annotation)
+        annotation.custom_labels = copy.deepcopy(annotation.custom_labels)
+    if fields[0] != "description":
+        return annotation.convert_label_attribute(fields[0], field, inplace=False)
+
+    # A shared description cannot distinguish two codes. Only reject it if used.
+    table = annotation.create_label_map(inplace=False).dropna(subset=["description"])
+    unique = table.drop_duplicates("description", keep=False)
+    labels = unique.set_index("description")[field].reindex(annotation.description)
+    if labels.isna().any():
+        raise ValueError(
+            "Each description must identify one label. "
+            "Read the annotations with label_fields='label_store'."
+        )
+    return labels.to_numpy()
 
 
 @dataclass
@@ -532,6 +555,12 @@ def bxb(
     BxbResult
         The comparison matrix and the data for its statistics.
 
+    Raises
+    ------
+    ValueError
+        If the sampling frequency is missing or a description used in place
+        of a code or symbol does not identify exactly one label.
+
     Examples
     --------
     >>> import wfdb
@@ -555,7 +584,7 @@ def bxb(
         if ann.fs and ann.fs != fs:
             sample = np.floor(sample * (fs / ann.fs) + 0.5).astype(np.int64)
         samples.append(sample)
-        codes = _label_store(ann)
+        codes = _beat_labels(ann, "label_store")
         subtype = (
             np.zeros(len(sample), dtype=int)
             if ann.subtype is None
