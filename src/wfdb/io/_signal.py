@@ -14,6 +14,7 @@ MIN_I32 = -2147483648
 
 CHECKSUM_MODULUS = 65536
 _FORMAT8_PREFIX_CHUNK_BYTES = 8 * 1024 * 1024
+_SELECTED_CHUNK_BYTES = 256 * 1024
 # The smallest and largest blocks in which to read a remote FLAC file, in bytes
 MIN_FLAC_BLOCK_SIZE = 64 * 1024
 MAX_FLAC_BLOCK_SIZE = 5 * 1024 * 1024
@@ -1180,13 +1181,14 @@ def _rd_segment(
                 count = (sampto - sampfrom) * samps_per_frame[channel]
                 signals[output] = np.zeros(count, dtype=f"int{return_res}")
             continue
-        # Get the list of all signals contained in the dat file
+        # Read the selected channels in file order.
         datsignals = _rd_dat_signals(
             file_name=fn,
             dir_name=dir_name,
             pn_dir=pn_dir,
             fmt=w_fmt[fn],
             n_sig=len(datchannel[fn]),
+            channels=r_w_channel[fn],
             sig_len=sig_len,
             byte_offset=w_byte_offset[fn],
             samps_per_frame=w_samps_per_frame[fn],
@@ -1199,9 +1201,8 @@ def _rd_segment(
             wfdb_archive=wfdb_archive,
         )
 
-        # Copy over the wanted signals
-        for cn in range(len(out_dat_channel[fn])):
-            signals[out_dat_channel[fn][cn]] = datsignals[r_w_channel[fn][cn]]
+        for output, values in zip(out_dat_channel[fn], datsignals, strict=True):
+            signals[output] = values
 
     return signals
 
@@ -1255,8 +1256,9 @@ def _rd_dat_signals(
     no_file=False,
     sig_data=None,
     wfdb_archive=None,
+    channels=None,
 ):
-    """Read all signals from a WFDB dat file.
+    """Read the requested signals from a WFDB dat file.
 
     Parameters
     ----------
@@ -1295,6 +1297,8 @@ def _rd_dat_signals(
     wfdb_archive : WFDBArchive, optional
         An open .wfdb archive to read the signal files from instead of
         `dir_name` or `pn_dir`.
+    channels : list, optional
+        Indices relative to this file. By default, read every channel.
 
     Returns
     -------
@@ -1389,6 +1393,23 @@ def _rd_dat_signals(
             end_frame=sampto,
             wfdb_archive=wfdb_archive,
         )
+    elif (
+        channels is not None
+        and len(channels) < n_sig
+        and fmt in ("16", "61", "32")
+        and not any(skew)
+        and pn_dir is None
+    ):
+        # These samples are already in their final digital format on disk.
+        with _open_dat_file(file_name, dir_name, wfdb_archive) as fp:
+            fp.seek(start_byte)
+            selected = _read_selected_channels(
+                fp, fmt, read_len, samps_per_frame, channels
+            )
+        if selected is not None:
+            return selected
+        # Report a short read with the same file and header sizes as a full read.
+        data_to_read = None
     else:
         data_to_read = _rd_dat_file(
             file_name,
@@ -1407,7 +1428,8 @@ def _rd_dat_signals(
         not no_file
         and fmt not in COMPRESSED_FMTS
         and (
-            data_to_read.nbytes < _required_byte_num("read", fmt, n_read_samples)
+            data_to_read is None
+            or data_to_read.nbytes < total_read_bytes
             # A skewed channel can need frames beyond sampto, which the file may
             # lack without that showing up as a short read.
             or available_frames < sampto
@@ -1503,7 +1525,7 @@ def _rd_dat_signals(
     # Integrity check of signal shape after reading
     _check_sig_dims(signal, read_len, n_sig, samps_per_frame)
 
-    return signal
+    return signal if channels is None else [signal[ch] for ch in channels]
 
 
 def _dat_read_params(
@@ -1651,6 +1673,33 @@ def _required_byte_num(mode, fmt, n_samp):
     return int(n_bytes)
 
 
+def _open_dat_file(file_name, dir_name, wfdb_archive):
+    """Open a signal file from an archive, local directory or cloud URI."""
+    if wfdb_archive is not None:
+        return wfdb_archive.open(file_name)
+    return _coreio._fsspec_open(_coreio._join_path(dir_name, file_name), "rb")
+
+
+def _read_selected_channels(fp, fmt, n_frames, samps_per_frame, channels):
+    """Copy selected channels from whole frames, returning None on a short read."""
+    dtype = np.dtype(DATA_LOAD_TYPES[fmt])
+    offsets = np.cumsum([0, *samps_per_frame]).tolist()
+    width = offsets[-1]
+    chunk_frames = max(1, _SELECTED_CHUNK_BYTES // (width * dtype.itemsize))
+    outputs = [np.empty((n_frames, samps_per_frame[ch]), dtype) for ch in channels]
+    for start in range(0, n_frames, chunk_frames):
+        stop = min(start + chunk_frames, n_frames)
+        count = (stop - start) * width
+        block = util.fromfile(fp, dtype=dtype, count=count)
+        if block.size != count:
+            return None
+        frames = block.reshape(-1, width)
+        for ch, output in zip(channels, outputs, strict=True):
+            output[start:stop] = frames[:, offsets[ch] : offsets[ch + 1]]
+        del frames, block
+    return [output.reshape(-1) for output in outputs]
+
+
 def _rd_dat_file(
     file_name, dir_name, pn_dir, fmt, start_byte, n_samp, wfdb_archive=None
 ):
@@ -1712,17 +1761,8 @@ def _rd_dat_file(
         element_count = n_samp
         byte_count = n_samp * BYTES_PER_SAMPLE[fmt]
 
-    # Dat file in a .wfdb archive
-    if wfdb_archive is not None:
-        with wfdb_archive.open(file_name) as fp:
-            fp.seek(start_byte)
-            sig_data = util.fromfile(
-                fp, dtype=np.dtype(DATA_LOAD_TYPES[fmt]), count=element_count
-            )
-
-    # Local or cloud dat file
-    elif pn_dir is None:
-        with _coreio._fsspec_open(_coreio._join_path(dir_name, file_name), "rb") as fp:
+    if wfdb_archive is not None or pn_dir is None:
+        with _open_dat_file(file_name, dir_name, wfdb_archive) as fp:
             fp.seek(start_byte)
             sig_data = util.fromfile(
                 fp, dtype=np.dtype(DATA_LOAD_TYPES[fmt]), count=element_count
