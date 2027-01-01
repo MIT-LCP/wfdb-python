@@ -1339,6 +1339,35 @@ class TestCsv2Ann:
         assert ann.symbol == ['"', '"']
         assert ann.aux_note == ["p-wave", "qrs"]
 
+    @pytest.mark.parametrize("header", [True, False])
+    @pytest.mark.parametrize(
+        "columns, rows, samples, notes",
+        [
+            ("onset,description", "0.5,001\n1.0,002\n", [50, 100], ["001", "002"]),
+            (
+                "onset,duration,description",
+                "0.5,,001\n1.0,0.5,002\n",
+                [50, 100, 150],
+                ["001", "(002", "002)"],
+            ),
+        ],
+    )
+    def test_numeric_descriptions(
+        self, tmp_path, header, columns, rows, samples, notes
+    ):
+        """Keep leading zeros in event codes in memory and on disk."""
+        csv_file = tmp_path / "events.csv"
+        csv_file.write_text((columns + "\n" if header else "") + rows)
+
+        ann = csv2ann(str(csv_file), fs=100, header=header, record_only=True)
+        assert ann.aux_note == notes
+        assert ann.sample.tolist() == samples
+
+        csv2ann(str(csv_file), fs=100, header=header, write_dir=str(tmp_path))
+        saved = wfdb.read_annotations(tmp_path / "events.atr")
+        assert saved.aux_note == notes
+        assert saved.sample.tolist() == samples
+
     def test_time_onsets_rounded(self, tmp_path):
         """Time onsets are rounded to the nearest sample, not truncated."""
         csv_file = tmp_path / "example.csv"

@@ -467,10 +467,14 @@ def csv2ann(
     # NOTE: No need to write input checks here since the Annotation class
     # should handle them (except verifying the CSV input format which is for
     # Pandas)
+    # Keep descriptions such as "001" as text. Without a header the second
+    # column can be either a description or a duration.
     if header:
-        df_CSV = pd.read_csv(file_name, delimiter=delimiter)
+        df_CSV = pd.read_csv(file_name, delimiter=delimiter, dtype={"description": str})
     else:
-        df_CSV = pd.read_csv(file_name, delimiter=delimiter, header=None)
+        df_CSV = pd.read_csv(
+            file_name, delimiter=delimiter, header=None, dtype={1: str, 2: str}
+        )
     if verbose:
         print("Successfully read CSV")
 
@@ -488,6 +492,7 @@ def csv2ann(
             print("Converting durations to single time-point events")
         if not header:
             df_CSV.columns = ["onset", "duration", "description"]
+            df_CSV["duration"] = pd.to_numeric(df_CSV["duration"])
         df_out = format_ann_from_df(_check_events(df_CSV))
     else:
         raise Exception("""The number of columns in the CSV was not
