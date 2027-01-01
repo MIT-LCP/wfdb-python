@@ -1390,6 +1390,25 @@ class TestCsv2Ann:
         assert ann.sample.tolist() == [50, 100, 300]
         assert ann.aux_note == ["beat", "(noise", "noise)"]
 
+    @pytest.mark.parametrize("header", [True, False])
+    @pytest.mark.parametrize(
+        "row, column",
+        [
+            ("1,bad,b", "duration"),
+            ("bad,1,b", "onset"),
+            ("1,inf,b", "duration"),
+            ("inf,1,b", "onset"),
+        ],
+    )
+    def test_invalid_time(self, tmp_path, header, row, column):
+        """Identify the invalid field without treating a bad duration as blank."""
+        csv_file = tmp_path / "events.csv"
+        columns = "onset,duration,description\n" if header else ""
+        csv_file.write_text(f"{columns}0.5,,a\n{row}\n")
+
+        with pytest.raises(ValueError, match=f"Row 2 .*invalid {column}"):
+            csv2ann(str(csv_file), fs=100, header=header, record_only=True)
+
     @pytest.mark.parametrize(
         "rows, match",
         [
