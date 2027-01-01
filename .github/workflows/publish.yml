@@ -55,7 +55,7 @@ jobs:
         if: github.event_name != 'workflow_dispatch'
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@v10.4.0
+      - uses: astral-sh/setup-uv@v10.4.2
       - name: Check that the release tag matches the version
         if: github.event_name != 'pull_request'
         env:
