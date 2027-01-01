@@ -4,7 +4,7 @@ import struct
 
 import numpy as np
 
-from wfdb.io import Record, download
+from wfdb.io import Record, _header, download
 from wfdb.io._coreio import (
     _check_source_pn_dir,
     _open_input_file,
@@ -57,7 +57,10 @@ def wfdb_to_wav(
         default value of '', then the output filename will be 'REC.wav'.
     write_header : bool, optional
         Whether to write (True) or not to write (False) a header file to
-        accompany the generated WAV file. The default value is 'False'.
+        accompany the generated WAV file. The default value is 'False'. The
+        header is written next to the WAV file, with the same name before
+        '.wav', so with a custom `output_filename` that name must be a valid
+        record name.
 
     Returns
     -------
@@ -123,9 +126,17 @@ def wfdb_to_wav(
     sig_data = samples.astype(np.int16).reshape((1, -1))
 
     # Start writing the file
-    if output_filename != "":
+    custom_output = output_filename != ""
+    if custom_output:
         if not output_filename.endswith(".wav"):
             raise Exception("Name of output file must end in '.wav'")
+        # Check the header's record name before writing anything
+        header_name = os.path.basename(output_filename)[: -len(".wav")]
+        if write_header and _header._RECORD_NAME.fullmatch(header_name) is None:
+            raise ValueError(
+                "With write_header, the name of the output file before '.wav' "
+                f"is the record name, so it {_header._RECORD_NAME_RULE}"
+            )
     else:
         output_filename = record_name_out + ".wav"
 
@@ -165,7 +176,13 @@ def wfdb_to_wav(
         record.adc_gain = [(r * (1 << shift[i])) for i, r in enumerate(record.adc_gain)]
         record.baseline = [(b - offset[i]) for i, b in enumerate(record.baseline)]
         record.baseline = [(b * (1 << shift[i])) for i, b in enumerate(record.baseline)]
-        record.file_name = record.n_sig * [record_name_out + ".wav"]
+        write_dir = ""
+        wav_name = record_name_out + ".wav"
+        if custom_output:
+            # The header accompanies the WAV file that the caller named
+            write_dir, wav_name = os.path.split(output_filename)
+            record.record_name = wav_name[: -len(".wav")]
+        record.file_name = record.n_sig * [wav_name]
         record.block_size = record.n_sig * [0]
         record.fmt = record.n_sig * ["16"]
         record.samps_per_frame = record.n_sig * [1]
@@ -175,7 +192,7 @@ def wfdb_to_wav(
         record.checksum = _checksums(sig_data.reshape((-1, record.n_sig)))
         record.byte_offset = record.n_sig * [44]
         # Write the header file
-        record.wrheader()
+        record.wrheader(write_dir=write_dir)
 
 
 @warn_deprecated_pn_dir
