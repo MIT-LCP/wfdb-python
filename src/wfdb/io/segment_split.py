@@ -62,13 +62,15 @@ class TimedSegment:
     gap_frames : int or None
         For any segment that follows a gap (regardless of ``reason``), the size
         of the preceding gap in frames, measured from the sequence numbers if
-        given or from the times otherwise. ``None`` for the first segment or
-        when the segment follows the previous one directly.
+        given or from the times otherwise. Each intervening sample without
+        any channel accounts for at least one frame. ``None`` for the first
+        segment or when the segment follows the previous one directly.
     gap_seconds : float or None
         For any segment that follows a gap (regardless of ``reason``), the size
         of the preceding gap in seconds, measured from the sequence numbers if
-        given or from the times otherwise. ``None`` for the first segment or
-        when the segment follows the previous one directly.
+        given or from the times otherwise. The minimum is one frame period
+        per intervening sample without any channel. ``None`` for the first
+        segment or when the segment follows the previous one directly.
     """
 
     start: int
@@ -186,6 +188,8 @@ def split_segments(
         Which channels have a value for each sample, with one row per sample
         and one column per channel. A new segment starts wherever the set of
         channels changes. Samples without any channel are left out, as gaps.
+        Between retained samples, each such row leaves at least one missing
+        frame, including when comparing the gap with ``max_gap``.
     sequence : ndarray of int, optional
         Sequence number of each sample, in increasing order, counting ticks
         of the clock that acquired the samples.
@@ -293,13 +297,15 @@ def split_segments(
         )
 
     first_time = seconds[kept[0]]
+    # The input rows of the samples, if rows without channels were left out
+    skipped_from = kept if kept.size < n_samples else None
     if sequence is None:
         # _seconds already gives times relative to the first sample.
         if kept.size != n_samples:
             seconds = seconds[kept]
             seconds -= first_time
         record_frames, gap_breaks = _frames_from_times(
-            seconds, fs, max_gap, user_breaks
+            seconds, fs, max_gap, user_breaks, skipped_from
         )
     else:
         # Sequence numbers determine all intervals after the first sample.
@@ -344,7 +350,7 @@ def split_segments(
             else:
                 reason = "channels"
             seg_gap_frames, seg_gap_seconds = _gap_before(
-                sample_idx, record_frames, seconds, fs
+                sample_idx, record_frames, seconds, fs, skipped_from
             )
             segments.append(
                 _segment(
@@ -394,7 +400,7 @@ def _interval_blocks(n_samples):
         yield start, min(start + _INTERVAL_BLOCK_SIZE, n_samples - 1)
 
 
-def _gap_before(i, frames, elapsed, fs):
+def _gap_before(i, frames, elapsed, fs, kept=None):
     """Measure a gap only where it will be reported, at a segment start."""
     if i == 0:
         return None, None
@@ -405,19 +411,29 @@ def _gap_before(i, frames, elapsed, fs):
     # A restart after clock drift can move a frame without changing the
     # measured gap. Use the original interval, not the restarted frame count.
     diff = elapsed[i] - elapsed[i - 1]
+    if kept is not None:
+        # Each skipped row accounts for at least one frame, as in the count.
+        diff = max(diff, (kept[i] - kept[i - 1]) / fs)
     interval = diff * fs
     if interval <= 1.5 + _SLACK:
         return None, None
     return int(np.floor(interval + 0.5 + _SLACK)) - 1, float(diff - 1 / fs)
 
 
-def _frames_from_times(elapsed, fs, max_gap, user_breaks=None):
-    """Return the frame of each sample, and where gaps end segments."""
+def _frames_from_times(elapsed, fs, max_gap, user_breaks=None, kept=None):
+    """Return the frame of each sample, and where gaps end segments.
+
+    ``kept`` gives the input row of each sample, if rows were left out.
+    """
     # Store the step to sample i at index i, then accumulate in place.
     record_frames = np.ones(elapsed.size, dtype=np.int64)
     gap_breaks = np.empty(elapsed.size - 1, dtype=bool)
     for start, stop in _interval_blocks(elapsed.size):
         diffs = np.diff(elapsed[start : stop + 1])
+        if kept is not None:
+            # Each skipped row needs a frame even if jitter shortens the
+            # interval. The times can still indicate a longer gap.
+            np.maximum(diffs, np.diff(kept[start : stop + 1]) / fs, out=diffs)
         intervals = diffs * fs
         gaps = intervals > 1.5 + _SLACK
         steps = record_frames[start + 1 : stop + 1]
@@ -435,6 +451,9 @@ def _frames_from_times(elapsed, fs, max_gap, user_breaks=None):
     block_stops = np.r_[block_starts[1:], elapsed.size]
     end = 0
     for block_start, block_stop in zip(block_starts.tolist(), block_stops.tolist()):
+        if kept is not None and block_start:
+            # Leave room for the skipped rows when restarting from the clock.
+            end += int(kept[block_start] - kept[block_start - 1]) - 1
         block = record_frames[block_start:block_stop]
         block[0] = max(int(np.floor(elapsed[block_start] * fs + 0.5 + _SLACK)), end)
         np.cumsum(block, out=block)

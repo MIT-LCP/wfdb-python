@@ -284,6 +284,46 @@ def test_samples_without_channels_are_gaps(max_gap, expected):
 
 
 @pytest.mark.parametrize(
+    ("times", "max_gap"),
+    [
+        ([0, 0.013, 0.020, 0.027, 0.040], None),  # 1.4 frames between kept samples
+        ([0, 0.012, 0.020, 0.028, 0.040], 0.008),  # 6 ms measured, 10 ms minimum
+    ],
+)
+def test_jitter_cannot_hide_an_empty_row(times, max_gap):
+    """The empty row leaves a full frame even when the clock suggests less."""
+    present = np.ones((5, 2), dtype=bool)
+    present[2] = False
+    first, second = wfdb.split_segments(
+        times, fs=100, channels_present=present, max_gap=max_gap
+    )
+    assert (first.n_frames, second.frame, second.reason) == (2, 3, "gap")
+    assert second.gap_frames == 1
+    assert second.gap_seconds == pytest.approx(0.01)
+
+
+def test_fill_preserves_empty_rows_and_longer_gaps():
+    """The first gap has two empty rows. The second also has missing timestamps."""
+    times = [0, 0.007, 0.014, 0.021, 0.031, 0.061]
+    present = np.array([[True], [False], [False], [True], [False], [True]])
+    (segment,) = wfdb.split_segments(
+        times, fs=100, channels_present=present, max_gap=0.03
+    )
+    np.testing.assert_array_equal(
+        segment.fill(np.arange(6)), [0, np.nan, np.nan, 3, np.nan, np.nan, np.nan, 5]
+    )
+
+
+def test_empty_row_after_clock_drift():
+    """Restarting from the clock must still leave room for the empty row."""
+    times = [0, 0.008, 0.016, 0.024, 0.034, 0.044]
+    present = np.ones((6, 1), dtype=bool)
+    present[4] = False
+    first, second = wfdb.split_segments(times, fs=100, channels_present=present)
+    assert second.frame == first.n_frames + 1 == 5
+
+
+@pytest.mark.parametrize(
     ("options", "message"),
     [
         ({"fs": 0}, "fs must be"),

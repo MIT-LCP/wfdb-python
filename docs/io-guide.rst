@@ -579,6 +579,11 @@ segment that follows a gap (regardless of ``reason``), ``gap_frames`` and
 numbers if given or from the times otherwise, and are ``None`` when the
 segment is the first or follows the previous one directly.
 
+If every entry in a row of ``channels_present`` is false, the sample is left
+out. Between retained samples, each such row accounts for at least one
+missing frame, even if the timestamps suggest a shorter gap. This minimum
+also applies to ``gap_seconds`` and the comparison with ``max_gap``.
+
 Where the source says which samples are missing or invalid, check the segments
 against it too. ``split_segments`` and ``TimedSegment`` are provisional, so
 their details may change in a minor release.
