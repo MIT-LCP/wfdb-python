@@ -436,6 +436,37 @@ def test_sequence_gaps():
     assert np.isnan(filled.fill(np.ones(20))[10:13]).all()
 
 
+@pytest.mark.parametrize(
+    "sequence",
+    [
+        np.array([2**64 - 1, 0], dtype=np.uint64),
+        np.array([2**63 - 1, -(2**63)], dtype=np.int64),
+    ],
+)
+def test_sequence_backwards_across_integer_limit(sequence):
+    """A counter reset must not look like a one-tick step."""
+    with pytest.raises(ValueError, match="sample 1 is not after sample 0"):
+        wfdb.split_segments(np.zeros(2), fs=1, sequence=sequence, sequence_fs=1)
+
+
+def test_sequence_across_signed_limit():
+    """Unsigned ticks can cross the signed limit without a reset."""
+    sequence = np.array([2**63 - 2, 2**63 - 1, 2**63 + 2], dtype=np.uint64)
+    first, second = wfdb.split_segments(
+        np.zeros(3), fs=1, sequence=sequence, sequence_fs=1
+    )
+    assert first.n_frames == 2
+    assert second.frame == 4
+    assert second.gap_frames == 2
+
+
+def test_sequence_span_too_large():
+    """The relative tick offset must fit in a signed 64-bit integer."""
+    sequence = np.array([0, 2**62, 2**63], dtype=np.uint64)
+    with pytest.raises(ValueError, match="too many ticks"):
+        wfdb.split_segments(np.zeros(3), fs=1, sequence=sequence, sequence_fs=1)
+
+
 def test_sequence_with_uneven_ticks():
     """Frames that are not a whole number of ticks are rounded."""
     sequence = np.round(np.arange(300) * 1000 / 300).astype(int)
@@ -907,3 +938,41 @@ def test_invalid_breaks(breaks):
     """breaks must be a 1D boolean sequence with one value per sample."""
     with pytest.raises(ValueError, match="one bool for each sample"):
         wfdb.split_segments(np.arange(4) / 10, fs=10, breaks=breaks)
+
+
+@pytest.mark.parametrize("block_size", [1, 3, 4])
+@pytest.mark.parametrize("use_sequence", [False, True])
+def test_gaps_across_interval_blocks(monkeypatch, block_size, use_sequence):
+    """A block boundary must neither skip a gap nor restart the frame count."""
+    monkeypatch.setattr("wfdb.io.segment_split._INTERVAL_BLOCK_SIZE", block_size)
+    ticks = np.array([0, 1, 2, 3, 6, 7, 8, 9, 14, 15, 16, 17, 18, 19])
+    times = ticks / 4
+    options = {}
+    if use_sequence:
+        times[4:] -= 10
+        options = dict(sequence=ticks, sequence_fs=4)
+    present = np.ones((len(ticks), 2), dtype=bool)
+    present[12:, 1] = False
+
+    segments = wfdb.split_segments(
+        times, fs=4, max_gap=0.5, channels_present=present, **options
+    )
+
+    assert _summary(segments) == [(0, 8, 10), (8, 12, 4), (12, 14, 2)]
+    assert [s.reason for s in segments] == ["start", "gap", "channels"]
+    assert [s.frame for s in segments] == [0, 14, 18]
+    np.testing.assert_array_equal(segments[0].frames, ticks[:8])
+    assert (segments[1].gap_frames, segments[1].gap_seconds) == (4, 1.0)
+    assert (segments[2].gap_frames, segments[2].gap_seconds) == (None, None)
+
+
+def test_breaks_outside_kept_range():
+    """A break after the last kept sample must not split the last interval."""
+    present = np.array([[False], [True], [False], [True], [False]])
+    breaks = np.array([True, True, False, False, True])
+    segments = wfdb.split_segments(
+        np.arange(5), fs=1, max_gap=1, channels_present=present, breaks=breaks
+    )
+    assert _summary(segments) == [(1, 4, 3)]
+    np.testing.assert_array_equal(segments[0].samples, [1, 3])
+    np.testing.assert_array_equal(segments[0].frames, [0, 2])

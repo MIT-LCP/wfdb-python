@@ -1,16 +1,18 @@
 """Check direct multi-segment reads and legacy projection boundaries."""
 
 import copy
+import gc
 import pickle
 import shutil
+import weakref
 
 import numpy as np
 import pytest
 
 import wfdb
 from tests._legacy_reader import read_mutable_record
+from wfdb.io import _multi_read_model, signal_values
 from wfdb.io import record as record_module
-from wfdb.io import signal_values
 from wfdb.io.archive import create_archive
 
 
@@ -63,6 +65,67 @@ def test_direct_multi_read_creates_no_record(monkeypatch):
         stop=75004,
     )
     assert read.signals.values.shape == (8, 4)
+
+
+@pytest.mark.parametrize("kind", ["physical", "digital"])
+@pytest.mark.parametrize("layout", ["uniform", "expanded"])
+def test_multi_read_releases_segment_before_reading_next(monkeypatch, kind, layout):
+    """A channel view must not keep the previous segment's samples alive."""
+    read_segment = _multi_read_model.read_single_segment
+    previous = []
+    ranges = []
+
+    def track(header, **options):
+        if any(ref() is not None for ref in previous):
+            gc.collect()
+        assert all(ref() is None for ref in previous)
+        model = read_segment(header, **options)
+        arrays = model.values if model.expanded else (model.values,)
+        previous[:] = [weakref.ref(array) for array in arrays]
+        ranges.append((options["start"], options["stop"]))
+        return model
+
+    monkeypatch.setattr(_multi_read_model, "read_single_segment", track)
+    read = wfdb.read_record(
+        "sample-data/multi-segment/fixed1/v102s",
+        kind=kind,
+        layout=layout,
+        start=74996,
+        stop=150004,
+        channels=[3, 0],
+    )
+    assert ranges == [(0, 75000), (74996, 75000), (0, 4)]
+    assert [part.name for part in read.source_segments] == [
+        "v102s_1",
+        "v102s_2",
+        "v102s_3",
+    ]
+
+
+def test_multi_read_larger_second_segment_with_different_channels():
+    """Keep the requested order when a channel first appears in a later segment."""
+    root = "sample-data/multi-segment/p000878/"
+    read = wfdb.read_record(
+        root + "p000878-2137-10-26-16-57",
+        kind="digital",
+        layout="uniform",
+        start=5748,
+        stop=7500,
+        channels=[1, 2, 0],
+        force_channels=False,
+    )
+    # The first two frames have only PLETH. V is absent from both segments.
+    assert [s.name for s in read.metadata.signals] == ["II", "PLETH"]
+    values = read.signals.values
+    assert np.ma.getmaskarray(values[:2, 0]).all()
+    assert not np.ma.getmaskarray(values[:2, 1]).any()
+    np.testing.assert_array_equal(values[:2, 1], [4, 4])
+    second = wfdb.read_record(root + "3269321_0002", kind="digital", layout="uniform")
+    expected = second.signals.values
+    np.testing.assert_array_equal(values[2:], expected)
+    np.testing.assert_array_equal(
+        np.ma.getmaskarray(values[2:]), np.ma.getmaskarray(expected)
+    )
 
 
 def test_multi_read_copy_and_pickle_preserve_provenance():

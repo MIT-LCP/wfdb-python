@@ -146,13 +146,32 @@ def test_annotation_halfway_between_samples(tmp_path):
         ([], np.nan),
     ],
 )
-@pytest.mark.parametrize("field", ["symbol", "label_store"])
+@pytest.mark.parametrize("field", ["symbol", "label_store", "description"])
 def test_labels(tmp_path, labels, expected, field):
     record = _record(tmp_path, [np.arange(100)])
     annotations = _annotations([10, 20, 40, 80], ["N", "B", "t", ")"])
     annotations.set_label_elements(field)
     beat = average_beats(record, annotations, start=0, stop=0, labels=labels)["s0"]
     np.testing.assert_array_equal(beat.average, [expected])
+
+
+def test_custom_descriptions(tmp_path):
+    record = _record(tmp_path, [np.arange(100)])
+    # The unused description "Waveform onset" is also a standard label.
+    custom = [(42, "x1", "Extra"), (43, "x2", "Waveform onset")]
+    annotations = wfdb.Annotation(
+        "rec",
+        "atr",
+        sample=np.array([10, 20, 40]),
+        description=["Normal beat", "Extra", "Normal beat"],
+        custom_labels=custom,
+    )
+    beats = average_beats(record, annotations, start=0, stop=0)["s0"]
+    extra = average_beats(record, annotations, start=0, stop=0, labels="x1")["s0"]
+    np.testing.assert_array_equal(beats.average, [25])
+    np.testing.assert_array_equal(extra.average, [20])
+    assert annotations.get_label_fields() == ["description"]
+    assert annotations.custom_labels == custom
 
 
 def test_no_annotations(tmp_path):

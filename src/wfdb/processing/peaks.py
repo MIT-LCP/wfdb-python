@@ -1,4 +1,5 @@
 import operator
+from itertools import chain
 
 import numpy as np
 import pandas as pd
@@ -465,10 +466,15 @@ def correct_beats(signal, beat_indices, fs, fill_missed=False):
         return beats
     if missing.any():
         # Draw a line across each gap, so that it does not hide the signal around it
+        # Only finite samples bordering a gap can contribute to interpolation.
+        # Avoid gathering every valid index and value in a long recording.
+        border = np.zeros_like(missing)
+        border[1:] = missing[:-1]
+        border[:-1] |= missing[1:]
+        border &= ~missing
+        anchors = np.flatnonzero(border)
         signal = signal.copy()
-        signal[missing] = np.interp(
-            np.flatnonzero(missing), np.flatnonzero(~missing), signal[~missing]
-        )
+        signal[missing] = np.interp(np.flatnonzero(missing), anchors, signal[anchors])
     half_width = max(1, int(round(_AMPLITUDE_HALF_WIDTH * fs)))
     amplitudes = _beat_amplitudes(signal, beats, half_width)
     beats, amplitudes = _remove_extra_beats(beats, amplitudes)
@@ -480,7 +486,22 @@ def correct_beats(signal, beat_indices, fs, fill_missed=False):
 def _beat_amplitudes(signal, beats, half_width):
     """Return the peak-to-peak amplitude of the signal around each beat."""
     amplitudes = np.empty(len(beats))
-    for i, beat in enumerate(beats):
+    width = 2 * half_width + 1
+    if width <= min(len(signal), _PEAK_BLOCK_SIZE):
+        # Sorted beats with complete windows form one contiguous slice.
+        first, stop = beats.searchsorted([half_width, len(signal) - half_width])
+        windows = np.lib.stride_tricks.sliding_window_view(signal, width)
+        batch_size = _PEAK_BLOCK_SIZE // width
+        for start in range(first, stop, batch_size):
+            end = min(start + batch_size, stop)
+            left = beats[start:end] - half_width
+            amplitudes[start:end] = np.ptp(windows[left], axis=1)
+    else:
+        first = stop = 0
+
+    # Keep clipped windows and windows wider than a batch on the direct path.
+    for i in chain(range(first), range(stop, len(beats))):
+        beat = beats[i]
         window = signal[max(0, beat - half_width) : beat + half_width + 1]
         amplitudes[i] = np.ptp(window)
     return amplitudes

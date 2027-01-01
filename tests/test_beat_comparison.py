@@ -118,17 +118,35 @@ def test_matrix_and_statistics():
     assert result.shutdown_seconds == 0
 
 
-def test_annotations_with_symbols_only():
-    """Annotations read without label_store are compared by their symbols."""
-    reference = wfdb.rdann(str(SAMPLE_DATA / "100"), "atr")
-    test = wfdb.rdann(str(SAMPLE_DATA / "100"), "qrs")
+@pytest.mark.parametrize("field", ["symbol", "description"])
+def test_annotations_without_codes(field):
+    """Reading a different label field does not change the comparison."""
+    reference = wfdb.read_annotations(SAMPLE_DATA / "100.atr", label_fields=field)
+    test = wfdb.read_annotations(SAMPLE_DATA / "100.qrs", label_fields=field)
     assert reference.label_store is None
 
-    result = bxb(reference, test, sig_len=650000)
+    result = bxb(reference, test, n_frames=650000)
 
     expected = bxb_record(str(SAMPLE_DATA / "100"), "atr", "qrs")
     assert result.counts == expected.counts
     assert result.rr_errors == expected.rr_errors
+
+
+@pytest.mark.parametrize("description", ["Normal beat", "Unknown label", None])
+def test_description_must_identify_one_code(description):
+    ann = wfdb.Annotation(
+        "rec",
+        "atr",
+        sample=np.array([100]),
+        description=[description],
+        custom_labels=[(42, "x1", "Normal beat"), (43, "x2", None)],
+        fs=100,
+    )
+    with pytest.raises(ValueError, match="description"):
+        bxb(ann, ann, start=0)
+
+    ann.label_store = np.array([1])
+    assert bxb(ann, ann, start=0).count("N", "n") == 1
 
 
 def test_undefined_rr_error():
