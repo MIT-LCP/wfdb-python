@@ -329,16 +329,20 @@ def _check_events(df):
     Raises
     ------
     ValueError
-        If an event has no onset, or a negative onset or duration.
+        If an event has no onset, or an onset or duration that is not a finite,
+        nonnegative number.
 
     """
-    df = df.dropna(how="all")
-    invalid = {
-        "no onset": df["onset"].isna(),
-        "a negative onset": df["onset"] < 0,
-    }
-    if "duration" in df:
-        invalid["a negative duration"] = df["duration"] < 0
+    df = df.dropna(how="all").copy()
+    invalid = {"no onset": df["onset"].isna()}
+    for column in ("onset", "duration"):
+        if column not in df:
+            continue
+        # A blank duration is a point event. A failed conversion is not.
+        values = pd.to_numeric(df[column], errors="coerce")
+        invalid[f"an invalid {column}"] = df[column].notna() & ~np.isfinite(values)
+        invalid[f"a negative {column}"] = values < 0
+        df[column] = values
     for problem, rows in invalid.items():
         if rows.any():
             raise ValueError(
@@ -411,7 +415,8 @@ def csv2ann(
     Raises
     ------
     ValueError
-        If an event has no onset, or a negative onset or duration.
+        If an event has no onset, or an onset or duration that is not a finite,
+        nonnegative number.
 
     Notes
     -----
@@ -494,7 +499,6 @@ def csv2ann(
             print("Converting durations to single time-point events")
         if not header:
             df_CSV.columns = ["onset", "duration", "description"]
-            df_CSV["duration"] = pd.to_numeric(df_CSV["duration"])
         df_out = format_ann_from_df(_check_events(df_CSV))
     else:
         raise Exception("""The number of columns in the CSV was not
