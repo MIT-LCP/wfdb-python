@@ -8,6 +8,7 @@ from typing import Literal
 
 import numpy as np
 
+from wfdb._time import timedelta64_seconds
 from wfdb.io.annotation import Annotation
 from wfdb.io.signal_values import ExpandedSignals, RecordData
 from wfdb.processing._abp import wabp_detect
@@ -144,7 +145,7 @@ def signal_delay(
     other_indices,
     fs: float,
     *,
-    window: float | datetime.timedelta | None = 300.0,
+    window: float | datetime.timedelta | np.timedelta64 | None = 300.0,
     delay_range: tuple[float, float] = (-10.0, 10.0),
     tolerance: float = 0.05,
     min_beats: int = 10,
@@ -169,9 +170,10 @@ def signal_delay(
     fs : float
         Sampling frequency of the sample numbers, in Hz. Both sets of beats
         must be numbered at this frequency.
-    window : float, datetime.timedelta, or None, optional
-        Length of each window in seconds or as a ``timedelta``, or None for one
-        window that holds the whole record.
+    window : float, datetime.timedelta, numpy.timedelta64, or None, optional
+        Length of each window in seconds or as a time difference. NumPy time
+        differences must have a fixed-length unit. Use None for one window
+        that holds the whole record.
     delay_range : tuple of float, optional
         Shortest and longest delay to look for, in seconds. A negative delay
         means that the other signal is earlier than the reference. A narrower
@@ -242,6 +244,8 @@ def _signal_delay(
     fs = _require_real(fs, "fs", True)
     if isinstance(window, datetime.timedelta):
         window = window.total_seconds()
+    elif isinstance(window, np.timedelta64):
+        window = timedelta64_seconds(window, "window")
     if window is not None:
         window = _require_real(window, "window", True)
     low, high = (_require_real(value, "delay_range") for value in delay_range)
@@ -392,7 +396,7 @@ def signal_delay_record(
     *,
     reference_type: Literal["ecg", "pulse"] = "ecg",
     other_type: Literal["ecg", "pulse"] = "pulse",
-    window: float | datetime.timedelta | None = 300.0,
+    window: float | datetime.timedelta | np.timedelta64 | None = 300.0,
     delay_range: tuple[float, float] = (-10.0, 10.0),
     tolerance: float = 0.05,
     min_beats: int = 10,

@@ -8,6 +8,8 @@ from typing import Literal
 
 import numpy as np
 
+from wfdb._time import timedelta64_seconds
+
 # Rounding slack, in frames, for half-frame boundaries of times in seconds. An
 # interval of exactly half a frame can land either side of 0.5 in floating
 # point, depending on the magnitude of the times: [2.001, 2.002] at 500 Hz is
@@ -609,20 +611,7 @@ def _duration(value, name):
     if isinstance(value, datetime.timedelta):
         value = value.total_seconds()
     elif isinstance(value, np.timedelta64):
-        unit, step = np.datetime_data(value.dtype)
-        if unit in ("Y", "M", "generic"):
-            raise ValueError(f"{name} must be a duration with a fixed-length unit")
-        if np.isnat(value):
-            raise ValueError(f"{name} must not be missing")
-        # Convert one tick, then scale with Python integers to avoid overflow.
-        # Use milliseconds because NumPy's seconds-to-attoseconds ratio can overflow.
-        count = int(value.view(np.int64)) * step
-        tick = np.timedelta64(1, unit)
-        ms = np.timedelta64(1, "ms")
-        if tick >= ms:
-            value = count * int(tick // ms) / 1000
-        else:
-            value = count / (1000 * int(ms // tick))
+        value = timedelta64_seconds(value, name)
     if isinstance(value, bool) or not np.isfinite(value) or value < 0:
         raise ValueError(f"{name} must be a non-negative duration")
     return float(value)

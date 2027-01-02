@@ -150,6 +150,27 @@ def test_window_as_a_timedelta():
     np.testing.assert_array_equal(by_timedelta.delays, by_seconds.delays)
 
 
+@pytest.mark.parametrize(
+    "window",
+    [
+        np.timedelta64(10, "s"),
+        np.timedelta64(10_000_000_000, "ns"),
+        np.timedelta64(400_000_000, "25ns"),
+    ],
+)
+def test_numpy_window_preserves_a_change_in_delay(window):
+    # One beat per second. The delay changes after the first ten seconds.
+    beats = np.arange(30) * 100
+    pulses = beats + np.where(beats < 1000, 10, 30)
+    result = processing.signal_delay(
+        beats, pulses, fs=100, window=window, delay_range=(0, 0.5)
+    )
+
+    np.testing.assert_array_equal(result.times, [0, 10, 20])
+    np.testing.assert_array_equal(result.n_beats, [10, 10, 10])
+    np.testing.assert_allclose(result.delays, [0.1, 0.3, 0.3])
+
+
 def test_one_window_for_the_whole_record():
     beats = _beats()
     result = processing.signal_delay(beats, beats + 50, FS, window=None)
@@ -199,6 +220,11 @@ def test_windows_without_enough_beats():
         ({"fs": True}, "fs"),
         ({"window": 0}, "window"),
         ({"window": np.inf}, "window"),
+        ({"window": np.timedelta64(0, "s")}, "window"),
+        ({"window": np.timedelta64(-1, "ns")}, "window"),
+        ({"window": np.timedelta64("NaT", "ns")}, "window"),
+        ({"window": np.timedelta64(1, "M")}, "window"),
+        ({"window": np.timedelta64(1, "Y")}, "window"),
         ({"delay_range": (1, -1)}, "delay_range"),
         ({"delay_range": (-np.inf, 1)}, "delay_range"),
         ({"tolerance": 0}, "tolerance"),
@@ -337,6 +363,15 @@ def test_record_beats_from_annotations(tilt_record):
     ecg.sample_indices, ecg.fs = ecg.sample_indices * 2, 500
     result = processing.signal_delay_record(tilt_record, ecg, abp, window=None)
     assert result.delays == expected.delays
+
+
+def test_record_with_a_numpy_window(tilt_record):
+    ecg = wfdb.read_annotations("sample-data/12726.wqrs")
+    abp = wfdb.read_annotations("sample-data/12726.wabp")
+    result = processing.signal_delay_record(
+        tilt_record, ecg, abp, window=np.timedelta64(600_000_000_000, "ns")
+    )
+    assert result.times.tolist() == [0, 600, 1200, 1800, 2400, 3000]
 
 
 def test_record_ignores_annotations_outside_it():
