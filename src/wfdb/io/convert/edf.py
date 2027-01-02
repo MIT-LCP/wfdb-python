@@ -1397,10 +1397,14 @@ def rdedfann(
         timestamp = fields[0].split(b"\x15", 1)
         onset = float(timestamp[0].decode("ascii")) - rec._edf_start_offset
         duration = float(timestamp[1].decode("ascii")) if len(timestamp) == 2 else 0.0
-        sign = "-" if onset < 0 else ""
-        hours, rem = divmod(abs(onset), 3600)
-        minutes, seconds = divmod(rem, 60)
-        onset_time = f"{sign}{hours:02.0f}:{minutes:02.0f}:{seconds:06.3f}"
+        # Round to whole milliseconds before splitting so 59.9999 s formats as
+        # 00:01:00.000 rather than 00:00:60.000, and -0.0001 s drops the sign.
+        total_ms = round(abs(onset) * 1000)
+        sign = "-" if onset < 0 and total_ms else ""
+        hours, rem_ms = divmod(total_ms, 3_600_000)
+        minutes, rem_ms = divmod(rem_ms, 60_000)
+        seconds, ms = divmod(rem_ms, 1000)
+        onset_time = f"{sign}{hours:02d}:{minutes:02d}:{seconds:02d}.{ms:03d}"
         sample_num = None if sample_fs is None else int(np.rint(onset * sample_fs))
         for annotation in fields[1:]:
             if not annotation:
