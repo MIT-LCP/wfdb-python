@@ -348,6 +348,31 @@ def test_record_ignores_annotations_outside_it():
     np.testing.assert_allclose(result.delays, 0.19, atol=0.02)
 
 
+def test_record_window_that_starts_inside_the_last_frame(tmp_path):
+    # The second window starts at frame 187.5 of 188
+    path = tmp_path / "record"
+    wfdb.write_signals(
+        path,
+        [np.zeros(752)],
+        fs=62.5,
+        samples_per_frame=[4],
+        kind="physical",
+        formats=["16"],
+        channel_names=["ECG"],
+        units=["mV"],
+    )
+    record = wfdb.read_record(path, layout="expanded")
+    indices = np.array([250, 500, 751])
+    beats = wfdb.Annotation(
+        "record", "atr", sample_indices=indices, symbols=["N"] * 3, fs=250
+    )
+    result = processing.signal_delay_record(
+        record, beats, beats, window=3, min_beats=1, delay_range=(-0.1, 0.1)
+    )
+    assert result.times.tolist() == [0, 3]
+    assert result.n_beats.tolist() == [2, 1]
+
+
 @pytest.mark.parametrize("layout", ["uniform", "expanded"])
 @pytest.mark.parametrize("kind", ["physical", "digital"])
 @pytest.mark.parametrize(("pulse", "delay"), [("ABP", 0.192), ("PLETH", 0.264)])

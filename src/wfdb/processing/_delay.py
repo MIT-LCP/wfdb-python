@@ -262,9 +262,13 @@ def _signal_delay(
     else:
         # Windows are counted from sample 0. A shifted signal can have beats
         # before it, which get windows of their own.
-        first, last = (0, length - 1) if length is not None else other[[0, -1]]
-        first = min(0, int((first + _SLACK) // window_samples))
-        numbers = np.arange(first, int((last + _SLACK) // window_samples) + 1)
+        if length is None:
+            first, last = other[[0, -1]] + _SLACK
+        else:
+            # A beat can lie between the start of the last frame and its end
+            first, last = 0, length - _SLACK
+        first = min(0, int(first // window_samples))
+        numbers = np.arange(first, int(last // window_samples) + 1)
     delays = np.full(numbers.size, np.nan)
     spreads = np.full(numbers.size, np.nan)
     n_beats = np.zeros(numbers.size, dtype=int)
