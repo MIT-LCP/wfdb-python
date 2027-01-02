@@ -3533,14 +3533,12 @@ def mrgann(
                 sample = time
             elif type(time) is float:
                 # Time in seconds
-                sample = int(time * ann1.fs)
+                sample = int(time * ann1.fs + 0.5)
             else:
                 # HH:MM:SS format, loosely
                 time_split = [t if t != "" else "0" for t in time.split(":")]
                 if len(time_split) == 1:
-                    seconds = float(time) % 60
-                    minutes = int(float(time) // 60)
-                    hours = int(float(time) // 60 // 60)
+                    hours, minutes, seconds = record._split_elapsed_time(float(time))
                 elif len(time_split) == 2:
                     seconds = float(time_split[1])
                     minutes = int(time_split[0])
@@ -3558,7 +3556,7 @@ def mrgann(
                     raise Exception(
                         "End time can not be set to the start of the record"
                     )
-                sample = int(total_seconds * ann1.fs)
+                sample = int(total_seconds * ann1.fs + 0.5)
                 if sample > max([max(ann1.sample), max(ann2.sample)]):
                     if i == 0:
                         raise Exception(
