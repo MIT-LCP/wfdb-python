@@ -364,7 +364,12 @@ def read_wav(record_name, pn_dir=None, delete_file=True, record_only=False):
 
     correct_subchunk2_size = file_size - 44
     subchunk2_size = struct.unpack("<I", wave_file.read(4))[0]
-    if subchunk2_size != correct_subchunk2_size:
+    # RIFF pads odd-length chunks to a word boundary; the pad byte is not part
+    # of the chunk size. Files without the pad byte are still accepted.
+    has_padding = (
+        subchunk2_size % 2 == 1 and correct_subchunk2_size == subchunk2_size + 1
+    )
+    if subchunk2_size != correct_subchunk2_size and not has_padding:
         raise Exception(
             f"Data chunk has incorrect length.. (is {subchunk2_size} should be {correct_subchunk2_size})"
         )
