@@ -209,6 +209,13 @@ class TestNetFiles:
             assert result == content
             assert bf.tell() == len(content)
 
+        # seek() before the first read
+        for start in (5, len(content) - 5, len(content) + 5):
+            with wfdb.io._url.openurl(url, "rb", buffering=buffering) as bf:
+                bf.seek(start)
+                assert bf.read(3) == content[start : start + 3]
+                assert bf.read() == content[start + 3 :]
+
     def test_sequential_reads(self):
         """Reading a file in small pieces doesn't take one request per piece."""
         content = bytes(range(256)) * 8192
@@ -718,6 +725,34 @@ def test_pn_dir_on_another_server_names_a_file_that_is_not_flac():
                 wfdb.rdrecord("flacformats", pn_dir="db/1.0")  # noqa: TID251
         finally:
             wfdb.io.download.set_db_index_url()
+
+
+@pytest.mark.parametrize("allow_range", [True, False])
+@pytest.mark.parametrize("function", ["dl_files", "dl_database", "download_records"])
+def test_partial_file_from_another_server_is_completed(
+    function, allow_range, monkeypatch, tmp_path
+):
+    """Only the missing end is appended, and only once for a file of two signals."""
+    content = Path("sample-data/100.dat").read_bytes()
+    files = {
+        "/db/1.0/": b"",
+        "/db/1.0/RECORDS": b"100\n",
+        "/db/1.0/100.hea": Path("sample-data/100.hea").read_bytes(),
+        "/db/1.0/100.dat": content,
+    }
+    (tmp_path / "100.dat").write_bytes(content[:1000])
+    monkeypatch.setattr(wfdb.io.download, "_latest_version", lambda db: "1.0")
+    with DummyHTTPServer(files, allow_range=allow_range) as server:
+        monkeypatch.setattr(wfdb.io.download, "PN_CONTENT_URL", server.url("/"))
+        wfdb.io.download.set_db_index_url(server.url("/"))
+        try:
+            if function == "dl_files":
+                wfdb.dl_files("db", str(tmp_path), ["100.dat", "100.dat"])
+            else:
+                getattr(wfdb, function)("db", str(tmp_path), records=["100"])
+        finally:
+            wfdb.io.download.set_db_index_url()
+    assert (tmp_path / "100.dat").read_bytes() == content
 
 
 def test_explicit_http_multi_segment_header_follows_relative_references():

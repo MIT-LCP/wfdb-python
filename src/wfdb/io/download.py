@@ -815,7 +815,7 @@ def dl_files(db, dl_dir, files, keep_subdirs=True, overwrite=False):
             keep_subdirs,
             overwrite,
         )
-        for file in files
+        for file in dict.fromkeys(files)
     ]
 
     # Make any required local directories

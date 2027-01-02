@@ -493,10 +493,10 @@ class NetFile(io.BufferedIOBase):
             if buffer_store:
                 # Load data into buffer and then return a copy to the
                 # caller.
-                start, data = xfer.content()
+                buffer_start, data = xfer.content()
                 self._buffer = data
-                self._buffer_start = start
-                self._buffer_end = start + len(data)
+                self._buffer_start = buffer_start
+                self._buffer_end = buffer_start + len(data)
                 if end is None:
                     end = self._buffer_end
                 yield self._read_buffered_range(start, end)

@@ -6987,7 +6987,9 @@ def _download_database(
             overwrite,
             verbose,
         )
-        for file in all_files
+        # A file is listed once for each signal it holds. Two downloads of it at
+        # once would both complete a partly downloaded copy.
+        for file in dict.fromkeys(all_files)
     ]
 
     # Make any required local directories
