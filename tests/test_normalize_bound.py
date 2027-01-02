@@ -252,3 +252,37 @@ def test_constant_masked_signal_stays_masked():
     assert isinstance(result, np.ma.MaskedArray)
     assert result.mask.tolist() == [False, False, True]
     np.testing.assert_array_equal(result.compressed(), [0.5, 0.5])
+
+
+@pytest.mark.parametrize(
+    ("dtype", "lb", "ub"),
+    [
+        (np.float16, -40000, 40000),
+        (np.float16, 40000, -40000),
+        (np.float32, -3e38, 3e38),
+        (np.float32, 3e38, -3e38),
+        (np.dtype(">f2"), -40000, 40000),
+    ],
+)
+def test_output_span_exceeds_signal_dtype(dtype, lb, ub):
+    sig = np.array([0, 1, 2], dtype=dtype)
+    original = sig.copy()
+    with np.errstate(over="raise", divide="raise", invalid="raise"):
+        result = processing.normalize_bound(sig, lb, ub)
+    np.testing.assert_allclose(result, [lb, 0, ub])
+    np.testing.assert_array_equal(sig, original)
+
+
+def test_masked_signal_output_span_exceeds_float16():
+    sig = np.ma.array([0, 1, 2, 3], dtype=np.float16, mask=[False, False, False, True])
+    with np.errstate(over="raise", divide="raise", invalid="raise"):
+        result = processing.normalize_bound(sig, -40000, 40000)
+    np.testing.assert_array_equal(result.mask, sig.mask)
+    np.testing.assert_allclose(result.compressed(), [-40000, 0, 40000])
+
+
+def test_numpy_float_bounds_with_overflowing_output_span():
+    sig = np.array([0, 1, 2], dtype=np.float32)
+    with np.errstate(over="raise", divide="raise", invalid="raise"):
+        result = processing.normalize_bound(sig, np.float32(-3e38), np.float32(3e38))
+    np.testing.assert_allclose(result, [-3e38, 0, 3e38], rtol=1e-6)
