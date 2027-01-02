@@ -300,6 +300,54 @@ class TestEdfToWfdb:
             header = wfdb.read_header(tmp_path / "subsecond.hea")
             assert header.base_datetime == start
 
+    @pytest.mark.parametrize(
+        "first_tal, event_tal, expected",
+        [
+            (b"+0.25\x14\x14\x00", b"+0.2499\x14NegZero\x14\x00", "00:00:00.000"),
+            (b"+0.25\x14\x14\x00", b"+60.2499\x14Minute\x14\x00", "00:01:00.000"),
+            (b"+0.25\x14\x14\x00", b"+3600.2496\x14Hour\x14\x00", "01:00:00.000"),
+            (b"+0.9999\x14\x14\x00", b"-59.0\x14NegMin\x14\x00", "-00:01:00.000"),
+        ],
+    )
+    def test_rdedfann_onset_time_carries_rounded_milliseconds(
+        self, tmp_path, first_tal, event_tal, expected
+    ):
+        """Carry millisecond rounding into seconds, minutes, and hours."""
+        record_fields = [
+            ("0", 8),
+            ("", 80),
+            ("", 80),
+            ("01.01.00", 8),
+            ("00.00.00", 8),
+            ("512", 8),
+            ("EDF+C", 44),
+            ("2", 8),
+            ("1", 8),
+            ("1", 4),
+        ]
+        signal_fields = [
+            ("EDF Annotations", 16),
+            ("", 80),
+            ("", 8),
+            ("-1", 8),
+            ("1", 8),
+            ("-32768", 8),
+            ("32767", 8),
+            ("", 80),
+            ("64", 8),
+            ("", 32),
+        ]
+        header = "".join(value.ljust(width) for value, width in record_fields)
+        header += "".join(value.ljust(width) for value, width in signal_fields)
+        edf_file = tmp_path / "onset_rollover.edf"
+        with edf_file.open("wb") as f:
+            f.write(header.encode())
+            f.write(first_tal.ljust(128, b"\x00"))
+            f.write(event_tal.ljust(128, b"\x00"))
+
+        info = rdedfann(str(edf_file), fs=100)
+        assert info["onset_time"] == [expected]
+
     def test_rdedfann_annotation_only_requires_fs(self):
         """Annotation-only records have no implicit sample rate."""
         source = "sample-data/test_edfann.edf"
