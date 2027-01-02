@@ -5,7 +5,10 @@ Read, write, and analyze physiologic waveforms and annotations in the
 published on [PhysioNet](https://physionet.org/), and supported cloud storage.
 
 [![PyPI](https://img.shields.io/pypi/v/wfdb)](https://pypi.org/project/wfdb/)
+[![Python](https://img.shields.io/badge/python-3.11%2B-blue)](https://pypi.org/project/wfdb/)
+[![Tests](https://github.com/MIT-LCP/wfdb-python/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/MIT-LCP/wfdb-python/actions/workflows/test.yml)
 [![Docs](https://img.shields.io/badge/docs-online-blue)](https://wfdb.readthedocs.io/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](https://github.com/MIT-LCP/wfdb-python/blob/main/LICENSE)
 
 The figure below was made with WFDB Python from a record of the
 [Physiologic Response to Changes in Posture](https://physionet.org/content/prcp/)
@@ -23,6 +26,12 @@ rapid tilts and stand-ups, and the heart rate rises during each one. Bottom:
 five seconds of ECG lying flat and tilted upright, at the times marked in the
 top panel, with the detected beats (▼). The script that draws the figure is
 [`docs/figures/readme_figure.py`](https://github.com/MIT-LCP/wfdb-python/blob/main/docs/figures/readme_figure.py).*
+
+**Jump to:** [Install](#install) · [Read a record](#start-with-a-record) ·
+[Annotations and plots](#annotations-and-plots) · [Process signals](#process-signals) ·
+[Write records](#write-records) · [Check a dataset](#check-a-dataset) ·
+[More ways to use WFDB](#more-ways-to-use-wfdb) · [Upgrading](#upgrading) ·
+[Documentation and community](#documentation-and-community)
 
 ## Install
 
