@@ -410,8 +410,9 @@ def signal_delay_record(
         start of ``record``. For a record that was read from a later time,
         read them from the same time with ``relative_samples=True``. Their
         ``start`` is in samples of the annotation file, which can have another
-        sampling frequency. Annotations that are not beats, or are outside
-        ``record``, are ignored.
+        sampling frequency. If their ``fs`` is None, they are taken to be at
+        the sampling frequency of ``record``. Annotations that are not beats,
+        or are outside ``record``, are ignored.
     reference_type, other_type : {"ecg", "pulse"}, optional
         How to detect the beats of each signal: the QRS complexes of an
         ``"ecg"``, or the pulse onsets of a ``"pulse"`` signal, such as a blood
@@ -456,7 +457,12 @@ def signal_delay_record(
     >>> import wfdb
     >>> from wfdb.processing import signal_delay_record
     >>> record = wfdb.read_record("sample-data/12726", layout="uniform")
-    >>> result = signal_delay_record(record, "ECG", "ABP", window=None)
+
+    The same device recorded both signals, so the delay is less than 1 second:
+
+    >>> result = signal_delay_record(
+    ...     record, "ECG", "ABP", window=None, delay_range=(0, 1)
+    ... )
     >>> result.delays.round(1)
     array([0.2])
 
