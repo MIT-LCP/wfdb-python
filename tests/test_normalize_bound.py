@@ -246,6 +246,23 @@ def test_constant_signal_is_put_in_the_middle(sig):
     np.testing.assert_array_equal(result, np.full(np.shape(sig), 1.0))
 
 
+@pytest.mark.parametrize(
+    ("lb", "ub", "expected"),
+    [
+        (np.float32(-3e38), np.float32(3e38), 0.0),
+        (np.float16(40000), np.float16(-60000), -10000.0),
+        (-1e308, 1e308, 0.0),
+        (1e308, 1.5e308, 1.25e308),
+        (np.float16(-40000), 120000.0, 40000.0),
+    ],
+)
+def test_constant_signal_with_wide_bounds(lb, ub, expected):
+    sig = np.ones(3, dtype=np.float32)
+    with np.errstate(over="raise", invalid="raise"):
+        result = processing.normalize_bound(sig, lb, ub)
+    np.testing.assert_array_equal(result, np.full(3, expected))
+
+
 def test_constant_masked_signal_stays_masked():
     sig = np.ma.array([4, 4, 9], mask=[False, False, True])
     result = processing.normalize_bound(sig, 0, 1)
