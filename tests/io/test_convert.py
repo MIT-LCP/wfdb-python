@@ -3,6 +3,7 @@ import math
 import os
 import shutil
 import struct
+import tracemalloc
 import wave
 from pathlib import Path
 
@@ -898,6 +899,32 @@ class TestEdfToWfdb:
         raw = np.frombuffer(output.read_bytes()[256 * 3 :], dtype="<i2")
 
         np.testing.assert_array_equal(raw, np.concatenate((first_block, last_block)))
+
+    def test_wfdb_to_edf_mixed_rate_blocks(self, tmp_path):
+        """Write many blocks without keeping copies of all the samples."""
+        path = "sample-data/drive02"
+        output = tmp_path / "drive02.edf"
+        # 200 full ten-second blocks at 15.5 Hz, then one frame.
+        stop = 200 * 155 + 1
+        tracemalloc.start()
+        try:
+            wfdb_to_edf(path, sampto=stop, output_filename=output)
+            peak = tracemalloc.get_traced_memory()[1]
+        finally:
+            tracemalloc.stop()
+        # Padding and concatenating all the blocks used over 38 MiB.
+        assert peak < 32 * 2**20
+
+        # Each signal has its own sample rate and its own padding in the last block.
+        record = wfdb.read_record(path, layout="expanded", kind="digital", stop=stop)
+        counts = 155 * np.array(record.signals.samples_per_frame)
+        samples = np.fromfile(output, dtype="<i2", offset=256 * (len(counts) + 1))
+        blocks = samples.reshape(201, sum(counts))
+        signals = np.split(blocks, np.cumsum(counts)[:-1], axis=1)
+        for signal, expected in zip(signals, record.signals.values):
+            values = signal.ravel()
+            np.testing.assert_array_equal(values[: len(expected)], expected)
+            np.testing.assert_array_equal(values[len(expected) :], -32768)
 
     def test_wfdb_to_edf_partial_last_block_round_trip(self, tmp_path):
         """Every signal reads back after a last block that is not full."""
