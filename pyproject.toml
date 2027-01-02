@@ -49,7 +49,7 @@ dev = [
     "wfdb[all]",
     "pytest >= 8.0.0",
     "pytest-xdist >= 3.5.0",
-    "ruff==0.17.6",
+    "ruff==0.17.8",
     "towncrier == 26.9.0",
 ]
 # Heavy dependencies are mocked in docs/conf.py, so the project itself is not needed
