@@ -990,15 +990,6 @@ def wfdb_to_edf(
                 f"values from {np.min(sig)} to {np.max(sig)}, outside -32768 to "
                 "32767"
             )
-    # Each data block holds every signal's samples in turn, so a signal that
-    # ends inside the last block is padded there with invalid samples, as
-    # mit2edf does, rather than at the end of the file.
-    blocks = []
-    for i in range(num_blocks):
-        for sig, count in zip(temp_data, samps_per_record):
-            part = sig[i * count : (i + 1) * count]
-            blocks.append(np.pad(part, (0, count - len(part)), constant_values=-32768))
-    out_data = np.concatenate(blocks).astype(np.int16)
 
     # Start writing the file
     if output_filename == "":
@@ -1162,8 +1153,18 @@ def wfdb_to_edf(
         for _ in range(record.n_sig):
             f.write(struct.pack("<32s", b"").replace(b"\x00", b"\x20"))
 
-        # Write the data blocks
-        out_data.tofile(f, format="%d")
+        # Reuse one EDF block. Each signal has a fixed place in it, even
+        # when the last block needs padding at the end of each signal.
+        block = np.empty(sum(samps_per_record), dtype="<i2")
+        for i in range(num_blocks):
+            offset = 0
+            for sig, count in zip(temp_data, samps_per_record):
+                part = sig[i * count : (i + 1) * count]
+                block[offset : offset + len(part)] = part
+                if len(part) < count:
+                    block[offset + len(part) : offset + count] = -32768
+                offset += count
+            f.write(block)
 
     print(f"Header block size: {(record.n_sig + 1) * 256:d} bytes")
     print(
