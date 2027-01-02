@@ -41,7 +41,7 @@ def test_xqrs_learns_noisy_1000_hz_signal():
     ("record_name", "expected_beats"),
     [
         ("multi-segment/s00001/3975656_0001", 64),
-        ("multi-segment/s25047/3234460_0017", 61),
+        ("multi-segment/s25047/3234460_0017", 64),
     ],
 )
 def test_xqrs_preserves_125_hz_ecg_detection(record_name, expected_beats):
@@ -55,3 +55,20 @@ def test_xqrs_preserves_125_hz_ecg_detection(record_name, expected_beats):
 
     assert detector.learned_init_params
     assert len(detector.qrs_indices) == expected_beats
+
+
+@pytest.mark.parametrize("fs", [100, 125, 128, 250, 360])
+def test_xqrs_does_not_count_t_waves_as_beats(fs):
+    """Integration suppresses T waves at low sampling frequencies too."""
+    time = np.arange(20 * fs) / fs
+    beats = np.arange(1, 19)
+    signal = sum(
+        np.exp(-0.5 * ((time - beat) / 0.012) ** 2)
+        + 0.5 * np.exp(-0.5 * ((time - beat - 0.3) / 0.04) ** 2)
+        for beat in beats
+    )
+
+    detected = processing.xqrs_detect(signal=signal, fs=fs, verbose=False)
+
+    assert len(detected) == len(beats)
+    np.testing.assert_allclose(detected / fs, beats, atol=0.02)
