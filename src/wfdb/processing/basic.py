@@ -298,11 +298,11 @@ def normalize_bound(sig, lb=0, ub=1):
     if isinstance(ub, np.integer):
         ub = int(ub)
 
-    mid = ub - (ub - lb) / 2
     min_v = np.min(sig)
     max_v = np.max(sig)
     if max_v == min_v:
         # A constant signal has no range to scale, so it is put in the middle
+        mid = ub - (ub - lb) / 2
         return np.zeros_like(np.asanyarray(sig), dtype=np.float64) + mid
     if isinstance(min_v, np.integer) and isinstance(max_v, np.integer):
         min_v, max_v = int(min_v), int(max_v)
@@ -331,7 +331,19 @@ def normalize_bound(sig, lb=0, ub=1):
             fraction = np.divide(shifted, max_v * 0.5 - half_min, dtype=dtype.type)
         else:
             fraction = np.subtract(sig, min_v) / (max_v - min_v)
-        result = fraction * (ub - lb) + lb
+        if (
+            np.issubdtype(dtype, np.floating)
+            and dtype.type in (np.float16, np.float32)
+            and isinstance(lb, (int, float, np.floating))
+            and isinstance(ub, (int, float, np.floating))
+            and abs(float(ub) - float(lb)) > float(np.finfo(dtype).max)
+        ):
+            # The bounds may each fit in the dtype even if their span does not.
+            wide_lb = float(lb) if isinstance(lb, np.floating) else lb
+            wide_ub = float(ub) if isinstance(ub, np.floating) else ub
+            result = fraction.astype(np.float64) * (wide_ub - wide_lb) + wide_lb
+        else:
+            result = fraction * (ub - lb) + lb
     # Rounding can put a value just past a bound, so keep it within them
     return np.clip(result, min(lb, ub), max(lb, ub))
 
