@@ -278,3 +278,242 @@ def test_reasons_say_why_no_delay_is_reported():
     none = processing.signal_delay([], beats, FS)
     assert set(none.reasons.tolist()) == {"too_few_beats"}
     assert processing.signal_delay(beats, [], FS).reasons.size == 0
+
+
+def test_every_beat_before_the_first_sample():
+    beats = np.arange(-50_000, -41_000, 90)
+    result = processing.signal_delay(beats, beats + 25, 100, delay_range=(0, 0.5))
+    assert result.times.tolist() == [-600]
+    assert result.delays.tolist() == [0.25]
+
+
+@pytest.fixture(scope="module")
+def tilt_record():
+    """An ECG and a blood pressure recorded by the same device."""
+    return wfdb.read_record("sample-data/12726", layout="uniform")
+
+
+def _with_pressure(record, change):
+    """Return the record with its blood pressure changed by a function."""
+    values = record.signals.values.copy()
+    values[:, 0] = change(values[:, 0])
+    return record.with_values(values)
+
+
+def test_record_delay_in_each_window(tilt_record):
+    result = processing.signal_delay_record(
+        tilt_record, "ECG", "ABP", delay_range=(-0.5, 0.5)
+    )
+    assert result.times.tolist() == [300.0 * number for number in range(11)]
+    # In one window the detector finds two onsets in each pulse
+    found = ~np.isnan(result.delays)
+    assert result.reasons[~found].tolist() == ["too_few_matched"]
+    np.testing.assert_allclose(result.delays[found], 0.2, atol=0.02)
+
+
+@pytest.mark.parametrize("seconds", [3, -7])
+def test_record_shift_is_measured(tilt_record, seconds):
+    def delay(record):
+        found = processing.signal_delay_record(record, "ECG", "ABP", window=None)
+        return found.delays[0]
+
+    shifted = _with_pressure(tilt_record, lambda values: np.roll(values, seconds * 250))
+    np.testing.assert_allclose(delay(shifted) - delay(tilt_record), seconds, atol=0.01)
+
+
+def test_record_beats_from_annotations(tilt_record):
+    ecg = wfdb.read_annotations("sample-data/12726.wqrs")
+    abp = wfdb.read_annotations("sample-data/12726.wabp")
+    # The calibration pulses that wabp marks are not beats
+    beats = [
+        found.sample_indices[np.array(found.symbols) != "CAL"] for found in (ecg, abp)
+    ]
+    expected = processing.signal_delay(*beats, 250, window=None)
+    result = processing.signal_delay_record(tilt_record, ecg, abp, window=None)
+    assert result.delays == expected.delays
+    assert result.n_beats == expected.n_beats
+
+    # Sample numbers at another frequency are converted to the record's
+    ecg.sample_indices, ecg.fs = ecg.sample_indices * 2, 500
+    result = processing.signal_delay_record(tilt_record, ecg, abp, window=None)
+    assert result.delays == expected.delays
+
+
+def test_record_ignores_annotations_outside_it():
+    record = wfdb.read_record("sample-data/12726", layout="uniform", stop=150_000)
+    abp = wfdb.read_annotations("sample-data/12726.wabp")
+    abp.sample_indices[0] = -5_000_000
+    result = processing.signal_delay_record(record, "ECG", abp, delay_range=(-0.5, 0.5))
+    assert result.times.tolist() == [0, 300]
+    np.testing.assert_allclose(result.delays, 0.19, atol=0.02)
+
+
+@pytest.mark.parametrize("layout", ["uniform", "expanded"])
+@pytest.mark.parametrize("kind", ["physical", "digital"])
+@pytest.mark.parametrize(("pulse", "delay"), [("ABP", 0.192), ("PLETH", 0.264)])
+def test_record_layouts_and_pulse_signals(layout, kind, pulse, delay):
+    # The ECG has four samples per frame, and the plethysmogram is not in mmHg
+    record = wfdb.read_record(
+        "sample-data/multi-segment/041s/041s", layout=layout, kind=kind
+    )
+    result = processing.signal_delay_record(record, "III", pulse, delay_range=(0, 0.6))
+    np.testing.assert_allclose(result.delays, [delay], atol=0.02)
+
+
+def test_record_signal_types(tilt_record):
+    same = processing.signal_delay_record(
+        tilt_record, "ABP", "ABP", reference_type="pulse", window=None
+    )
+    assert same.delays == 0
+    same = processing.signal_delay_record(
+        tilt_record, "ECG", "ECG", other_type="ecg", window=None
+    )
+    assert same.delays == 0
+
+
+@pytest.mark.parametrize("value", [np.nan, 80.0])
+def test_record_without_pulses_has_every_window(tilt_record, value):
+    record = _with_pressure(tilt_record, lambda values: np.full_like(values, value))
+    result = processing.signal_delay_record(record, "ECG", "ABP")
+    assert result.times.size == 11
+    assert set(result.reasons) == {"too_few_beats"}
+    result = processing.signal_delay_record(record, "ECG", "ABP", window=None)
+    assert result.reasons.tolist() == ["too_few_beats"]
+
+
+def _write_ecg_and_pulse(path, values, units, fs=250):
+    wfdb.write_signals(
+        path,
+        values,
+        fs=fs,
+        kind="physical",
+        formats=["32", "32"],
+        channel_names=["ECG", "pulse"],
+        units=["mV", units],
+    )
+    return wfdb.read_record(path, layout="uniform")
+
+
+@pytest.mark.parametrize(("units", "gain"), [("mmHg", 1.0), ("kPa", 0.133)])
+@pytest.mark.parametrize("flat", [0.0, 0.95])
+def test_record_pulse_units_do_not_matter(tmp_path, tilt_record, units, gain, flat):
+    values = tilt_record.signals.values[:, [1, 0]] * [1, gain]
+    # A long flat start must not hide the pulses after it
+    values[: int(flat * len(values)), 1] = 0
+    record = _write_ecg_and_pulse(tmp_path / "record", values, units)
+    result = processing.signal_delay_record(
+        record, "ECG", "pulse", delay_range=(-0.5, 0.5)
+    )
+    np.testing.assert_allclose(result.delays[-1], 0.192, atol=0.01)
+
+
+def _spike(values):
+    values[1_000:1_010] += 40_000
+
+
+def _off_at_the_start(values):
+    values[:60_000] = 0
+
+
+def _off_at_the_end(values):
+    values[-500:] = 0
+
+
+def _mostly_off(values):
+    noise = np.random.default_rng(0).normal(0, 0.05, 500_000)
+    values[:500_000] = noise
+
+
+def _missing_samples(values):
+    values[::3] = np.nan
+
+
+def _dropouts(values):
+    values[::1750] = 0
+
+
+@pytest.mark.parametrize(
+    "artifact",
+    [
+        _spike,
+        _off_at_the_start,
+        _off_at_the_end,
+        _mostly_off,
+        _missing_samples,
+        _dropouts,
+    ],
+)
+@pytest.mark.parametrize(
+    ("units", "gain", "level"), [("mmHg", 1, 0), ("NU", 0.3, 20_000)]
+)
+def test_record_sensor_artifacts(tmp_path, tilt_record, artifact, units, gain, level):
+    # A raw plethysmogram has small pulses on a high level
+    values = tilt_record.signals.values[:, [1, 0]] * [1, gain] + [0, level]
+    artifact(values[:, 1])
+    record = _write_ecg_and_pulse(tmp_path / "record", values, units)
+    result = processing.signal_delay_record(
+        record, "ECG", "pulse", delay_range=(-0.5, 0.5)
+    )
+    lost = 7 if artifact is _mostly_off else 1
+    assert np.isnan(result.delays).sum() <= lost
+    np.testing.assert_allclose(np.nanmedian(result.delays), 0.192, atol=0.01)
+
+
+@pytest.mark.parametrize("layout", ["uniform", "expanded"])
+def test_record_without_an_ecg(layout):
+    record = wfdb.read_record(
+        "sample-data/multi-segment/s00001/s00001-2896-10-09-01-56", layout=layout
+    )
+    result = processing.signal_delay_record(record, "II", "ABP", window=None)
+    assert result.reasons.tolist() == ["too_few_beats"]
+
+
+def test_record_and_annotations_from_a_later_start(tmp_path, tilt_record):
+    # wqrs marks the start of each QRS complex, before xqrs does
+    ecg = wfdb.read_annotations("sample-data/12726.wqrs")
+    ecg.sample_indices, ecg.fs = ecg.sample_indices * 2, 500
+    wfdb.write_annotations(tmp_path / "beats.qrs", ecg)
+    record = wfdb.read_record("sample-data/12726", layout="uniform", start=75_000)
+    ecg = wfdb.read_annotations(
+        tmp_path / "beats.qrs", start=150_000, relative_samples=True
+    )
+    result = processing.signal_delay_record(record, ecg, "ABP", window=None)
+    np.testing.assert_allclose(result.delays, 0.234, atol=0.01)
+
+
+@pytest.mark.parametrize("fs", [50, 62.5, 100, 125, 360, 500])
+def test_record_sampling_frequencies(tmp_path, tilt_record, fs):
+    times = np.arange(600 * fs) / fs
+    values = tilt_record.signals.values[:160_000, [1, 0]]
+    values = [np.interp(times, np.arange(160_000) / 250, v) for v in values.T]
+    path = tmp_path / "record"
+    record = _write_ecg_and_pulse(path, np.transpose(values), "mmHg", fs)
+    result = processing.signal_delay_record(
+        record, "ECG", "pulse", delay_range=(-0.5, 0.5)
+    )
+    np.testing.assert_allclose(result.delays, [0.19, 0.208], atol=0.01)
+
+
+def test_record_pulses_that_stop_early(tilt_record):
+    def stop(values):
+        values[250_000:] = np.nan
+        return values
+
+    record = _with_pressure(tilt_record, stop)
+    result = processing.signal_delay_record(
+        record, "ECG", "ABP", delay_range=(-0.5, 0.5)
+    )
+    assert result.times.size == 11
+    assert not np.isnan(result.delays[:3]).any()
+    assert set(result.reasons[4:]) == {"too_few_beats"}
+
+
+def test_record_invalid_arguments(tilt_record):
+    with pytest.raises(TypeError, match="record must be a RecordData"):
+        processing.signal_delay_record(np.zeros(10), "ECG", "ABP")
+    with pytest.raises(ValueError, match="no signal 'II', only ABP, ECG, Angle"):
+        processing.signal_delay_record(tilt_record, "II", "ABP")
+    with pytest.raises(TypeError, match="other must be the name of a signal"):
+        processing.signal_delay_record(tilt_record, "ECG", 0)
+    with pytest.raises(ValueError, match="other_type must be 'ecg' or 'pulse'"):
+        processing.signal_delay_record(tilt_record, "ECG", "ABP", other_type="abp")

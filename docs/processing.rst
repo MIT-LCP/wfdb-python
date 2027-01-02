@@ -119,6 +119,8 @@ Signal Delay
 
 .. autofunction:: signal_delay
 
+.. autofunction:: signal_delay_record
+
 .. autoclass:: SignalDelay
 
 
