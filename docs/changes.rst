@@ -7,6 +7,105 @@ This page lists recent changes in the `wfdb` package (since version 4.0.0) that 
 
 .. towncrier release notes start
 
+Version 7.3.0 (Jan 2027)
+------------------------
+
+This release adds ``processing.signal_delay_record``, which measures the
+delay between two signals of a record, such as an ECG and a blood pressure or
+plethysmogram, from their detected beats or from annotation files. It also
+stops ``XQRS`` from counting T waves as beats below 250 Hz, and fixes
+``csv2ann``, ``csv_to_wfdb``, ``mrgann``, ``normalize_bound``,
+``SegmentedRecordWriter`` and resumed downloads from other servers. Reading
+selected channels and writing EDF files use less memory.
+
+A few changes can affect existing code:
+
+- ``XQRS`` and ``xqrs_detect`` detect fewer beats in some ECGs sampled below
+  250 Hz, where T waves were counted as beats, and can miss some wide
+  ventricular beats there. Results at 250 Hz and above are unchanged.
+- ``csv_to_wfdb`` and ``csv2ann`` raise ``ValueError`` when the first data
+  row has more fields than the header, instead of shifting the columns.
+- ``mrgann`` rounds ``start_ann`` and ``end_ann`` times to the nearest sample,
+  so a start or end can move one sample later.
+- ``csv2ann`` keeps numeric descriptions such as ``001`` as text, and sorts
+  the events of two-column files by onset.
+
+**Complete partly downloaded files from other servers**
+  After ``set_db_index_url``, ``dl_files``, ``dl_database`` and
+  ``download_records`` no longer corrupt a partly downloaded file by appending
+  the whole file to it, when the server doesn't support range requests, or by
+  appending the rest more than once, when the file holds several signals. Each
+  file is now downloaded once, instead of once for each of its signals.
+
+**Keep the midpoint finite when normalizing a constant signal**
+  With wide bounds such as -3e38 and 3e38 supplied as NumPy float32 values,
+  ``normalize_bound`` now maps a constant signal to zero instead of infinity.
+
+**Reject extra CSV fields before converting signals or annotations**
+  When the first data row has more fields than the header, ``csv_to_wfdb``
+  and ``csv2ann`` now raise a ValueError instead of silently shifting columns.
+
+**Reduce memory use when writing EDF files**
+  ``wfdb_to_edf`` now assembles and writes one data block at a time, reducing
+  peak memory use for long recordings.
+
+**Fix start_ann and end_ann times in mrgann**
+  ``mrgann`` now rounds times to the nearest sample instead of truncating them,
+  so 0.29 seconds at 100 Hz is sample 29, not 28. A string of 3600 seconds or
+  more, such as ``"3700"``, no longer raises an error.
+
+**Fix normalize_bound with a large output span**
+  ``normalize_bound`` now scales float16 and float32 signals in float64 when
+  the difference between the output bounds overflows the signal's dtype.
+
+**Use less memory when reading selected channels**
+  When reading a subset of channels from an interleaved signal file in
+  format 16, 61 or 32 without skew, ``read_record`` now reads frames in
+  blocks and retains only the requested channels.
+
+**Handle uncalibrated signals in SegmentedRecordWriter**
+  ``SegmentedRecordWriter`` no longer writes ``None`` into classic layout
+  headers or raises ``TypeError`` or ``HeaderSyntaxError`` when segments
+  contain uncalibrated signals (``adc_gain=None``). A signal that is
+  uncalibrated in every segment stays uncalibrated in the layout header.
+  When calibrated and uncalibrated segments are mixed, or when
+  ``layout_calibration`` is given, uncalibrated segments use the WFDB
+  default gain of 200.
+
+**Respect NumPy time units in signal delay windows**
+  ``signal_delay`` and ``signal_delay_record`` now accept a ``numpy.timedelta64``
+  with a fixed-length unit for ``window``. Previously, a window in nanoseconds
+  could be read as that many seconds, hiding changes in the delay.
+
+**Measure the delay between two signals of a record**
+  ``wfdb.processing.signal_delay_record`` detects the beats of two signals of
+  a record, such as an ECG and a blood pressure or plethysmogram, and passes
+  them to ``signal_delay``. Either signal can be replaced by an annotation
+  file with its beats.
+
+**Stop XQRS from counting T waves as beats at low sampling frequencies**
+  The wavelet that ``XQRS`` and ``xqrs_detect`` use to pick out QRS complexes
+  had a fixed width in samples. Below 250 Hz it was too wide in time and let
+  T waves through, so some 100 to 128 Hz ECGs got about twice as many beats as
+  they should. The width is now 16 ms at these frequencies. Some wide
+  ventricular beats that were detected before can now be missed. Detected beats
+  do not change at 250 Hz and above.
+
+**Keep numeric event descriptions as text in csv2ann**
+  ``csv2ann`` now preserves leading zeros in descriptions such as ``001``
+  when returning annotations or writing an annotation file.
+
+**Report invalid event times in csv2ann**
+  ``csv2ann`` now reports the row and field for nonnumeric or infinite
+  onsets and durations, with or without a CSV header.
+
+**Sort two-column CSV events by onset in csv2ann**
+  ``csv2ann`` now sorts events from two-column CSV files by onset while
+  preserving the file order of events that share an onset, matching
+  three-column CSV files. Unsorted two-column files used to fail when
+  writing an annotation file or return unsorted annotations with
+  ``record_only=True``.
+
 Version 7.2.1 (Jan 2027)
 ------------------------
 
