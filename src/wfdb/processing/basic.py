@@ -301,8 +301,16 @@ def normalize_bound(sig, lb=0, ub=1):
     min_v = np.min(sig)
     max_v = np.max(sig)
     if max_v == min_v:
-        # A constant signal has no range to scale, so it is put in the middle
-        mid = ub - (ub - lb) / 2
+        # Widen small NumPy scalars before combining them with Python bounds.
+        if isinstance(lb, (np.float16, np.float32)):
+            lb = float(lb)
+        if isinstance(ub, (np.float16, np.float32)):
+            ub = float(ub)
+        # Opposite signs can overflow the difference, like signs the sum.
+        if lb < 0 < ub or ub < 0 < lb:
+            mid = (lb + ub) / 2
+        else:
+            mid = ub - (ub - lb) / 2
         return np.zeros_like(np.asanyarray(sig), dtype=np.float64) + mid
     if isinstance(min_v, np.integer) and isinstance(max_v, np.integer):
         min_v, max_v = int(min_v), int(max_v)
