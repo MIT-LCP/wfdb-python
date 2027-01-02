@@ -9,6 +9,16 @@ from wfdb.io.annotation import Annotation, format_ann_from_df, wrann
 from wfdb.io.record import Record
 
 
+def _read_csv_with_header(file_name, delimiter, *, dtype=None):
+    """Read a CSV without letting extra fields shift data under the wrong names."""
+    df = pd.read_csv(file_name, delimiter=delimiter, dtype=dtype)
+    # When the first row is wider than the header, pandas silently uses
+    # the leading fields as an index instead of reporting a parsing error.
+    if not isinstance(df.index, pd.RangeIndex):
+        raise ValueError("The CSV file has more fields than the header")
+    return df
+
+
 def csv_to_wfdb(
     file_name,
     fs,
@@ -134,6 +144,11 @@ def csv_to_wfdb(
         The WFDB Record object representing the contents of the CSV file read.
         This is only returned if `record_only` is True, otherwise None.
 
+    Raises
+    ------
+    ValueError
+        If a row has more fields than the header or the file contains no samples.
+
     Notes
     -----
     CSVs should be in the following format:
@@ -170,7 +185,7 @@ def csv_to_wfdb(
     # NOTE: No need to write input checks here since the Record class should
     # handle them (except verifying the CSV input format which is for Pandas)
     if header:
-        df_CSV = pd.read_csv(file_name, delimiter=delimiter)
+        df_CSV = _read_csv_with_header(file_name, delimiter)
     else:
         df_CSV = pd.read_csv(file_name, delimiter=delimiter, header=None)
     if verbose:
@@ -416,7 +431,7 @@ def csv2ann(
     ------
     ValueError
         If an event has no onset, or an onset or duration that is not a finite,
-        nonnegative number.
+        nonnegative number, or if a row has more fields than the header.
 
     Notes
     -----
@@ -475,7 +490,7 @@ def csv2ann(
     # Keep descriptions such as "001" as text. Without a header the second
     # column can be either a description or a duration.
     if header:
-        df_CSV = pd.read_csv(file_name, delimiter=delimiter, dtype={"description": str})
+        df_CSV = _read_csv_with_header(file_name, delimiter, dtype={"description": str})
     else:
         df_CSV = pd.read_csv(
             file_name, delimiter=delimiter, header=None, dtype={1: str, 2: str}

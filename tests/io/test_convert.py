@@ -1199,6 +1199,14 @@ class TestCsvToWfdb:
         path.write_text("I,II\n0.1,-0.25\n0.5,0.75\n-1.0,0.0\n")
         return str(path)
 
+    def test_extra_csv_fields(self, tmp_path):
+        """The first signal must not silently become the row index."""
+        csv_file = tmp_path / "rec.csv"
+        csv_file.write_text("I,II\n0.1,1.1,2.1\n0.2,1.2,2.2\n")
+
+        with pytest.raises(ValueError, match="more fields than the header"):
+            csv_to_wfdb(str(csv_file), fs=100, units="mV", record_only=True)
+
     def test_record_matches_written_header(self, tmp_path):
         """record_only returns the same fields that are written (#593)."""
         csv_file = self._write_csv(tmp_path / "rec.csv")
@@ -1323,6 +1331,23 @@ class TestCsvToWfdb:
 
 class TestCsv2Ann:
     """Tests for csv2ann."""
+
+    def test_extra_csv_fields(self, tmp_path):
+        """A trailing comma must not turn a numeric event code into an onset."""
+        csv_file = tmp_path / "events.csv"
+        csv_file.write_text("onset,description\n0.2,001,\n0.7,002,\n")
+
+        with pytest.raises(ValueError, match="more fields than the header"):
+            csv2ann(str(csv_file), fs=100, write_dir=str(tmp_path))
+        assert not (tmp_path / "events.atr").exists()
+
+    def test_quoted_delimiter(self, tmp_path):
+        csv_file = tmp_path / "events.csv"
+        csv_file.write_text('onset,description\n0.2,"start, left"\n')
+
+        ann = csv2ann(str(csv_file), fs=100, record_only=True)
+        assert ann.sample.tolist() == [20]
+        assert ann.aux_note == ["start, left"]
 
     def test_time_onsets(self, tmp_path):
         """Time onsets are converted to samples and written to write_dir."""
